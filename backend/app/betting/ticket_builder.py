@@ -1,60 +1,38 @@
-from typing import List, Dict, Any
 from itertools import combinations
+from typing import List, Dict, Any
+import numpy as np
 
-class TicketOptimizer:
-    @staticmethod
-    def evaluate_combination(selections: List[Dict[str, Any]], profile: str = "VALUE") -> Dict[str, Any]:
-        total_odds = 1.0
-        joint_probability = 1.0
-        
-        matches_seen = set()
-        correlation_penalty = 1.0
-
-        for sel in selections:
-            total_odds *= sel["bookmaker_odds"]
-            joint_probability *= sel["model_probability"]
-            
-            if sel["match_id"] in matches_seen:
-                correlation_penalty *= 0.88
-            matches_seen.add(sel["match_id"])
-
-        adjusted_joint_prob = joint_probability * correlation_penalty
-        expected_payout = adjusted_joint_prob * total_odds
-        ticket_ev = round(expected_payout - 1.0, 4)
-        fair_odds = round(1.0 / adjusted_joint_prob, 2) if adjusted_joint_prob > 0 else 999.0
-
-        risk_score = min(10.0, round(1.0 + (total_odds / 2.5), 1))
-        quality = max(0.0, min(100.0, round((ticket_ev * 150) + (adjusted_joint_prob * 100), 1)))
-
-        return {
-            "profile": profile,
-            "selections": selections,
-            "selections_count": len(selections),
-            "total_odds": round(total_odds, 2),
-            "joint_probability": round(adjusted_joint_prob, 4),
-            "fair_odds": fair_odds,
-            "ev": ticket_ev,
-            "risk": risk_score,
-            "quality": quality,
-            "has_value": ticket_ev > 0.03
-        }
-
-    @classmethod
-    def build_optimal_tickets(cls, candidate_bets: List[Dict[str, Any]]) -> Dict[str, Any]:
-        if len(candidate_bets) < 2:
-            return {"status": "NO_TICKETS_AVAILABLE", "reason": "Insufficient value candidates"}
-
-        positive_bets = [b for b in candidate_bets if b.get("ev", 0) > 0]
-        if not positive_bets:
-            return {"status": "NO_TICKETS_AVAILABLE", "reason": "No positive EV bets found"}
-
-        results = {}
-        conservative_candidates = sorted(positive_bets, key=lambda x: x["model_probability"], reverse=True)[:4]
-        if len(conservative_candidates) >= 2:
-            best_cons = max([cls.evaluate_combination(list(c), "CONSERVATIVE") for c in combinations(conservative_candidates, 2)], key=lambda x: x["quality"])
-            results["conservative"] = best_cons
-
-        best_val = max([cls.evaluate_combination(list(c), "VALUE") for k in (2, 3) for c in combinations(positive_bets[:6], k)], key=lambda x: x["ev"])
-        results["value"] = best_val
-
-        return results
+def build_smart_ticket(opportunities: List[Dict], mode: str = "VALUE") -> Dict:
+    """
+    Build a ticket from a list of opportunities.
+    mode: "CONSERVATIVE", "VALUE", "AGGRESSIVE"
+    """
+    # Filter by minimum criteria
+    filtered = [opp for opp in opportunities if opp.get("value_score", 0) > 70 and opp.get("ev", 0) > 0.05]
+    
+    if not filtered:
+        return {"selections": [], "total_odds": 1.0, "estimated_prob": 0, "ev": 0, "risk": 10, "message": "No valid opportunities"}
+    
+    # Pick best opportunities based on value_score
+    sorted_opps = sorted(filtered, key=lambda x: x["value_score"], reverse=True)
+    
+    if mode == "CONSERVATIVE":
+        picks = sorted_opps[:2]
+    elif mode == "VALUE":
+        picks = sorted_opps[:4]
+    else:  # AGGRESSIVE
+        picks = sorted_opps[:6]
+    
+    # Compute combined probability (simple: assume independence for demonstration)
+    combined_prob = np.prod([opp["probability"] for opp in picks])
+    total_odds = 1.0 / combined_prob if combined_prob > 0 else 1.0
+    combined_ev = (combined_prob * total_odds) - 1.0
+    
+    return {
+        "selections": picks,
+        "total_odds": round(total_odds, 2),
+        "estimated_prob": round(combined_prob * 100, 2),
+        "ev": round(combined_ev * 100, 2),
+        "risk": int(np.mean([opp.get("risk", 5) for opp in picks])),
+        "message": "Smart ticket built"
+    }

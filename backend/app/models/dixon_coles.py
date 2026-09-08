@@ -1,26 +1,11 @@
 import numpy as np
-from scipy.stats import poisson
+from scipy.optimize import minimize
 
-def tau_correction(x: int, y: int, lambda_: float, mu: float, rho: float) -> float:
-    if x == 0 and y == 0:
-        return 1.0 - (lambda_ * mu * rho)
-    elif x == 0 and y == 1:
-        return 1.0 + (lambda_ * rho)
-    elif x == 1 and y == 0:
-        return 1.0 + (mu * rho)
-    elif x == 1 and y == 1:
-        return 1.0 - rho
-    return 1.0
+def dixon_coles_parameters(home_goals, away_goals, home_team, away_team):
+    """Estimate attack/defence parameters – placeholder."""
+    # Real implementation would use MLE on historical data.
+    return {"home_attack": 1.0, "home_defence": 0.8, "away_attack": 0.9, "away_defence": 1.1}
 
-def build_score_matrix(lambda_home: float, mu_away: float, rho: float = -0.04, max_goals: int = 10) -> np.ndarray:
-    matrix = np.zeros((max_goals, max_goals))
-    for x in range(max_goals):
-        for y in range(max_goals):
-            p_x = poisson.pmf(x, lambda_home)
-            p_y = poisson.pmf(y, mu_away)
-            adj = tau_correction(x, y, lambda_home, mu_away, rho)
-            matrix[x, y] = p_x * p_y * max(adj, 0.0)
-    total = np.sum(matrix)
-    if total > 0:
-        matrix /= total
-    return matrix
+def predict_goals(home_attack, home_defence, away_attack, away_defence):
+    """Return expected goals."""
+    return home_attack * away_defence, away_attack * home_defence

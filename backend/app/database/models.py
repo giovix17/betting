@@ -1,57 +1,87 @@
-import datetime
-from sqlalchemy import Column, String, Float, Integer, DateTime, ForeignKey
+from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey, Text
 from sqlalchemy.orm import declarative_base, relationship
+from datetime import datetime
 
 Base = declarative_base()
 
 class Match(Base):
     __tablename__ = "matches"
-    id = Column(String, primary_key=True)
-    competition = Column(String, index=True)
+    id = Column(Integer, primary_key=True)
+    competition = Column(String)
     season = Column(String)
-    date = Column(String)
+    date = Column(DateTime)
     kickoff = Column(DateTime)
-    home_team = Column(String, index=True)
-    away_team = Column(String, index=True)
-    status = Column(String, default="SCHEDULED")
-    data_confidence = Column(Float, default=100.0)
-    lineups_status = Column(String, default="PROBABLE")
+    home_team = Column(String)
+    away_team = Column(String)
+    status = Column(String, default="scheduled")
 
-    odds = relationship("Odds", back_populates="match", cascade="all, delete-orphan")
-    predictions = relationship("Prediction", back_populates="match", cascade="all, delete-orphan")
+class Team(Base):
+    __tablename__ = "teams"
+    id = Column(Integer, primary_key=True)
+    name = Column(String, unique=True)
+    competition = Column(String)
+    season = Column(String)
+
+class Player(Base):
+    __tablename__ = "players"
+    id = Column(Integer, primary_key=True)
+    name = Column(String)
+    team = Column(String)
+    position = Column(String)
+    status = Column(String, default="active")
+
+class Statistic(Base):
+    __tablename__ = "statistics"
+    id = Column(Integer, primary_key=True)
+    match_id = Column(Integer, ForeignKey("matches.id"))
+    player_id = Column(Integer, ForeignKey("players.id"), nullable=True)
+    team = Column(String)
+    goals = Column(Integer, default=0)
+    assists = Column(Integer, default=0)
+    xG = Column(Float, default=0.0)
+    xA = Column(Float, default=0.0)
+    shots = Column(Integer, default=0)
+    shots_on_target = Column(Integer, default=0)
+    passes = Column(Integer, default=0)
+    tackles = Column(Integer, default=0)
+    fouls = Column(Integer, default=0)
+    fouls_suffered = Column(Integer, default=0)
+    corners = Column(Integer, default=0)
+    cards = Column(Integer, default=0)
+    minutes = Column(Integer, default=0)
 
 class Odds(Base):
     __tablename__ = "odds"
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    match_id = Column(String, ForeignKey("matches.id"), index=True)
-    bookmaker = Column(String, index=True)
-    market = Column(String, index=True)
+    id = Column(Integer, primary_key=True)
+    match_id = Column(Integer, ForeignKey("matches.id"))
+    bookmaker = Column(String)
+    market = Column(String)
     selection = Column(String)
     line = Column(Float, nullable=True)
-    odds = Column(Float, nullable=False)
-    timestamp = Column(DateTime, default=datetime.datetime.utcnow)
-    freshness = Column(String, default="VERY_FRESH")
-    confidence = Column(Float, default=95.0)
-
-    match = relationship("Match", back_populates="odds")
+    odds = Column(Float)
+    timestamp = Column(DateTime, default=datetime.utcnow)
+    source = Column(String)
 
 class Prediction(Base):
     __tablename__ = "predictions"
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    match_id = Column(String, ForeignKey("matches.id"), index=True)
-    market = Column(String, index=True)
+    id = Column(Integer, primary_key=True)
+    match_id = Column(Integer, ForeignKey("matches.id"))
+    market = Column(String)
     selection = Column(String)
-    line = Column(Float, nullable=True)
-    model_probability = Column(Float, nullable=False)
-    fair_odds = Column(Float, nullable=False)
-    bookmaker_odds = Column(Float, nullable=False)
-    implied_probability = Column(Float, nullable=False)
-    edge = Column(Float, nullable=False)
-    ev = Column(Float, nullable=False)
-    value_score = Column(Float, nullable=False)
-    confidence = Column(Float, nullable=False)
-    risk = Column(Float, nullable=False)
-    robustness = Column(String, default="MODERATE")
-    recommendation = Column(String, default="NO BET")
+    probability = Column(Float)
+    fair_odds = Column(Float)
+    ev = Column(Float)
+    edge = Column(Float)
+    value_score = Column(Integer)
+    confidence = Column(Integer)
+    risk = Column(Integer)
 
-    match = relationship("Match", back_populates="predictions")
+class Ticket(Base):
+    __tablename__ = "tickets"
+    id = Column(Integer, primary_key=True)
+    name = Column(String)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    total_odds = Column(Float)
+    estimated_probability = Column(Float)
+    estimated_ev = Column(Float)
+    risk = Column(Integer)
