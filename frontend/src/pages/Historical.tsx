@@ -169,8 +169,6 @@ const Historical = () => {
       } : undefined)
     : selectedDatasets.find((item) => item.season === season);
 
-    (item) => item.competition === competition.toUpperCase() && item.season === season
-  );
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
