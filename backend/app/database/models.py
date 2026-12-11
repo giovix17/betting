@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Column, Integer, String, Float, DateTime, ForeignKey, Text
+from sqlalchemy import Boolean, Column, Integer, String, Float, DateTime, ForeignKey, Text, UniqueConstraint
 from sqlalchemy.orm import declarative_base, relationship
 from datetime import datetime
 
@@ -115,7 +115,7 @@ class HistoricalMatch(Base):
 
     __tablename__ = "historical_matches"
     __table_args__ = (
-        __import__("sqlalchemy").UniqueConstraint("fingerprint", name="uq_historical_match_fingerprint"),
+        UniqueConstraint("fingerprint", name="uq_historical_match_fingerprint"),
     )
 
     id = Column(Integer, primary_key=True)
