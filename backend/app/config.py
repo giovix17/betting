@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     DATA_MODE: Literal["DISABLED", "MOCK", "LIVE"] = "DISABLED"
     FOOTBALL_DATA_API_KEY: Optional[str] = None
     FOOTBALL_DATA_COMPETITIONS: str = "SA,PL,BL1,PD,FL1,CL"
+    ODDS_API_KEY: Optional[str] = None
+    ODDS_API_BOOKMAKERS: str = "sisal"
+    ODDS_API_BASE_URL: str = "https://odss-api.com"
     SISAL_API_KEY: Optional[str] = None
     SISAL_ENDPOINT: Optional[str] = None
 
