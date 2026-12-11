@@ -11,8 +11,8 @@ def poisson_goal_expectancy(home_xg: float, away_xg: float) -> Tuple[float, floa
 
 def score_matrix(home_xg: float, away_xg: float, max_goals: int = 15) -> np.ndarray:
     """Joint independent-Poisson score matrix, normalized for finite truncation."""
-    if home_xg < 0 or away_xg < 0:
-        raise ValueError("expected goals cannot be negative")
+    if not np.isfinite(home_xg) or not np.isfinite(away_xg) or home_xg < 0 or away_xg < 0:
+        raise ValueError("expected goals must be finite and non-negative")
     if max_goals < 1:
         raise ValueError("max_goals must be positive")
     goals = np.arange(max_goals + 1)
