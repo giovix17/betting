@@ -72,3 +72,16 @@ Per ottenere una chiave gratuita e consultare i limiti e le competizioni disponi
 5. Scanner multi-mercato con gestione margine bookmaker, linee e regole di settlement.
 6. Bet builder con dipendenze/correlazioni stimate.
 7. Monitoraggio qualità dati, logging, test e deploy.
+
+
+## Preparazione al deploy (non ancora pubblicato)
+
+Il backend usa SQLite in locale. Per un ambiente persistente serve PostgreSQL e il driver \`psycopg2-binary\` è incluso nei requisiti. Configurare:
+
+- \`DATABASE_URL\`: connection string PostgreSQL del database persistente (es. Neon), con SSL richiesto.
+- \`CORS_ORIGINS\`: dominio esatto del frontend, non \`*\`.
+- \`VITE_API_BASE_URL\`: URL pubblico del backend seguito da \`/api\`.
+- \`DATA_MODE=DISABLED\` finché i provider non sono configurati; poi \`LIVE\`.
+- \`FOOTBALL_DATA_API_KEY\` e \`ODDS_API_KEY\` come secret del backend, mai nel frontend o nel repository.
+
+**Non pubblicare ancora il backend senza una protezione di accesso.** CORS non è autenticazione: gli endpoint di importazione e analisi sono attualmente privi di login/API authorization. Prima di un deploy pubblico va aggiunto un livello di autenticazione o una protezione privata del servizio. Non sono stati eseguiti deploy né configurati account o segreti.
