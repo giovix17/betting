@@ -15,7 +15,7 @@ class MockDataProvider(DataProvider):
                 "id": i+1,
                 "competition": "Serie A",
                 "season": "2025/26",
-                "date": datetime.now().date(),
+                "date": datetime.now().replace(hour=0, minute=0, second=0, microsecond=0),
                 "kickoff": kickoff,
                 "home_team": home,
                 "away_team": away,
