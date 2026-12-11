@@ -40,6 +40,17 @@ Le impostazioni sono caricate tramite Pydantic Settings. Conserva i segreti escl
 
 Per ottenere una chiave gratuita e consultare i limiti e le competizioni disponibili, registrati su [football-data.org](https://www.football-data.org/documentation/quickstart). Configura FOOTBALL_DATA_API_KEY nell’ambiente del backend. La copertura dipende dal piano del provider. Per le quote Sisal, registra una chiave su [odss-api.com](https://odss-api.com/en), configura ODDS_API_KEY e usa /api/odds/board. Il piano gratuito è limitato a 500 richieste mensili e all’uso interno personale. Ogni aggiornamento salva snapshot append-only in SQLite; lo storico è consultabile tramite /api/odds/history/{event_id}. La cronologia storica del provider esterno non è ancora attiva: lo storico locale inizia dalla prima acquisizione.
 
+## Storico risultati e primo modello
+
+È disponibile un'importazione esplicita di CSV storici nel formato standard football-data.co.uk (colonne `Date`, `HomeTeam`, `AwayTeam`, `FTHG`, `FTAG`; `Div` è opzionale). Il file va scaricato manualmente dalla fonte e inviato come corpo CSV, senza caricare credenziali o dati personali.
+
+- `POST /api/historical/import?competition=SA&season=2025-2026`: importa i risultati, rifiuta righe malformate e deduplica i match.
+- `GET /api/historical/summary`: restituisce copertura e conteggi per competizione/stagione.
+- `POST /api/historical/fit?competition=SA&season=2025-2026`: stima Dixon-Coles sui risultati importati e salva una versione immutabile.
+- `GET /api/historical/predict?competition=SA&season=2025-2026&home_team=Inter&away_team=Juventus`: genera probabilità esplorative dal modello salvato.
+
+**Attenzione:** il fit su tutti i risultati importati è una stima esplorativa in-sample, non una validazione predittiva. Non abilita Value Scanner e non produce raccomandazioni di scommessa. Prima dell'uso operativo servono backtest cronologico, calibrazione, gestione promozioni/retrocessioni e dataset separati per training e test.
+
 ## Principi di affidabilità
 
 - Nessuna quota, formazione, statistica o notizia viene presentata come reale senza fonte e timestamp.
