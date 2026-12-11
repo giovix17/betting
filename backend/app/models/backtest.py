@@ -103,6 +103,7 @@ def evaluate_1x2(actual_rows, probability_rows, bins=5):
 
 
 def _predict_partition(train, test):
+    """Fit once and return the exact out-of-sample predictions used for metrics."""
     fitted = fit_dixon_coles(train)
     if not fitted.get("converged"):
         raise ValueError("Dixon-Coles optimizer did not converge on a training partition")
@@ -113,17 +114,18 @@ def _predict_partition(train, test):
         if row["home_team"] not in fitted["teams"] or row["away_team"] not in fitted["teams"]:
             skipped_unseen_teams += 1
             continue
-        prediction = predict_match_probabilities(fitted, row["home_team"], row["away_team"])
         actuals.append(row)
-        probabilities.append(prediction)
+        probabilities.append(
+            predict_match_probabilities(fitted, row["home_team"], row["away_team"])
+        )
     metrics = evaluate_1x2(actuals, probabilities)
-    return fitted, metrics, skipped_unseen_teams
+    return fitted, metrics, skipped_unseen_teams, actuals, probabilities
 
 
 def run_chronological_backtest(matches, test_fraction=0.2):
     """Fit only on the past, then evaluate once on a later chronological holdout."""
     train, test, cutoff = chronological_split(matches, test_fraction=test_fraction)
-    fitted, metrics, skipped = _predict_partition(train, test)
+    fitted, metrics, skipped, _, _ = _predict_partition(train, test)
     return {
         "training_matches": len(train),
         "test_matches_available": len(test),
@@ -198,14 +200,14 @@ def run_walk_forward_backtest(matches, n_splits=4, initial_train_fraction=0.6):
     total_skipped = 0
 
     for fold in folds:
-        fitted, metrics, skipped = _predict_partition(fold["train"], fold["test"])
-        all_actuals.extend([
-            row for row in fold["test"]
-            if row["home_team"] in fitted["teams"] and row["away_team"] in fitted["teams"]
-        ])
-        for row in fold["test"]:
-            if row["home_team"] in fitted["teams"] and row["away_team"] in fitted["teams"]:
-                all_probabilities.append(predict_match_probabilities(fitted, row["home_team"], row["away_team"]))
+        fitted, metrics, skipped, actuals, probabilities = _predict_partition(
+            fold["train"], fold["test"]
+        )
+        # Reuse the predictions already scored for this fold. Re-predicting here
+        # duplicated model work and could make aggregate metrics diverge if a
+        # future prediction implementation becomes stochastic.
+        all_actuals.extend(actuals)
+        all_probabilities.extend(probabilities)
         total_skipped += skipped
         fold_results.append({
             "fold": fold["fold"],
