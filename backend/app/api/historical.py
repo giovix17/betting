@@ -387,7 +387,7 @@ def historical_summary(db: Session = Depends(get_db)):
 @router.post("/fit")
 def fit_historical_model(
     competition: str = Query(..., min_length=2, max_length=80),
-    season: str = Query(..., min_length=4, max_length=20),
+    season: str = Query(..., min_length=3, max_length=20),
     db: Session = Depends(get_db),
 ):
     rows_query = db.query(HistoricalMatch).filter(
@@ -440,7 +440,7 @@ def fit_historical_model(
 @router.get("/predict")
 def predict_from_latest_model(
     competition: str = Query(..., min_length=2, max_length=80),
-    season: str = Query(..., min_length=4, max_length=20),
+    season: str = Query(..., min_length=3, max_length=20),
     home_team: str = Query(..., min_length=1, max_length=120),
     away_team: str = Query(..., min_length=1, max_length=120),
     db: Session = Depends(get_db),
@@ -475,7 +475,7 @@ def predict_from_latest_model(
 @router.post("/backtest")
 def run_historical_backtest(
     competition: str = Query(..., min_length=2, max_length=80),
-    season: str = Query(..., min_length=4, max_length=20),
+    season: str = Query(..., min_length=3, max_length=20),
     test_fraction: float = Query(0.2, gt=0.05, le=0.4),
     db: Session = Depends(get_db),
 ):
