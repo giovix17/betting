@@ -27,7 +27,7 @@ def test_chronological_split_never_splits_same_matchday():
 
 def test_chronological_split_rejects_insufficient_training_history():
     with pytest.raises(ValueError, match="training set is too small"):
-        chronological_split(_rows()[:20], test_fraction=0.2)
+        chronological_split(_rows(), test_fraction=0.2, min_train_matches=50)
 
 
 def test_multiclass_metrics_compare_against_uniform_baseline():
