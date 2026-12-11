@@ -75,7 +75,7 @@ const Matches = () => {
                 <tr key={match.id} className="border-t border-gray-700">
                   <td className="p-3">{match.competition ?? '—'}</td>
                   <td className="p-3 font-medium">{match.home_team} – {match.away_team}</td>
-                  <td className="p-3">{match.kickoff ? new Date(match.kickoff).toLocaleString() : '—'}</td>
+                  <td className="p-3">{match.kickoff ? new Date(match.kickoff).toLocaleString('it-IT', { timeZone: 'UTC' }) : '—'}</td>
                   <td className="p-3">{match.status ?? '—'}</td>
                 </tr>
               ))}
