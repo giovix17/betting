@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     )
 
     DATABASE_URL: str = "sqlite:///./data/betting.sqlite"
+    CORS_ORIGINS: str = "http://localhost:5173"
     DATA_MODE: Literal["DISABLED", "MOCK", "LIVE"] = "DISABLED"
     SISAL_API_KEY: Optional[str] = None
     SISAL_ENDPOINT: Optional[str] = None
