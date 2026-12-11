@@ -1,0 +1,61 @@
+import pytest
+
+from app.betting.fair_odds import (
+    edge,
+    ev,
+    fair_odds,
+    implied_probability,
+    remove_overround,
+)
+from app.models.dixon_coles import dixon_coles_parameters
+from app.models.monte_carlo import monte_carlo_simulations
+from app.models.poisson import btts_probability, match_probabilities, over_probability, score_matrix
+
+
+def test_decimal_odds_primitives():
+    assert implied_probability(2.0) == pytest.approx(0.5)
+    assert fair_odds(0.5) == pytest.approx(2.0)
+    assert ev(0.5, 2.2) == pytest.approx(0.1)
+    assert edge(0.55, 0.5) == pytest.approx(0.05)
+
+
+@pytest.mark.parametrize("odds", [0, 1, -2])
+def test_invalid_decimal_odds_are_rejected(odds):
+    with pytest.raises(ValueError):
+        implied_probability(odds)
+
+
+@pytest.mark.parametrize("probability", [-0.01, 1.01])
+def test_invalid_probability_is_rejected(probability):
+    with pytest.raises(ValueError):
+        fair_odds(probability)
+
+
+def test_overround_removal_normalizes_complete_market():
+    normalized = remove_overround([0.52, 0.28, 0.25])
+    assert sum(normalized) == pytest.approx(1.0)
+
+
+def test_poisson_score_matrix_and_1x2_sum_to_one():
+    matrix = score_matrix(1.45, 1.1, max_goals=20)
+    assert matrix.sum() == pytest.approx(1.0)
+    probabilities = match_probabilities(1.45, 1.1, max_goals=20)
+    assert sum(probabilities) == pytest.approx(1.0)
+    assert all(0 <= value <= 1 for value in probabilities)
+
+
+def test_poisson_market_probabilities_are_bounded():
+    assert 0 <= btts_probability(1.4, 1.0) <= 1
+    assert 0 <= over_probability(1.4, 1.0, 2.5) <= 1
+
+
+def test_monte_carlo_is_reproducible_with_seed():
+    first = monte_carlo_simulations(1.4, 1.0, n_sims=20_000, seed=123)
+    second = monte_carlo_simulations(1.4, 1.0, n_sims=20_000, seed=123)
+    assert first == second
+    assert first["simulations"] == 20_000
+
+
+def test_dixon_coles_does_not_return_fake_parameters():
+    with pytest.raises(NotImplementedError):
+        dixon_coles_parameters([], [], "Home", "Away")
