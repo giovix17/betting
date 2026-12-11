@@ -8,7 +8,7 @@ from app.betting.fair_odds import (
     implied_probability,
     remove_overround,
 )
-from app.models.dixon_coles import dixon_coles_parameters, fit_dixon_coles
+from app.models.dixon_coles import dixon_coles_parameters, fit_dixon_coles, predict_match_probabilities
 from app.models.monte_carlo import monte_carlo_simulations
 from app.models.poisson import btts_probability, match_probabilities, over_probability, score_matrix
 
@@ -85,3 +85,6 @@ def test_dixon_coles_fits_parameters_from_historical_results():
     assert np.isfinite(fitted["weighted_log_likelihood"])
     assert sum(team["attack"] for team in fitted["teams"].values()) == pytest.approx(0.0)
     assert sum(team["defence"] for team in fitted["teams"].values()) == pytest.approx(0.0)
+    predicted = predict_match_probabilities(fitted, "A", "B")
+    assert predicted["home_win"] + predicted["draw"] + predicted["away_win"] == pytest.approx(1.0)
+    assert 0 <= predicted["btts"] <= 1
