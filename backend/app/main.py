@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import matches, odds, analysis, tickets, settings
+from app.api import matches, odds, analysis, tickets, settings, historical
 from app.config import settings as app_settings
 from app.database.db import init_db
 
@@ -27,7 +27,7 @@ app.include_router(matches.router, prefix="/api/matches", tags=["matches"])
 app.include_router(odds.router, prefix="/api/odds", tags=["odds"])
 app.include_router(analysis.router, prefix="/api/analysis", tags=["analysis"])
 app.include_router(tickets.router, prefix="/api/tickets", tags=["tickets"])
-app.include_router(settings.router, prefix="/api/settings", tags=["settings"])
+app.include_router(settings.router, prefix="/api/settings", tags=["settings"])\napp.include_router(historical.router, prefix="/api/historical", tags=["historical data"])
 
 
 @app.on_event("startup")
