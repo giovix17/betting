@@ -140,3 +140,54 @@ def predict_goals(home_attack, home_defence, away_attack, away_defence):
     if any(value < 0 for value in values):
         raise ValueError("attack and defence parameters cannot be negative")
     return home_attack * away_defence, away_attack * home_defence
+
+
+def predict_score_matrix(fitted, home_team, away_team, max_goals=15):
+    """Return a normalized Dixon-Coles scoreline probability matrix."""
+    if home_team == away_team:
+        raise ValueError("home and away teams must be different")
+    if max_goals < 1:
+        raise ValueError("max_goals must be positive")
+    teams = fitted.get("teams", {})
+    if home_team not in teams or away_team not in teams:
+        raise KeyError("both teams must exist in the fitted model")
+
+    home_advantage = float(fitted["home_advantage"])
+    rho = float(fitted["rho"])
+    home_attack = float(teams[home_team]["attack"])
+    home_defence = float(teams[home_team]["defence"])
+    away_attack = float(teams[away_team]["attack"])
+    away_defence = float(teams[away_team]["defence"])
+
+    home_lambda = exp(home_advantage + home_attack - away_defence)
+    away_lambda = exp(away_attack - home_defence)
+    goals = np.arange(max_goals + 1)
+    home_pmf = np.exp(goals * np.log(home_lambda) - home_lambda - gammaln(goals + 1))
+    away_pmf = np.exp(goals * np.log(away_lambda) - away_lambda - gammaln(goals + 1))
+    matrix = np.outer(home_pmf, away_pmf)
+
+    home_grid, away_grid = np.indices(matrix.shape)
+    correction = np.ones(matrix.shape, dtype=float)
+    low = (home_grid == 0) & (away_grid == 0)
+    home_zero = (home_grid == 0) & (away_grid == 1)
+    away_zero = (home_grid == 1) & (away_grid == 0)
+    both_one = (home_grid == 1) & (away_grid == 1)
+    correction[low] = 1.0 - home_lambda * away_lambda * rho
+    correction[home_zero] = 1.0 + home_lambda * rho
+    correction[away_zero] = 1.0 + away_lambda * rho
+    correction[both_one] = 1.0 - rho
+    matrix *= correction
+    if np.any(matrix < 0) or matrix.sum() <= 0:
+        raise ArithmeticError("invalid Dixon-Coles score probability matrix")
+    return matrix / matrix.sum()
+
+
+def predict_match_probabilities(fitted, home_team, away_team, max_goals=15):
+    matrix = predict_score_matrix(fitted, home_team, away_team, max_goals)
+    return {
+        "home_win": float(np.tril(matrix, k=-1).sum()),
+        "draw": float(np.trace(matrix)),
+        "away_win": float(np.triu(matrix, k=1).sum()),
+        "btts": float(matrix[1:, 1:].sum()),
+        "score_matrix": matrix.tolist(),
+    }
