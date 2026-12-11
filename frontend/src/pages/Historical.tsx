@@ -166,8 +166,9 @@ const Historical = () => {
           </button>
           {importResult && <p className="text-sm text-emerald-300">{importResult}</p>}
           <p className="text-xs leading-5 text-slate-500">
-            L'importazione non scarica dati automaticamente: seleziona un CSV ottenuto da una fonte che puoi utilizzare.
-            File massimo 10 MB. Le righe non valide vengono segnalate e non corrette automaticamente.
+            L'importazione non scarica dati automaticamente: seleziona soltanto CSV per i quali hai i diritti d'uso e di addestramento.
+            Attenzione: football-data.co.uk dichiara un uso destinato a privati, escludendo prodotti commerciali o di data training che utilizzano bot/scraper/AI.
+            Verifica i termini della fonte prima di usare quei dati. File massimo 10 MB; le righe non valide vengono segnalate e non corrette automaticamente.
           </p>
         </form>
 
