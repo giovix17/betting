@@ -11,3 +11,16 @@ export const getOdds = (matchId: number) => api.get(`/odds/${matchId}`);
 export const getValueScanner = () => api.get('/analysis/value-scanner');
 export const getSisalOddsBoard = (league?: string) => api.get('/odds/board', { params: { league } });
 export const buildTicket = (mode: string) => api.post('/tickets/build', null, { params: { mode } });
+
+export const getHistoricalSummary = () => api.get('/historical/summary');
+export const importHistoricalCsv = (csv: string, competition: string, season: string) =>
+  api.post('/historical/import', csv, {
+    params: { competition, season },
+    headers: { 'Content-Type': 'text/csv' },
+    timeout: 60000,
+  });
+export const runHistoricalBacktest = (competition: string, season: string, testFraction = 0.2) =>
+  api.post('/historical/backtest', null, {
+    params: { competition, season, test_fraction: testFraction },
+    timeout: 120000,
+  });

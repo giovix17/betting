@@ -48,8 +48,9 @@ Per ottenere una chiave gratuita e consultare i limiti e le competizioni disponi
 - `GET /api/historical/summary`: restituisce copertura e conteggi per competizione/stagione.
 - `POST /api/historical/fit?competition=SA&season=2025-2026`: stima Dixon-Coles sui risultati importati e salva una versione immutabile.
 - `GET /api/historical/predict?competition=SA&season=2025-2026&home_team=Inter&away_team=Juventus`: genera probabilità esplorative dal modello salvato.
+- `POST /api/historical/backtest?competition=SA&season=2025-2026`: esegue un holdout cronologico e valuta il periodo successivo con log loss, Brier score, accuracy e diagnostica di calibrazione.
 
-**Attenzione:** il fit su tutti i risultati importati è una stima esplorativa in-sample, non una validazione predittiva. Non abilita Value Scanner e non produce raccomandazioni di scommessa. Prima dell'uso operativo servono backtest cronologico, calibrazione, gestione promozioni/retrocessioni e dataset separati per training e test.
+**Attenzione:** il fit su tutti i risultati importati è una stima esplorativa in-sample, non una validazione predittiva. Non abilita Value Scanner e non produce raccomandazioni di scommessa. Il backtest cronologico è un primo holdout temporale, non una validazione walk-forward ripetuta né una prova di redditività. Prima dell'uso operativo servono più finestre temporali, confronto con quote closing, calibrazione robusta, gestione promozioni/retrocessioni e dataset separati per training e test.
 
 ## Principi di affidabilità
 

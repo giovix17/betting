@@ -1,0 +1,137 @@
+"""Chronological holdout evaluation for football 1X2 probabilities."""
+from datetime import date, datetime
+from math import log
+
+from app.models.dixon_coles import fit_dixon_coles, predict_match_probabilities
+
+
+OUTCOME_KEYS = ("home_win", "draw", "away_win")
+
+
+def _as_date(value):
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    return date.fromisoformat(str(value)[:10])
+
+
+def chronological_split(matches, test_fraction=0.2, min_train_matches=30, min_test_matches=5):
+    """Split by unique match dates so a matchday cannot leak across the boundary."""
+    if not 0.05 <= test_fraction <= 0.4:
+        raise ValueError("test_fraction must be between 0.05 and 0.4")
+    ordered = sorted(matches, key=lambda row: (_as_date(row["date"]), row["home_team"], row["away_team"]))
+    dates = sorted({_as_date(row["date"]) for row in ordered})
+    if len(dates) < 3:
+        raise ValueError("at least three distinct match dates are required")
+    split_index = int(len(dates) * (1.0 - test_fraction))
+    split_index = min(max(split_index, 1), len(dates) - 1)
+    cutoff = dates[split_index]
+    train = [row for row in ordered if _as_date(row["date"]) < cutoff]
+    test = [row for row in ordered if _as_date(row["date"]) >= cutoff]
+    if len(train) < min_train_matches:
+        raise ValueError(f"chronological training set is too small: {len(train)} matches")
+    if len(test) < min_test_matches:
+        raise ValueError(f"chronological test set is too small: {len(test)} matches")
+    return train, test, cutoff
+
+
+def evaluate_1x2(actual_rows, probability_rows, bins=5):
+    """Calculate multiclass Brier/log loss and top-class reliability diagnostics."""
+    if not actual_rows or len(actual_rows) != len(probability_rows):
+        raise ValueError("actual and probability rows must be non-empty and have equal length")
+    brier_total = 0.0
+    log_loss_total = 0.0
+    correct = 0
+    confidence_rows = []
+
+    for actual, predicted in zip(actual_rows, probability_rows):
+        actual_index = 0 if actual["home_goals"] > actual["away_goals"] else (
+            1 if actual["home_goals"] == actual["away_goals"] else 2
+        )
+        probabilities = [float(predicted[key]) for key in OUTCOME_KEYS]
+        if any(value < 0 or value > 1 for value in probabilities) or abs(sum(probabilities) - 1.0) > 1e-6:
+            raise ValueError("predicted 1X2 probabilities must be bounded and sum to one")
+        one_hot = [1.0 if index == actual_index else 0.0 for index in range(3)]
+        brier_total += sum((probabilities[index] - one_hot[index]) ** 2 for index in range(3))
+        log_loss_total -= log(max(probabilities[actual_index], 1e-15))
+        predicted_index = max(range(3), key=lambda index: probabilities[index])
+        correct += int(predicted_index == actual_index)
+        confidence_rows.append((max(probabilities), int(predicted_index == actual_index)))
+
+    count = len(actual_rows)
+    brier = brier_total / count
+    baseline_brier = 2.0 / 3.0
+    ece = 0.0
+    calibration = []
+    for bin_index in range(bins):
+        lower = bin_index / bins
+        upper = (bin_index + 1) / bins
+        selected = [
+            (confidence, hit)
+            for confidence, hit in confidence_rows
+            if lower <= confidence < upper or (bin_index == bins - 1 and confidence == 1.0)
+        ]
+        if not selected:
+            continue
+        mean_confidence = sum(item[0] for item in selected) / len(selected)
+        accuracy = sum(item[1] for item in selected) / len(selected)
+        ece += len(selected) / count * abs(mean_confidence - accuracy)
+        calibration.append({
+            "lower_bound": round(lower, 2),
+            "upper_bound": round(upper, 2),
+            "count": len(selected),
+            "mean_confidence": round(mean_confidence, 4),
+            "accuracy": round(accuracy, 4),
+        })
+
+    return {
+        "matches_evaluated": count,
+        "accuracy": round(correct / count, 4),
+        "log_loss": round(log_loss_total / count, 6),
+        "uniform_baseline_log_loss": round(log(3.0), 6),
+        "brier_score": round(brier, 6),
+        "uniform_baseline_brier": round(baseline_brier, 6),
+        "brier_skill_vs_uniform": round(1.0 - brier / baseline_brier, 6),
+        "top_class_expected_calibration_error": round(ece, 6),
+        "calibration_bins": calibration,
+    }
+
+
+def run_chronological_backtest(matches, test_fraction=0.2):
+    """Fit only on the past, then evaluate once on a later chronological holdout."""
+    train, test, cutoff = chronological_split(matches, test_fraction=test_fraction)
+    fitted = fit_dixon_coles(train)
+    if not fitted.get("converged"):
+        raise ValueError("Dixon-Coles optimizer did not converge on the training partition")
+
+    evaluated_actuals = []
+    evaluated_probabilities = []
+    skipped_unseen_teams = 0
+    for row in test:
+        if row["home_team"] not in fitted["teams"] or row["away_team"] not in fitted["teams"]:
+            skipped_unseen_teams += 1
+            continue
+        prediction = predict_match_probabilities(fitted, row["home_team"], row["away_team"])
+        evaluated_actuals.append(row)
+        evaluated_probabilities.append(prediction)
+
+    metrics = evaluate_1x2(evaluated_actuals, evaluated_probabilities)
+    return {
+        "training_matches": len(train),
+        "test_matches_available": len(test),
+        "test_matches_evaluated": metrics["matches_evaluated"],
+        "skipped_unseen_teams": skipped_unseen_teams,
+        "cutoff_date": cutoff.isoformat(),
+        "training_date_range": [_as_date(train[0]["date"]).isoformat(), _as_date(train[-1]["date"]).isoformat()],
+        "test_date_range": [_as_date(test[0]["date"]).isoformat(), _as_date(test[-1]["date"]).isoformat()],
+        "metrics": metrics,
+        "model_converged": fitted["converged"],
+        "model_parameters": {
+            "home_advantage": fitted["home_advantage"],
+            "rho": fitted["rho"],
+            "team_count": len(fitted["teams"]),
+        },
+        "status": "chronological_holdout_research",
+        "warning": "Single chronological holdout, not proof of future profitability. No odds, closing-line comparison, or staking simulation is included.",
+    }

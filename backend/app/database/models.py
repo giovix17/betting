@@ -144,3 +144,19 @@ class HistoricalModelRun(Base):
     last_match_date = Column(DateTime, nullable=False)
     model_json = Column(Text, nullable=False)
     model_status = Column(String(40), nullable=False, default="research_only")
+
+
+class HistoricalBacktestRun(Base):
+    """Persisted chronological holdout evaluation metrics."""
+
+    __tablename__ = "historical_backtest_runs"
+    id = Column(Integer, primary_key=True)
+    competition = Column(String(80), nullable=False, index=True)
+    season = Column(String(20), nullable=False, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    training_matches = Column(Integer, nullable=False)
+    test_matches_available = Column(Integer, nullable=False)
+    test_matches_evaluated = Column(Integer, nullable=False)
+    cutoff_date = Column(DateTime, nullable=False)
+    metrics_json = Column(Text, nullable=False)
+    status = Column(String(60), nullable=False, default="chronological_holdout_research")

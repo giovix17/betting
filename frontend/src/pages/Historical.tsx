@@ -1,0 +1,250 @@
+import React, { FormEvent, useEffect, useState } from 'react';
+import {
+  getHistoricalSummary,
+  importHistoricalCsv,
+  runHistoricalBacktest,
+} from '../services/api';
+
+type Dataset = {
+  competition: string;
+  season: string;
+  matches: number;
+  from: string;
+  to: string;
+};
+
+type Summary = {
+  datasets: Dataset[];
+  total_matches: number;
+};
+
+type BacktestResult = {
+  backtest_run_id: number;
+  training_matches: number;
+  test_matches_available: number;
+  test_matches_evaluated: number;
+  skipped_unseen_teams: number;
+  cutoff_date: string;
+  metrics: {
+    accuracy: number;
+    log_loss: number;
+    uniform_baseline_log_loss: number;
+    brier_score: number;
+    uniform_baseline_brier: number;
+    brier_skill_vs_uniform: number;
+    top_class_expected_calibration_error: number;
+  };
+  warning: string;
+};
+
+const Historical = () => {
+  const [competition, setCompetition] = useState('SA');
+  const [season, setSeason] = useState('2025-2026');
+  const [file, setFile] = useState<File | null>(null);
+  const [summary, setSummary] = useState<Summary>({ datasets: [], total_matches: 0 });
+  const [importResult, setImportResult] = useState('');
+  const [backtest, setBacktest] = useState<BacktestResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const refreshSummary = async () => {
+    const response = await getHistoricalSummary();
+    setSummary(response.data);
+  };
+
+  useEffect(() => {
+    refreshSummary().catch(() => setError('Impossibile leggere lo storico: verifica che il backend sia avviato.'));
+  }, []);
+
+  const handleImport = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!file) {
+      setError('Seleziona prima un file CSV.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    setNotice('');
+    setImportResult('');
+    setBacktest(null);
+    try {
+      const csv = await file.text();
+      const response = await importHistoricalCsv(csv, competition, season);
+      const result = response.data;
+      setImportResult(
+        String(result.inserted) + ' risultati importati · ' + String(result.duplicates) +
+        ' duplicati · ' + String(result.rejected_rows) + ' righe scartate'
+      );
+      setNotice('Importazione completata. I risultati restano dati storici, non partite live.');
+      await refreshSummary();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Importazione non riuscita.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleBacktest = async () => {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    setBacktest(null);
+    try {
+      const response = await runHistoricalBacktest(competition, season);
+      setBacktest(response.data);
+      setNotice('Backtest completato: il modello è stato addestrato solo sul periodo precedente alla data di cutoff.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Backtest non disponibile. Controlla copertura e storico importato.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const activeDataset = summary.datasets.find(
+    (item) => item.competition === competition.toUpperCase() && item.season === season
+  );
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6">
+      <header className="space-y-2">
+        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-cyan-400">Data laboratory</p>
+        <h1 className="text-3xl font-bold text-white">Storico risultati &amp; backtest</h1>
+        <p className="max-w-3xl text-sm leading-6 text-slate-400">
+          Importa risultati verificabili, controlla la copertura e misura il modello su un periodo successivo
+          a quello utilizzato per l'addestramento.
+        </p>
+      </header>
+
+      {error && <div role="alert" className="rounded-lg border border-red-800 bg-red-950/40 p-3 text-sm text-red-200">{error}</div>}
+      {notice && <div role="status" className="rounded-lg border border-cyan-900 bg-cyan-950/30 p-3 text-sm text-cyan-200">{notice}</div>}
+
+      <section className="grid gap-4 sm:grid-cols-2">
+        <div className="rounded-xl border border-slate-700 bg-slate-900 p-5">
+          <p className="text-sm text-slate-400">Risultati storici importati</p>
+          <p className="mt-2 text-3xl font-semibold text-white">{summary.total_matches.toLocaleString('it-IT')}</p>
+          <p className="mt-1 text-xs text-slate-500">{summary.datasets.length} combinazioni competizione/stagione</p>
+        </div>
+        <div className="rounded-xl border border-slate-700 bg-slate-900 p-5">
+          <p className="text-sm text-slate-400">Dataset selezionato</p>
+          <p className="mt-2 text-3xl font-semibold text-white">{activeDataset?.matches ?? 0}</p>
+          <p className="mt-1 text-xs text-slate-500">
+            {activeDataset ? activeDataset.from + ' → ' + activeDataset.to : 'Nessun risultato importato per questa selezione'}
+          </p>
+        </div>
+      </section>
+
+      <section className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
+        <form onSubmit={handleImport} className="space-y-4 rounded-xl border border-slate-700 bg-slate-900 p-5">
+          <div>
+            <h2 className="text-lg font-semibold text-white">1. Importa risultati</h2>
+            <p className="mt-1 text-sm text-slate-400">CSV football-data.co.uk: Date, HomeTeam, AwayTeam, FTHG, FTAG.</p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="space-y-1 text-sm text-slate-300">
+              Competizione
+              <select value={competition} onChange={(e) => setCompetition(e.target.value)} className="w-full rounded-lg border border-slate-600 bg-slate-800 p-2 text-white">
+                <option value="SA">Serie A (SA)</option>
+                <option value="PL">Premier League (PL)</option>
+                <option value="BL1">Bundesliga (BL1)</option>
+                <option value="PD">La Liga (PD)</option>
+                <option value="FL1">Ligue 1 (FL1)</option>
+                <option value="CL">Champions League (CL)</option>
+              </select>
+            </label>
+            <label className="space-y-1 text-sm text-slate-300">
+              Stagione
+              <input value={season} onChange={(e) => setSeason(e.target.value)} required minLength={4} maxLength={20} className="w-full rounded-lg border border-slate-600 bg-slate-800 p-2 text-white" placeholder="2025-2026" />
+            </label>
+          </div>
+          <label className="block space-y-2 text-sm text-slate-300">
+            File CSV
+            <input type="file" accept=".csv,text/csv" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="block w-full text-sm text-slate-400 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-700 file:px-3 file:py-2 file:text-white" />
+          </label>
+          <button type="submit" disabled={busy || !file} className="rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-40">
+            {busy ? 'Elaborazione…' : 'Importa CSV'}
+          </button>
+          {importResult && <p className="text-sm text-emerald-300">{importResult}</p>}
+          <p className="text-xs leading-5 text-slate-500">
+            L'importazione non scarica dati automaticamente: seleziona un CSV ottenuto da una fonte che puoi utilizzare.
+            File massimo 10 MB. Le righe non valide vengono segnalate e non corrette automaticamente.
+          </p>
+        </form>
+
+        <div className="space-y-4 rounded-xl border border-slate-700 bg-slate-900 p-5">
+          <div>
+            <h2 className="text-lg font-semibold text-white">2. Valuta il modello</h2>
+            <p className="mt-1 text-sm text-slate-400">Holdout cronologico: il periodo di test è successivo al training e non viene utilizzato per stimare i parametri.</p>
+          </div>
+          <div className="rounded-lg border border-amber-900/70 bg-amber-950/20 p-3 text-sm text-amber-200">
+            Il test misura la qualità delle probabilità 1X2. Non calcola ROI, non simula puntate e non dimostra redditività futura.
+          </div>
+          <button type="button" onClick={handleBacktest} disabled={busy || !activeDataset || activeDataset.matches < 40} className="rounded-lg bg-violet-500 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40">
+            {busy ? 'Calcolo…' : 'Esegui backtest cronologico'}
+          </button>
+          {activeDataset && activeDataset.matches < 40 && <p className="text-xs text-slate-500">Servono almeno 40 risultati per iniziare il backtest.</p>}
+        </div>
+      </section>
+
+      {backtest && (
+        <section className="space-y-4 rounded-xl border border-violet-800/70 bg-slate-900 p-5">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-violet-300">Backtest #{backtest.backtest_run_id}</p>
+            <h2 className="mt-1 text-xl font-semibold text-white">Risultati holdout</h2>
+            <p className="mt-1 text-sm text-slate-400">
+              Training: {backtest.training_matches} · Test disponibili: {backtest.test_matches_available} · Valutati: {backtest.test_matches_evaluated} · Esclusi: {backtest.skipped_unseen_teams}
+            </p>
+            <p className="text-xs text-slate-500">Cutoff temporale: {backtest.cutoff_date}</p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Metric label="Accuracy 1X2" value={(backtest.metrics.accuracy * 100).toFixed(1) + '%'} />
+            <Metric label="Log loss" value={backtest.metrics.log_loss.toFixed(4)} />
+            <Metric label="Brier score" value={backtest.metrics.brier_score.toFixed(4)} />
+            <Metric label="Brier skill vs casuale" value={(backtest.metrics.brier_skill_vs_uniform * 100).toFixed(1) + '%'} />
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="rounded-lg bg-slate-800 p-3 text-sm">
+              <p className="text-slate-400">Baseline uniforme log loss</p>
+              <p className="mt-1 font-semibold text-white">{backtest.metrics.uniform_baseline_log_loss.toFixed(4)}</p>
+            </div>
+            <div className="rounded-lg bg-slate-800 p-3 text-sm">
+              <p className="text-slate-400">Errore calibrazione top-class</p>
+              <p className="mt-1 font-semibold text-white">{backtest.metrics.top_class_expected_calibration_error.toFixed(4)}</p>
+            </div>
+          </div>
+          <p className="text-xs leading-5 text-amber-200">{backtest.warning}</p>
+        </section>
+      )}
+
+      <section className="rounded-xl border border-slate-700 bg-slate-900 p-5">
+        <h2 className="text-lg font-semibold text-white">Dataset presenti</h2>
+        {summary.datasets.length === 0 ? (
+          <p className="mt-2 text-sm text-slate-400">Non ci sono ancora risultati storici. Importa il primo CSV per iniziare.</p>
+        ) : (
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full min-w-[520px] text-left text-sm">
+              <thead className="text-xs uppercase text-slate-500"><tr><th className="py-2">Competizione</th><th>Stagione</th><th>Partite</th><th>Periodo</th></tr></thead>
+              <tbody>{summary.datasets.map((dataset) => (
+                <tr key={dataset.competition + '-' + dataset.season} className="border-t border-slate-800 text-slate-300">
+                  <td className="py-3 font-semibold text-white">{dataset.competition}</td>
+                  <td>{dataset.season}</td>
+                  <td>{dataset.matches}</td>
+                  <td>{dataset.from} – {dataset.to}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+};
+
+const Metric = ({ label, value }: { label: string; value: string }) => (
+  <div className="rounded-lg border border-slate-700 bg-slate-800 p-3">
+    <p className="text-xs text-slate-400">{label}</p>
+    <p className="mt-2 text-xl font-semibold text-white">{value}</p>
+  </div>
+);
+
+export default Historical;
