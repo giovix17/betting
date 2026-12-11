@@ -42,9 +42,10 @@ Per ottenere una chiave gratuita e consultare i limiti e le competizioni disponi
 
 ## Storico risultati e primo modello
 
-È disponibile un'importazione esplicita di CSV storici nel formato standard football-data.co.uk (colonne `Date`, `HomeTeam`, `AwayTeam`, `FTHG`, `FTAG`; `Div` è opzionale). Il file va scaricato manualmente dalla fonte e inviato come corpo CSV, senza caricare credenziali o dati personali.
+È disponibile un'importazione esplicita di CSV storici nel formato standard football-data.co.uk (colonne `Date`, `HomeTeam`, `AwayTeam`, `FTHG`, `FTAG`; `Div` è opzionale) e di JSON OpenFootball (`matches`, `date`, `team1`, `team2`, `score.ft`). Per l'addestramento del modello è preferibile il dataset OpenFootball `football.json`, dichiarato CC0-1.0 e dedicato al pubblico dominio; l'importatore ignora le partite senza risultato finale. Il file va scaricato manualmente dalla fonte e inviato come corpo CSV o JSON, senza caricare credenziali o dati personali. OpenFootball `football.json` è dichiarato pubblico dominio CC0-1.0; attribuiamo comunque il progetto come fonte. football-data.co.uk dichiara che i propri dati sono destinati a privati e non a prodotti commerciali o di data training che utilizzano bot/scraper/AI: non usare quei dati per addestrare o distribuire un prodotto senza aver chiarito prima i termini con il titolare della fonte. Vedi [termini e note della fonte](https://football-data.co.uk/data.php).
 
-- `POST /api/historical/import?competition=SA&season=2025-2026`: importa i risultati, rifiuta righe malformate e deduplica i match.
+- `POST /api/historical/import?competition=SA&season=2025-2026`: importa CSV compatibili, rifiuta righe malformate e deduplica i match.
+- `POST /api/historical/import-openfootball?competition=SA&season=2025-2026`: importa JSON da [openfootball/football.json](https://github.com/openfootball/football.json), licenza CC0-1.0; le fixture senza risultato FT sono ignorate.
 - `GET /api/historical/summary`: restituisce copertura e conteggi per competizione/stagione.
 - `POST /api/historical/fit?competition=SA&season=2025-2026`: stima Dixon-Coles sui risultati importati e salva una versione immutabile.
 - `GET /api/historical/predict?competition=SA&season=2025-2026&home_team=Inter&away_team=Juventus`: genera probabilità esplorative dal modello salvato.

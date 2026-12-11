@@ -2,6 +2,7 @@ import React, { FormEvent, useEffect, useState } from 'react';
 import {
   getHistoricalSummary,
   importHistoricalCsv,
+  importOpenFootballJson,
   runHistoricalBacktest,
 } from '../services/api';
 
@@ -70,7 +71,9 @@ const Historical = () => {
     setBacktest(null);
     try {
       const csv = await file.text();
-      const response = await importHistoricalCsv(csv, competition, season);
+      const response = file.name.toLowerCase().endsWith('.json')
+        ? await importOpenFootballJson(csv, competition, season)
+        : await importHistoricalCsv(csv, competition, season);
       const result = response.data;
       setImportResult(
         String(result.inserted) + ' risultati importati · ' + String(result.duplicates) +
@@ -138,7 +141,7 @@ const Historical = () => {
         <form onSubmit={handleImport} className="space-y-4 rounded-xl border border-slate-700 bg-slate-900 p-5">
           <div>
             <h2 className="text-lg font-semibold text-white">1. Importa risultati</h2>
-            <p className="mt-1 text-sm text-slate-400">CSV football-data.co.uk: Date, HomeTeam, AwayTeam, FTHG, FTAG.</p>
+            <p className="mt-1 text-sm text-slate-400">CSV football-data (Date, HomeTeam, AwayTeam, FTHG, FTAG) oppure JSON OpenFootball.</p>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1 text-sm text-slate-300">
@@ -159,15 +162,15 @@ const Historical = () => {
           </div>
           <label className="block space-y-2 text-sm text-slate-300">
             File CSV
-            <input type="file" accept=".csv,text/csv" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="block w-full text-sm text-slate-400 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-700 file:px-3 file:py-2 file:text-white" />
+            <input type="file" accept=".csv,.json,text/csv,application/json" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="block w-full text-sm text-slate-400 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-700 file:px-3 file:py-2 file:text-white" />
           </label>
           <button type="submit" disabled={busy || !file} className="rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-40">
             {busy ? 'Elaborazione…' : 'Importa CSV'}
           </button>
           {importResult && <p className="text-sm text-emerald-300">{importResult}</p>}
+          <div className="flex flex-wrap gap-3 text-xs"><a className="text-cyan-300 underline" href="https://raw.githubusercontent.com/openfootball/football.json/master/2025-26/it.1.json" target="_blank" rel="noreferrer">Scarica Serie A 2025/26 JSON</a><a className="text-cyan-300 underline" href="https://raw.githubusercontent.com/openfootball/football.json/master/2024-25/it.1.json" target="_blank" rel="noreferrer">Scarica Serie A 2024/25 JSON</a><a className="text-cyan-300 underline" href="https://github.com/openfootball/football.json" target="_blank" rel="noreferrer">Archivio OpenFootball</a></div>
           <p className="text-xs leading-5 text-slate-500">
-            L'importazione non scarica dati automaticamente: seleziona un CSV ottenuto da una fonte che puoi utilizzare.
-            File massimo 10 MB. Le righe non valide vengono segnalate e non corrette automaticamente.
+            L'importazione non scarica dati automaticamente: seleziona un CSV o JSON per cui hai i diritti d'uso. Per addestrare il modello, preferisci OpenFootball football.json, dichiarato pubblico dominio CC0-1.0; vengono importate solo le partite con risultato finale. Puoi scaricare i file Serie A 2025/26 e 2024/25 dai link qui sopra. football-data.co.uk dichiara restrizioni per prodotti commerciali e data training con bot/scraper/AI: verifica i termini prima di usare quei file. Massimo 10 MB; le righe non valide vengono segnalate, non corrette automaticamente.
           </p>
         </form>
 

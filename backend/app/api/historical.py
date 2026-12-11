@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.database.db import get_db
 from app.database.models import HistoricalMatch, HistoricalModelRun, HistoricalBacktestRun
 from app.models.dixon_coles import fit_dixon_coles, predict_match_probabilities
-from app.collectors.historical_data import parse_results_csv, match_fingerprint
+from app.collectors.historical_data import parse_results_csv, parse_openfootball_json, match_fingerprint
 from app.models.backtest import run_chronological_backtest
 
 router = APIRouter()
@@ -76,6 +76,75 @@ async def import_historical_results(
         "errors": errors[:20],
         "source": source,
         "message": "Imported results are historical observations, not live fixtures or betting recommendations.",
+    }
+
+
+
+@router.post("/import-openfootball")
+async def import_openfootball_results(
+    request: Request,
+    competition: str = Query(..., min_length=2, max_length=80),
+    season: str = Query(..., min_length=4, max_length=20),
+    db: Session = Depends(get_db),
+):
+    """Import public-domain OpenFootball JSON results; unplayed fixtures are skipped."""
+    raw = await request.body()
+    if not raw:
+        raise HTTPException(status_code=400, detail="JSON body is empty")
+    if len(raw) > MAX_CSV_BYTES:
+        raise HTTPException(status_code=413, detail="JSON exceeds the 10 MB import limit")
+    try:
+        json_text = raw.decode("utf-8")
+        rows, errors, skipped = parse_openfootball_json(json_text)
+    except UnicodeDecodeError as exc:
+        raise HTTPException(status_code=400, detail="JSON must be UTF-8 encoded") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    if not rows:
+        raise HTTPException(
+            status_code=422,
+            detail={"message": "No completed results found", "errors": errors[:20], "skipped_fixtures": skipped},
+        )
+
+    source = "openfootball/football.json (CC0-1.0)"
+    inserted = 0
+    duplicates = 0
+    for row in rows:
+        fingerprint = match_fingerprint(competition, season, row)
+        exists = db.query(HistoricalMatch.id).filter(HistoricalMatch.fingerprint == fingerprint).first()
+        if exists:
+            duplicates += 1
+            continue
+        db.add(HistoricalMatch(
+            fingerprint=fingerprint,
+            competition=competition.strip().upper(),
+            season=season.strip(),
+            match_date=row["date"],
+            home_team=row["home_team"],
+            away_team=row["away_team"],
+            home_goals=row["home_goals"],
+            away_goals=row["away_goals"],
+            source=source,
+        ))
+        inserted += 1
+    try:
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Import conflicted with another concurrent import; retry safely.") from exc
+    return {
+        "competition": competition.strip().upper(),
+        "season": season.strip(),
+        "valid_rows": len(rows),
+        "inserted": inserted,
+        "duplicates": duplicates,
+        "rejected_rows": len(errors),
+        "skipped_unplayed_fixtures": skipped,
+        "errors": errors[:20],
+        "source": source,
+        "license": "CC0-1.0",
+        "message": "OpenFootball results imported as historical observations, not live fixtures or betting recommendations.",
     }
 
 
