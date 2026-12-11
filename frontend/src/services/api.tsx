@@ -24,3 +24,10 @@ export const runHistoricalBacktest = (competition: string, season: string, testF
     params: { competition, season, test_fraction: testFraction },
     timeout: 120000,
   });
+
+export const importOpenFootballJson = (json: string, competition: string, season: string) =>
+  api.post('/historical/import-openfootball', json, {
+    params: { competition, season },
+    headers: { 'Content-Type': 'application/json' },
+    timeout: 60000,
+  });
