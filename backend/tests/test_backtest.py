@@ -1,11 +1,12 @@
 import pytest
 
-from app.models.backtest import chronological_split, evaluate_1x2
+import app.models.backtest as backtest
+from app.models.backtest import chronological_split, evaluate_1x2, walk_forward_splits, run_walk_forward_backtest
 
 
-def _rows():
+def _rows(days=10):
     rows = []
-    for day in range(1, 6):
+    for day in range(1, days + 1):
         for index in range(10):
             rows.append({
                 "date": f"2025-01-{day:02d}",
@@ -18,7 +19,7 @@ def _rows():
 
 
 def test_chronological_split_never_splits_same_matchday():
-    train, test, cutoff = chronological_split(_rows(), test_fraction=0.2)
+    train, test, cutoff = chronological_split(_rows(days=5), test_fraction=0.2)
     assert len(train) == 40
     assert len(test) == 10
     assert max(row["date"] for row in train) < cutoff.isoformat()
@@ -27,7 +28,7 @@ def test_chronological_split_never_splits_same_matchday():
 
 def test_chronological_split_rejects_insufficient_training_history():
     with pytest.raises(ValueError, match="training set is too small"):
-        chronological_split(_rows(), test_fraction=0.2, min_train_matches=50)
+        chronological_split(_rows(days=5), test_fraction=0.2, min_train_matches=50)
 
 
 def test_multiclass_metrics_compare_against_uniform_baseline():
@@ -70,3 +71,41 @@ def test_metrics_reject_invalid_calibration_bin_count(bins):
             [{"home_win": 0.5, "draw": 0.3, "away_win": 0.2}],
             bins=bins,
         )
+
+
+def test_walk_forward_splits_are_expanding_and_never_split_matchdays():
+    folds = walk_forward_splits(_rows(), n_splits=3, initial_train_fraction=0.5)
+    assert len(folds) == 3
+    assert [len(fold["train"]) for fold in folds] == [50, 60, 80]
+    assert [len(fold["test"]) for fold in folds] == [10, 20, 20]
+    for fold in folds:
+        assert max(row["date"] for row in fold["train"]) < fold["cutoff_date"].isoformat()
+        assert min(row["date"] for row in fold["test"]) == fold["cutoff_date"].isoformat()
+    assert folds[0]["test"][-1]["date"] < folds[1]["cutoff_date"].isoformat()
+    assert folds[1]["test"][-1]["date"] < folds[2]["cutoff_date"].isoformat()
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"n_splits": 1, "initial_train_fraction": 0.6},
+    {"n_splits": 9, "initial_train_fraction": 0.6},
+    {"n_splits": 3, "initial_train_fraction": 0.2},
+    {"n_splits": 3, "initial_train_fraction": 0.9},
+])
+def test_walk_forward_rejects_invalid_configuration(kwargs):
+    with pytest.raises(ValueError):
+        walk_forward_splits(_rows(), **kwargs)
+
+
+def test_walk_forward_backtest_aggregates_out_of_sample_folds(monkeypatch):
+    teams = {f"Team{index}": {"attack": 0.0, "defence": 0.0} for index in range(10)}
+    fitted = {"converged": True, "teams": teams, "home_advantage": 0.1, "rho": -0.05}
+    monkeypatch.setattr(backtest, "fit_dixon_coles", lambda rows: fitted)
+    monkeypatch.setattr(backtest, "predict_match_probabilities", lambda *args: {
+        "home_win": 0.7, "draw": 0.2, "away_win": 0.1,
+    })
+
+    result = run_walk_forward_backtest(_rows(), n_splits=3, initial_train_fraction=0.5)
+    assert result["folds_completed"] == 3
+    assert result["test_matches_evaluated"] == 50
+    assert result["aggregate_metrics"]["matches_evaluated"] == 50
+    assert result["status"] == "expanding_window_walk_forward_research"

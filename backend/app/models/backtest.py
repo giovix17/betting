@@ -1,4 +1,4 @@
-"""Chronological holdout evaluation for football 1X2 probabilities."""
+"""Chronological holdout and expanding-window walk-forward evaluation."""
 from datetime import date, datetime
 from math import isfinite, log
 
@@ -102,30 +102,33 @@ def evaluate_1x2(actual_rows, probability_rows, bins=5):
     }
 
 
-def run_chronological_backtest(matches, test_fraction=0.2):
-    """Fit only on the past, then evaluate once on a later chronological holdout."""
-    train, test, cutoff = chronological_split(matches, test_fraction=test_fraction)
+def _predict_partition(train, test):
     fitted = fit_dixon_coles(train)
     if not fitted.get("converged"):
-        raise ValueError("Dixon-Coles optimizer did not converge on the training partition")
-
-    evaluated_actuals = []
-    evaluated_probabilities = []
+        raise ValueError("Dixon-Coles optimizer did not converge on a training partition")
+    actuals = []
+    probabilities = []
     skipped_unseen_teams = 0
     for row in test:
         if row["home_team"] not in fitted["teams"] or row["away_team"] not in fitted["teams"]:
             skipped_unseen_teams += 1
             continue
         prediction = predict_match_probabilities(fitted, row["home_team"], row["away_team"])
-        evaluated_actuals.append(row)
-        evaluated_probabilities.append(prediction)
+        actuals.append(row)
+        probabilities.append(prediction)
+    metrics = evaluate_1x2(actuals, probabilities)
+    return fitted, metrics, skipped_unseen_teams
 
-    metrics = evaluate_1x2(evaluated_actuals, evaluated_probabilities)
+
+def run_chronological_backtest(matches, test_fraction=0.2):
+    """Fit only on the past, then evaluate once on a later chronological holdout."""
+    train, test, cutoff = chronological_split(matches, test_fraction=test_fraction)
+    fitted, metrics, skipped = _predict_partition(train, test)
     return {
         "training_matches": len(train),
         "test_matches_available": len(test),
         "test_matches_evaluated": metrics["matches_evaluated"],
-        "skipped_unseen_teams": skipped_unseen_teams,
+        "skipped_unseen_teams": skipped,
         "cutoff_date": cutoff.isoformat(),
         "training_date_range": [_as_date(train[0]["date"]).isoformat(), _as_date(train[-1]["date"]).isoformat()],
         "test_date_range": [_as_date(test[0]["date"]).isoformat(), _as_date(test[-1]["date"]).isoformat()],
@@ -138,4 +141,102 @@ def run_chronological_backtest(matches, test_fraction=0.2):
         },
         "status": "chronological_holdout_research",
         "warning": "Single chronological holdout, not proof of future profitability. No odds, closing-line comparison, or staking simulation is included.",
+    }
+
+
+def walk_forward_splits(matches, n_splits=4, initial_train_fraction=0.6,
+                        min_train_matches=30, min_test_matches=5):
+    """Create non-overlapping future test blocks with expanding past-only training windows."""
+    if isinstance(n_splits, bool) or not isinstance(n_splits, int) or not 2 <= n_splits <= 8:
+        raise ValueError("n_splits must be an integer between 2 and 8")
+    if not 0.4 <= initial_train_fraction <= 0.8:
+        raise ValueError("initial_train_fraction must be between 0.4 and 0.8")
+    ordered = sorted(matches, key=lambda row: (_as_date(row["date"]), row["home_team"], row["away_team"]))
+    dates = sorted({_as_date(row["date"]) for row in ordered})
+    initial_count = int(len(dates) * initial_train_fraction)
+    remaining_count = len(dates) - initial_count
+    if initial_count < 2 or remaining_count < n_splits:
+        raise ValueError("not enough distinct match dates for the requested walk-forward folds")
+
+    folds = []
+    for index in range(n_splits):
+        start_index = initial_count + (index * remaining_count // n_splits)
+        end_index = initial_count + ((index + 1) * remaining_count // n_splits)
+        test_dates = dates[start_index:end_index]
+        if not test_dates:
+            continue
+        cutoff = test_dates[0]
+        end_date = test_dates[-1]
+        train = [row for row in ordered if _as_date(row["date"]) < cutoff]
+        test = [row for row in ordered if cutoff <= _as_date(row["date"]) <= end_date]
+        if len(train) < min_train_matches:
+            raise ValueError(f"walk-forward fold {index + 1} training set is too small: {len(train)} matches")
+        if len(test) < min_test_matches:
+            raise ValueError(f"walk-forward fold {index + 1} test set is too small: {len(test)} matches")
+        folds.append({
+            "fold": index + 1,
+            "train": train,
+            "test": test,
+            "cutoff_date": cutoff,
+            "test_end_date": end_date,
+        })
+    if len(folds) < 2:
+        raise ValueError("at least two valid walk-forward folds are required")
+    return folds
+
+
+def run_walk_forward_backtest(matches, n_splits=4, initial_train_fraction=0.6):
+    """Repeatedly refit on expanding past data and evaluate each unseen future block."""
+    folds = walk_forward_splits(
+        matches,
+        n_splits=n_splits,
+        initial_train_fraction=initial_train_fraction,
+    )
+    fold_results = []
+    all_actuals = []
+    all_probabilities = []
+    total_skipped = 0
+
+    for fold in folds:
+        fitted, metrics, skipped = _predict_partition(fold["train"], fold["test"])
+        all_actuals.extend([
+            row for row in fold["test"]
+            if row["home_team"] in fitted["teams"] and row["away_team"] in fitted["teams"]
+        ])
+        for row in fold["test"]:
+            if row["home_team"] in fitted["teams"] and row["away_team"] in fitted["teams"]:
+                all_probabilities.append(predict_match_probabilities(fitted, row["home_team"], row["away_team"]))
+        total_skipped += skipped
+        fold_results.append({
+            "fold": fold["fold"],
+            "training_matches": len(fold["train"]),
+            "test_matches_available": len(fold["test"]),
+            "test_matches_evaluated": metrics["matches_evaluated"],
+            "skipped_unseen_teams": skipped,
+            "cutoff_date": fold["cutoff_date"].isoformat(),
+            "test_end_date": fold["test_end_date"].isoformat(),
+            "metrics": metrics,
+            "model_parameters": {
+                "home_advantage": fitted["home_advantage"],
+                "rho": fitted["rho"],
+                "team_count": len(fitted["teams"]),
+            },
+        })
+
+    aggregate = evaluate_1x2(all_actuals, all_probabilities)
+    return {
+        "folds_requested": n_splits,
+        "folds_completed": len(fold_results),
+        "initial_train_fraction": initial_train_fraction,
+        "training_matches_first_fold": fold_results[0]["training_matches"],
+        "test_matches_evaluated": aggregate["matches_evaluated"],
+        "skipped_unseen_teams": total_skipped,
+        "date_range": [
+            _as_date(min(matches, key=lambda row: _as_date(row["date"]))["date"]).isoformat(),
+            _as_date(max(matches, key=lambda row: _as_date(row["date"]))["date"]).isoformat(),
+        ],
+        "fold_results": fold_results,
+        "aggregate_metrics": aggregate,
+        "status": "expanding_window_walk_forward_research",
+        "warning": "Repeated chronological evaluation is stronger than a single holdout, but it is not proof of future profitability. No bookmaker odds, closing-line comparison, or staking simulation is included.",
     }
