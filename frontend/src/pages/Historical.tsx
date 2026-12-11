@@ -219,7 +219,7 @@ const Historical = () => {
             </label>
             <label className="space-y-1 text-sm text-slate-300">
               Stagione
-              <input value={season} onChange={(e) => setSeason(e.target.value)} required minLength={4} maxLength={20} className="w-full rounded-lg border border-slate-600 bg-slate-800 p-2 text-white" placeholder="2025-2026 oppure all" />
+              <input value={season} onChange={(e) => setSeason(e.target.value)} required minLength={3} maxLength={20} className="w-full rounded-lg border border-slate-600 bg-slate-800 p-2 text-white" placeholder="2025-2026 oppure all" />
             </label>
           </div>
           <label className="block space-y-2 text-sm text-slate-300">
