@@ -1,6 +1,6 @@
 """Chronological holdout evaluation for football 1X2 probabilities."""
 from datetime import date, datetime
-from math import log
+from math import isfinite, log
 
 from app.models.dixon_coles import fit_dixon_coles, predict_match_probabilities
 
@@ -40,6 +40,8 @@ def evaluate_1x2(actual_rows, probability_rows, bins=5):
     """Calculate multiclass Brier/log loss and top-class reliability diagnostics."""
     if not actual_rows or len(actual_rows) != len(probability_rows):
         raise ValueError("actual and probability rows must be non-empty and have equal length")
+    if isinstance(bins, bool) or not isinstance(bins, int) or bins < 1:
+        raise ValueError("bins must be a positive integer")
     brier_total = 0.0
     log_loss_total = 0.0
     correct = 0
@@ -50,8 +52,10 @@ def evaluate_1x2(actual_rows, probability_rows, bins=5):
             1 if actual["home_goals"] == actual["away_goals"] else 2
         )
         probabilities = [float(predicted[key]) for key in OUTCOME_KEYS]
-        if any(value < 0 or value > 1 for value in probabilities) or abs(sum(probabilities) - 1.0) > 1e-6:
-            raise ValueError("predicted 1X2 probabilities must be bounded and sum to one")
+        if any(not isfinite(value) or value < 0 or value > 1 for value in probabilities):
+            raise ValueError("predicted 1X2 probabilities must be finite and bounded between zero and one")
+        if abs(sum(probabilities) - 1.0) > 1e-6:
+            raise ValueError("predicted 1X2 probabilities must sum to one")
         one_hot = [1.0 if index == actual_index else 0.0 for index in range(3)]
         brier_total += sum((probabilities[index] - one_hot[index]) ** 2 for index in range(3))
         log_loss_total -= log(max(probabilities[actual_index], 1e-15))
