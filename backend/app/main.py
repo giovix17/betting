@@ -27,7 +27,8 @@ app.include_router(matches.router, prefix="/api/matches", tags=["matches"])
 app.include_router(odds.router, prefix="/api/odds", tags=["odds"])
 app.include_router(analysis.router, prefix="/api/analysis", tags=["analysis"])
 app.include_router(tickets.router, prefix="/api/tickets", tags=["tickets"])
-app.include_router(settings.router, prefix="/api/settings", tags=["settings"])\napp.include_router(historical.router, prefix="/api/historical", tags=["historical data"])
+app.include_router(settings.router, prefix="/api/settings", tags=["settings"])
+app.include_router(historical.router, prefix="/api/historical", tags=["historical data"])
 
 
 @app.on_event("startup")
