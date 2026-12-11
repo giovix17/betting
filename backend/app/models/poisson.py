@@ -4,7 +4,7 @@ from typing import Tuple
 
 
 def poisson_goal_expectancy(home_xg: float, away_xg: float) -> Tuple[float, float]:
-    if home_xg < 0 or away_xg < 0:
+    if not np.isfinite(home_xg) or not np.isfinite(away_xg) or home_xg < 0 or away_xg < 0:
         raise ValueError("expected goals cannot be negative")
     return float(home_xg), float(away_xg)
 
@@ -41,7 +41,7 @@ def btts_probability(home_goals: float, away_goals: float, max_goals: int = 15):
 
 def over_probability(home_goals: float, away_goals: float, line: float, max_goals: int = 20):
     """Probability total goals exceed a line (push handling is market-specific)."""
-    if line < 0:
+    if not np.isfinite(line) or line < 0:
         raise ValueError("goal line cannot be negative")
     matrix = score_matrix(home_goals, away_goals, max_goals)
     scores = np.add.outer(np.arange(max_goals + 1), np.arange(max_goals + 1))
