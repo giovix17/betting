@@ -9,7 +9,7 @@ def monte_carlo_simulations(
     seed: int | None = None,
 ) -> Dict[str, float]:
     """Reproducible independent-Poisson simulation of core full-time markets."""
-    if home_goals < 0 or away_goals < 0:
+    if not np.isfinite(home_goals) or not np.isfinite(away_goals) or home_goals < 0 or away_goals < 0:
         raise ValueError("expected goals cannot be negative")
     if n_sims < 1:
         raise ValueError("n_sims must be positive")
