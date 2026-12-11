@@ -25,6 +25,7 @@ def get_sisal_odds_board(
     provider = SisalOddsFeed(
         api_key=settings.ODDS_API_KEY,
         bookmakers=settings.ODDS_API_BOOKMAKERS,
+        base_url=settings.ODDS_API_BASE_URL,
     )
     try:
         return provider.get_odds(league=league, markets=markets, limit=limit)
