@@ -49,3 +49,24 @@ def test_metrics_reject_probabilities_that_do_not_sum_to_one():
             [{"home_goals": 1, "away_goals": 0}],
             [{"home_win": 0.8, "draw": 0.2, "away_win": 0.2}],
         )
+
+
+@pytest.mark.parametrize("probabilities", [
+    {"home_win": float("nan"), "draw": 0.5, "away_win": 0.5},
+    {"home_win": float("inf"), "draw": 0.0, "away_win": 0.0},
+    {"home_win": -0.1, "draw": 0.6, "away_win": 0.5},
+    {"home_win": 1.1, "draw": 0.0, "away_win": -0.1},
+])
+def test_metrics_reject_non_finite_or_out_of_range_probabilities(probabilities):
+    with pytest.raises(ValueError, match="finite and bounded"):
+        evaluate_1x2([{"home_goals": 1, "away_goals": 0}], [probabilities])
+
+
+@pytest.mark.parametrize("bins", [0, -1, 1.5, True])
+def test_metrics_reject_invalid_calibration_bin_count(bins):
+    with pytest.raises(ValueError, match="positive integer"):
+        evaluate_1x2(
+            [{"home_goals": 1, "away_goals": 0}],
+            [{"home_win": 0.5, "draw": 0.3, "away_win": 0.2}],
+            bins=bins,
+        )
