@@ -146,7 +146,7 @@ const Historical = () => {
         String(result.seasons_imported) + ' stagioni importate'
       );
       setSeason('all');
-      setNotice('Archivio Serie A 2018/19–2025/26 sincronizzato dalla fonte OpenFootball CC0-1.0.');
+      setNotice('Stagioni importate: ' + String(result.seasons_imported) + '/' + String(result.seasons_requested) + '. Fonte OpenFootball CC0-1.0; stagioni non disponibili: ' + String(result.unavailable_seasons.length) + '.');
       await refreshSummary();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Importazione archivio storico non riuscita.');
