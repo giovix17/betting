@@ -44,10 +44,10 @@ def parse_results_csv(csv_text):
         raise ValueError("CSV content is empty")
     sample = csv_text[:8192]
     try:
-        dialect = csv.Sniffer().sniff(sample, delimiters=",;\\t")
+        dialect = csv.Sniffer().sniff(sample, delimiters=",;\t")
     except csv.Error:
         dialect = csv.excel
-    reader = csv.DictReader(io.StringIO(csv_text.lstrip("\\ufeff")), dialect=dialect)
+    reader = csv.DictReader(io.StringIO(csv_text.lstrip("\ufeff")), dialect=dialect)
     if not reader.fieldnames:
         raise ValueError("CSV header row is missing")
     columns = {name.strip().lower(): name for name in reader.fieldnames if name}
