@@ -86,3 +86,47 @@ def match_fingerprint(competition, season, row):
         row["away_team"].casefold(),
     ))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+
+def parse_openfootball_json(json_text):
+    """Parse OpenFootball football.json matches, skipping fixtures without FT scores."""
+    import json
+
+    if not isinstance(json_text, str) or not json_text.strip():
+        raise ValueError("JSON content is empty")
+    try:
+        payload = json.loads(json_text)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"invalid JSON: {exc.msg}") from exc
+    if not isinstance(payload, dict) or not isinstance(payload.get("matches"), list):
+        raise ValueError("JSON must contain a top-level matches array")
+
+    rows, errors = [], []
+    skipped_fixtures = 0
+    for index, match in enumerate(payload["matches"], start=1):
+        try:
+            if not isinstance(match, dict):
+                raise ValueError("match entry must be an object")
+            score = match.get("score")
+            full_time = score.get("ft") if isinstance(score, dict) else score
+            if not isinstance(full_time, list) or len(full_time) != 2:
+                skipped_fixtures += 1
+                continue
+            if full_time[0] is None or full_time[1] is None:
+                skipped_fixtures += 1
+                continue
+            home = str(match.get("team1") or "").strip()
+            away = str(match.get("team2") or "").strip()
+            if not home or not away or home.casefold() == away.casefold():
+                raise ValueError("team1 and team2 must be distinct and non-empty")
+            rows.append({
+                "date": _parse_match_date(match.get("date")),
+                "home_team": home,
+                "away_team": away,
+                "home_goals": _parse_goals(full_time[0], "home full-time goals"),
+                "away_goals": _parse_goals(full_time[1], "away full-time goals"),
+            })
+        except (ValueError, TypeError) as exc:
+            errors.append({"match": index, "error": str(exc)})
+    return rows, errors, skipped_fixtures
