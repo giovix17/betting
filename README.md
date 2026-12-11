@@ -42,7 +42,7 @@ Per ottenere una chiave gratuita e consultare i limiti e le competizioni disponi
 
 ## Storico risultati e primo modello
 
-È disponibile un'importazione esplicita di CSV storici nel formato standard football-data.co.uk (colonne `Date`, `HomeTeam`, `AwayTeam`, `FTHG`, `FTAG`; `Div` è opzionale). Il file va scaricato manualmente dalla fonte e inviato come corpo CSV, senza caricare credenziali o dati personali.
+È disponibile un'importazione esplicita di CSV storici nel formato standard football-data.co.uk (colonne `Date`, `HomeTeam`, `AwayTeam`, `FTHG`, `FTAG`; `Div` è opzionale). Il file va scaricato manualmente da una fonte che autorizzi espressamente l'uso previsto e inviato come corpo CSV, senza caricare credenziali o dati personali. Attenzione: football-data.co.uk dichiara che i propri dati sono destinati a privati e non a prodotti commerciali o di data training che utilizzano bot/scraper/AI; non usare quei dati per addestrare o distribuire un prodotto senza aver chiarito prima i termini con il titolare della fonte. Vedi [termini e note della fonte](https://football-data.co.uk/data.php).
 
 - `POST /api/historical/import?competition=SA&season=2025-2026`: importa i risultati, rifiuta righe malformate e deduplica i match.
 - `GET /api/historical/summary`: restituisce copertura e conteggi per competizione/stagione.
