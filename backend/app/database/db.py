@@ -10,7 +10,7 @@ from app.database.models import Base
 _is_sqlite = settings.DATABASE_URL.startswith("sqlite")
 if _is_sqlite:
     database_part = settings.DATABASE_URL.removeprefix("sqlite:///")
-    if database_part and database_part != ":memory:" and not database_part.startswith("/"):
+    if database_part and database_part != ":memory:":
         Path(database_part).parent.mkdir(parents=True, exist_ok=True)
 
 engine_options = {"pool_pre_ping": True}
