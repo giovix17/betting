@@ -14,7 +14,7 @@ Piattaforma di ricerca e analisi quantitativa calcistica, con backend FastAPI e 
 | Monte Carlo | Simulazione Poisson riproducibile con seed opzionale |
 | Dixon-Coles MLE | Non implementato: richiede storico partite verificato |
 | Ensemble calibrato | Non disponibile |
-| Feed partite LIVE | Non implementato |
+| Feed partite LIVE | Adapter football-data.org v4 pronto; richiede API key |
 | Quote Sisal LIVE | Non implementato; adapter precedente era uno stub |
 | Value Scanner | Fail-closed fino a dati reali e probabilità validate |
 | Bet Builder | Disabilitato finché non esistono selezioni verificate e correlazioni modellate |
@@ -34,8 +34,10 @@ Le impostazioni sono caricate tramite Pydantic Settings. Conserva i segreti escl
 
 - DATA_MODE=DISABLED (predefinito): nessun dato sintetico e nessuna integrazione live non implementata.
 - DATA_MODE=MOCK: abilita dati sintetici esclusivamente per sviluppo/demo. Le risposte sono etichettate come MOCK.
-- DATA_MODE=LIVE: al momento restituisce un errore esplicito perché il provider live non è ancora implementato.
+- DATA_MODE=LIVE: usa football-data.org v4 per fixtures e risultati quando FOOTBALL_DATA_API_KEY è configurata. Il provider non fornisce quote, xG, infortuni o formazioni.
 - DATABASE_URL=sqlite:///./data/betting.sqlite: database locale predefinito. È possibile fornire un URL SQLAlchemy PostgreSQL quando il driver corrispondente è installato.
+
+Per ottenere una chiave gratuita e consultare i limiti e le competizioni disponibili, registrati su [football-data.org](https://www.football-data.org/documentation/quickstart). Configura FOOTBALL_DATA_API_KEY nell’ambiente del backend. La copertura dipende dal piano del provider.
 
 ## Principi di affidabilità
 
