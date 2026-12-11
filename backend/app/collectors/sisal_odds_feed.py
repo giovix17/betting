@@ -13,12 +13,13 @@ import httpx
 class SisalOddsFeed:
     BASE_URL = "https://odss-api.com"
 
-    def __init__(self, api_key: str, bookmakers: str = "sisal", timeout: float = 20.0):
+    def __init__(self, api_key: str, bookmakers: str = "sisal", timeout: float = 20.0, base_url: str | None = None):
         if not api_key or not api_key.strip():
             raise ValueError("ODDS_API_KEY is required")
         self.api_key = api_key.strip()
         self.bookmakers = bookmakers.strip() or "sisal"
         self.timeout = timeout
+        self.base_url = (base_url or self.BASE_URL).rstrip("/")
 
     def get_odds(
         self,
@@ -43,7 +44,7 @@ class SisalOddsFeed:
             params["league"] = league
 
         response = httpx.get(
-            f"{self.BASE_URL}/api/v1/odds",
+            f"{self.base_url}/api/v1/odds",
             params=params,
             headers={"x-api-key": self.api_key},
             timeout=self.timeout,
@@ -63,6 +64,15 @@ class SisalOddsFeed:
                 if book_key not in requested_books:
                     continue
                 suspended = {str(value).upper() for value in book.get("suspended", [])}
+                last_update = book.get("last_update")
+                age_seconds = None
+                if last_update:
+                    try:
+                        updated = datetime.fromisoformat(last_update.replace("Z", "+00:00"))
+                        age_seconds = max(0.0, (datetime.now(timezone.utc) - updated.astimezone(timezone.utc)).total_seconds())
+                    except (TypeError, ValueError):
+                        age_seconds = None
+                is_stale = age_seconds is None or age_seconds > 900
                 for outcome, raw_price in (book.get("outcomes") or {}).items():
                     try:
                         price = float(raw_price)
@@ -86,7 +96,9 @@ class SisalOddsFeed:
                         "odds": price,
                         "bookmaker": book_key,
                         "bookmaker_family": book.get("family"),
-                        "last_update": book.get("last_update"),
+                        "last_update": last_update,
+                        "age_seconds": age_seconds,
+                        "is_stale": is_stale,
                         "playable_it": bool(book.get("playable_it", False)),
                         "source": "odss-api.com",
                     })
