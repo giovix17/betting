@@ -29,3 +29,39 @@ def monte_carlo_simulations(
         "simulations": int(n_sims),
         "seed": seed,
     }
+
+
+class MonteCarloEngine:
+    """Compatibility wrapper for the original application interface."""
+
+    def __init__(self, simulations: int = 50_000, seed: int | None = None):
+        if simulations < 1:
+            raise ValueError("simulations must be positive")
+        self.simulations = simulations
+        self.seed = seed
+
+    def simulate_match(
+        self,
+        home_goals: float,
+        away_goals: float,
+        home_corners: float = 5.0,
+        away_corners: float = 4.0,
+    ) -> Dict[str, Dict[str, float]]:
+        result = monte_carlo_simulations(
+            home_goals,
+            away_goals,
+            n_sims=self.simulations,
+            seed=self.seed,
+        )
+        return {
+            "1X2": {
+                "1": result["home_win"],
+                "X": result["draw"],
+                "2": result["away_win"],
+            },
+            "goals": {
+                "over_2_5": result["over_2_5"],
+                "under_2_5": result["under_2_5"],
+            },
+            "btts": {"yes": result["btts"]},
+        }
