@@ -1,30 +1,33 @@
-import os
-from pydantic_settings import BaseSettings
-from typing import Optional
+from typing import Literal, Optional
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
 
 class Settings(BaseSettings):
-    # Database
-    DATABASE_URL: str = "sqlite:///C:/Users/giova/Desktop/Nuova cartella (5)/data/betting.sqlite"
-    
-    # Data providers
-    DATA_MODE: str = "MOCK"          # MOCK | LIVE
+    """Runtime configuration. Live integrations are opt-in and never silently mocked."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    DATABASE_URL: str = "sqlite:///./data/betting.sqlite"
+    DATA_MODE: Literal["DISABLED", "MOCK", "LIVE"] = "DISABLED"
     SISAL_API_KEY: Optional[str] = None
     SISAL_ENDPOINT: Optional[str] = None
-    
-    # Models
-    MONTE_CARLO_SIMULATIONS: int = 10000
-    KELLY_FRACTION: float = 0.25
-    
-    # Value filters
-    MIN_EV: float = 0.05             # 5%
-    MIN_VALUE_SCORE: int = 70
-    MIN_CONFIDENCE: int = 70
-    MAX_RISK: int = 7
-    
-    # Odds refresh intervals (seconds)
-    ODDS_TTL: int = 300
-    
-    class Config:
-        env_file = ".env"
+
+    MONTE_CARLO_SIMULATIONS: int = Field(default=50_000, ge=1_000, le=2_000_000)
+    MONTE_CARLO_SEED: Optional[int] = None
+    KELLY_FRACTION: float = Field(default=0.25, gt=0, le=1)
+
+    MIN_EV: float = Field(default=0.03, ge=0, le=1)
+    MIN_VALUE_SCORE: int = Field(default=70, ge=0, le=100)
+    MIN_CONFIDENCE: int = Field(default=70, ge=0, le=100)
+    MAX_RISK: int = Field(default=7, ge=1, le=10)
+    ODDS_TTL: int = Field(default=300, ge=15, le=86_400)
+
 
 settings = Settings()
