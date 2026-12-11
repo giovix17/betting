@@ -39,3 +39,21 @@ def test_openfootball_json_rejects_unexpected_root():
         assert "matches array" in str(exc)
     else:
         raise AssertionError("invalid root should be rejected")
+
+
+
+def test_openfootball_season_folder_normalizes_long_and_short_labels():
+    from app.api.historical import _openfootball_season_folder
+
+    assert _openfootball_season_folder("2025-2026") == "2025-26"
+    assert _openfootball_season_folder("2025-26") == "2025-26"
+
+
+def test_openfootball_season_folder_rejects_invalid_ranges():
+    import pytest
+    from fastapi import HTTPException
+    from app.api.historical import _openfootball_season_folder
+
+    with pytest.raises(HTTPException) as exc:
+        _openfootball_season_folder("2025-2027")
+    assert exc.value.status_code == 422
