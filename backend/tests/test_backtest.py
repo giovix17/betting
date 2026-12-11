@@ -1,0 +1,51 @@
+import pytest
+
+from app.models.backtest import chronological_split, evaluate_1x2
+
+
+def _rows():
+    rows = []
+    for day in range(1, 6):
+        for index in range(10):
+            rows.append({
+                "date": f"2025-01-{day:02d}",
+                "home_team": f"Team{index}",
+                "away_team": f"Team{(index + 1) % 10}",
+                "home_goals": 2 if index % 3 == 0 else 1,
+                "away_goals": 0 if index % 3 == 0 else 1,
+            })
+    return rows
+
+
+def test_chronological_split_never_splits_same_matchday():
+    train, test, cutoff = chronological_split(_rows(), test_fraction=0.2)
+    assert len(train) == 40
+    assert len(test) == 10
+    assert max(row["date"] for row in train) < cutoff.isoformat()
+    assert min(row["date"] for row in test) >= cutoff.isoformat()
+
+
+def test_chronological_split_rejects_insufficient_training_history():
+    with pytest.raises(ValueError, match="training set is too small"):
+        chronological_split(_rows()[:20], test_fraction=0.2)
+
+
+def test_multiclass_metrics_compare_against_uniform_baseline():
+    actual = [{"home_goals": 2, "away_goals": 0}, {"home_goals": 0, "away_goals": 1}]
+    predicted = [
+        {"home_win": 0.8, "draw": 0.1, "away_win": 0.1},
+        {"home_win": 0.1, "draw": 0.1, "away_win": 0.8},
+    ]
+    metrics = evaluate_1x2(actual, predicted)
+    assert metrics["accuracy"] == 1.0
+    assert metrics["log_loss"] < metrics["uniform_baseline_log_loss"]
+    assert metrics["brier_score"] < metrics["uniform_baseline_brier"]
+    assert metrics["brier_skill_vs_uniform"] > 0
+
+
+def test_metrics_reject_probabilities_that_do_not_sum_to_one():
+    with pytest.raises(ValueError, match="sum to one"):
+        evaluate_1x2(
+            [{"home_goals": 1, "away_goals": 0}],
+            [{"home_win": 0.8, "draw": 0.2, "away_win": 0.2}],
+        )
