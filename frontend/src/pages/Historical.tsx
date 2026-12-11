@@ -170,8 +170,7 @@ const Historical = () => {
           {importResult && <p className="text-sm text-emerald-300">{importResult}</p>}
           <div className="flex flex-wrap gap-3 text-xs"><a className="text-cyan-300 underline" href="https://raw.githubusercontent.com/openfootball/football.json/master/2025-26/it.1.json" target="_blank" rel="noreferrer">Scarica Serie A 2025/26 JSON</a><a className="text-cyan-300 underline" href="https://raw.githubusercontent.com/openfootball/football.json/master/2024-25/it.1.json" target="_blank" rel="noreferrer">Scarica Serie A 2024/25 JSON</a><a className="text-cyan-300 underline" href="https://github.com/openfootball/football.json" target="_blank" rel="noreferrer">Archivio OpenFootball</a></div>
           <p className="text-xs leading-5 text-slate-500">
-            L'importazione non scarica dati automaticamente: seleziona un CSV ottenuto da una fonte che puoi utilizzare.
-            File massimo 10 MB. Le righe non valide vengono segnalate e non corrette automaticamente.
+            L'importazione non scarica dati automaticamente: seleziona un CSV o JSON per cui hai i diritti d'uso. Per addestrare il modello, preferisci OpenFootball football.json, dichiarato pubblico dominio CC0-1.0; vengono importate solo le partite con risultato finale. Puoi scaricare i file Serie A 2025/26 e 2024/25 dai link qui sopra. football-data.co.uk dichiara restrizioni per prodotti commerciali e data training con bot/scraper/AI: verifica i termini prima di usare quei file. Massimo 10 MB; le righe non valide vengono segnalate, non corrette automaticamente.
           </p>
         </form>
 
