@@ -99,13 +99,20 @@ def test_walk_forward_rejects_invalid_configuration(kwargs):
 def test_walk_forward_backtest_aggregates_out_of_sample_folds(monkeypatch):
     teams = {f"Team{index}": {"attack": 0.0, "defence": 0.0} for index in range(10)}
     fitted = {"converged": True, "teams": teams, "home_advantage": 0.1, "rho": -0.05}
+    prediction_calls = []
+
     monkeypatch.setattr(backtest, "fit_dixon_coles", lambda rows: fitted)
-    monkeypatch.setattr(backtest, "predict_match_probabilities", lambda *args: {
-        "home_win": 0.7, "draw": 0.2, "away_win": 0.1,
-    })
+
+    def fake_predict(*args):
+        prediction_calls.append(args[1:])
+        return {"home_win": 0.7, "draw": 0.2, "away_win": 0.1}
+
+    monkeypatch.setattr(backtest, "predict_match_probabilities", fake_predict)
 
     result = run_walk_forward_backtest(_rows(), n_splits=3, initial_train_fraction=0.5)
     assert result["folds_completed"] == 3
     assert result["test_matches_evaluated"] == 50
     assert result["aggregate_metrics"]["matches_evaluated"] == 50
     assert result["status"] == "expanding_window_walk_forward_research"
+    # Every evaluated fixture is predicted once and reused for pooled metrics.
+    assert len(prediction_calls) == result["test_matches_evaluated"]
