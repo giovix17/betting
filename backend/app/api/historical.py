@@ -1,4 +1,5 @@
 """Historical result import, model fitting and research-only predictions."""
+import asyncio
 import hashlib
 import json
 from datetime import datetime
@@ -244,6 +245,113 @@ async def sync_openfootball_serie_a(
         "source_url": source_url,
         "sha256": content_hash,
         "message": "OpenFootball Serie A results synchronized; only completed full-time scores were imported.",
+    }
+
+
+
+@router.post("/import-openfootball-serie-a-archive")
+async def sync_openfootball_serie_a_archive(db: Session = Depends(get_db)):
+    """Import eight completed Serie A seasons from the fixed CC0 OpenFootball source."""
+    season_folders = [str(year) + "-" + str(year + 1)[-2:] for year in range(2018, 2026)]
+    urls = [
+        "https://raw.githubusercontent.com/openfootball/football.json/master/"
+        + folder
+        + "/it.1.json"
+        for folder in season_folders
+    ]
+    try:
+        async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
+            responses = await asyncio.gather(*(client.get(url) for url in urls), return_exceptions=True)
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="OpenFootball could not be reached.") from exc
+
+    total_inserted = 0
+    total_duplicates = 0
+    total_rejected = 0
+    total_skipped = 0
+    imported_seasons = []
+    unavailable_seasons = []
+
+    for folder, url, response in zip(season_folders, urls, responses):
+        if isinstance(response, Exception):
+            unavailable_seasons.append({"season": folder, "reason": "upstream request failed"})
+            continue
+        if response.status_code == 404:
+            unavailable_seasons.append({"season": folder, "reason": "source file not found"})
+            continue
+        if response.status_code >= 400:
+            unavailable_seasons.append({"season": folder, "reason": "upstream HTTP " + str(response.status_code)})
+            continue
+        try:
+            rows, errors, skipped = parse_openfootball_json(response.text)
+        except ValueError:
+            unavailable_seasons.append({"season": folder, "reason": "invalid source JSON"})
+            continue
+
+        season_label = folder[:4] + "-" + str(int(folder[:4]) + 1)
+        content_hash = hashlib.sha256(response.content).hexdigest()
+        source = "openfootball/football.json CC0-1.0 sha256:" + content_hash
+        inserted = 0
+        duplicates = 0
+        for row in rows:
+            fingerprint = match_fingerprint("SA", season_label, row)
+            exists = db.query(HistoricalMatch.id).filter(HistoricalMatch.fingerprint == fingerprint).first()
+            if exists:
+                duplicates += 1
+                continue
+            db.add(HistoricalMatch(
+                fingerprint=fingerprint,
+                competition="SA",
+                season=season_label,
+                match_date=row["date"],
+                home_team=row["home_team"],
+                away_team=row["away_team"],
+                home_goals=row["home_goals"],
+                away_goals=row["away_goals"],
+                source=source,
+            ))
+            inserted += 1
+
+        total_inserted += inserted
+        total_duplicates += duplicates
+        total_rejected += len(errors)
+        total_skipped += skipped
+        imported_seasons.append({
+            "season": season_label,
+            "matches_in_source": len(rows),
+            "inserted": inserted,
+            "duplicates": duplicates,
+            "rejected_rows": len(errors),
+            "unplayed_fixtures_skipped": skipped,
+            "sha256": content_hash,
+            "source_url": url,
+        })
+
+    if not imported_seasons:
+        db.rollback()
+        raise HTTPException(
+            status_code=502,
+            detail={"message": "No OpenFootball Serie A seasons could be imported.", "unavailable_seasons": unavailable_seasons},
+        )
+    try:
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Archive import conflicted with another import; retry safely.") from exc
+
+    return {
+        "competition": "SA",
+        "source": "openfootball/football.json",
+        "license": "CC0-1.0",
+        "seasons_requested": len(season_folders),
+        "seasons_imported": len(imported_seasons),
+        "total_inserted": total_inserted,
+        "total_duplicates": total_duplicates,
+        "total_rejected_rows": total_rejected,
+        "total_unplayed_fixtures_skipped": total_skipped,
+        "seasons": imported_seasons,
+        "unavailable_seasons": unavailable_seasons,
+        "message": "Completed Serie A historical results imported from the public-domain source; no synthetic scores were generated.",
     }
 
 
