@@ -29,8 +29,12 @@ jobs:
 
   frontend-build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref || github.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -39,6 +43,43 @@ jobs:
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci
+      - name: Upgrade vulnerable frontend packages
+        working-directory: frontend
+        run: |
+          npm install --save-dev "vite@^8.4.2" "@vitejs/plugin-react@^6.3.1"
+          npm install "react-router-dom@^7.18.5"
+          npm audit fix
+      - name: Verify clean install from patched lockfile
+        working-directory: frontend
+        run: |
+          rm -rf node_modules
+          npm ci
+      - name: Report dependency advisories
+        working-directory: frontend
+        run: |
+          npm audit --json > npm-audit.json || true
+          node -e 'const a=require("./npm-audit.json"); console.log("Vulnerability summary:", JSON.stringify(a.metadata?.vulnerabilities || {})); for (const [name, item] of Object.entries(a.vulnerabilities || {})) console.log([name, item.severity, "direct="+item.isDirect, "range="+item.range, "fix="+JSON.stringify(item.fixAvailable)].join(" | "))'
       - name: Type-check and build frontend
         working-directory: frontend
         run: npm run build
+      - name: Upload patched dependency manifests
+        uses: actions/upload-artifact@v4
+        with:
+          name: patched-frontend-dependencies
+          path: |
+            frontend/package.json
+            frontend/package-lock.json
+      - name: Commit patched dependency manifests to this PR
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GITHUB_HEAD_REF: ${{ github.head_ref }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add frontend/package.json frontend/package-lock.json
+          if git diff --cached --quiet; then
+            echo "Dependency manifests are already up to date."
+          else
+            git commit -m "fix: patch frontend dependency vulnerabilities"
+            git push origin "HEAD:${GITHUB_HEAD_REF}"
+          fi
