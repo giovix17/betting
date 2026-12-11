@@ -445,11 +445,11 @@ def predict_from_latest_model(
     away_team: str = Query(..., min_length=1, max_length=120),
     db: Session = Depends(get_db),
 ):
+    normalized_season = "all" if season.strip().lower() == "all" else season.strip()
     run_query = db.query(HistoricalModelRun).filter(
-        HistoricalModelRun.competition == competition.strip().upper()
+        HistoricalModelRun.competition == competition.strip().upper(),
+        HistoricalModelRun.season == normalized_season,
     )
-    if season.strip().lower() != "all":
-        run_query = run_query.filter(HistoricalModelRun.season == season.strip())
     run = run_query.order_by(HistoricalModelRun.trained_at.desc(), HistoricalModelRun.id.desc()).first()
     if run is None:
         raise HTTPException(status_code=404, detail="No fitted historical model exists for this competition and season.")
