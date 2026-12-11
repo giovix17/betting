@@ -42,10 +42,12 @@ Per ottenere una chiave gratuita e consultare i limiti e le competizioni disponi
 
 ## Storico risultati e primo modello
 
-È disponibile un'importazione esplicita di CSV storici nel formato standard football-data.co.uk (colonne `Date`, `HomeTeam`, `AwayTeam`, `FTHG`, `FTAG`; `Div` è opzionale) e di JSON OpenFootball (`matches`, `date`, `team1`, `team2`, `score.ft`). Per l'addestramento del modello è preferibile il dataset OpenFootball `football.json`, dichiarato CC0-1.0 e dedicato al pubblico dominio; l'importatore ignora le partite senza risultato finale. Il file va scaricato manualmente dalla fonte e inviato come corpo CSV o JSON, senza caricare credenziali o dati personali. OpenFootball `football.json` è dichiarato pubblico dominio CC0-1.0; attribuiamo comunque il progetto come fonte. football-data.co.uk dichiara che i propri dati sono destinati a privati e non a prodotti commerciali o di data training che utilizzano bot/scraper/AI: non usare quei dati per addestrare o distribuire un prodotto senza aver chiarito prima i termini con il titolare della fonte. Vedi [termini e note della fonte](https://football-data.co.uk/data.php).
+È disponibile un'importazione esplicita di CSV storici nel formato standard football-data.co.uk (colonne `Date`, `HomeTeam`, `AwayTeam`, `FTHG`, `FTAG`; `Div` è opzionale) e di JSON OpenFootball (`matches`, `date`, `team1`, `team2`, `score.ft`). Per l'addestramento del modello è preferibile il dataset OpenFootball `football.json`, dichiarato CC0-1.0 e dedicato al pubblico dominio; l'importatore ignora le partite senza risultato finale. È possibile caricare un CSV/JSON oppure sincronizzare automaticamente l'archivio Serie A 2018/19–2025/26 da OpenFootball, senza chiavi API. La fonte viene registrata con hash SHA-256. OpenFootball `football.json` è dichiarato pubblico dominio CC0-1.0; attribuiamo comunque il progetto come fonte. football-data.co.uk dichiara che i propri dati sono destinati a privati e non a prodotti commerciali o di data training che utilizzano bot/scraper/AI: non usare quei dati per addestrare o distribuire un prodotto senza aver chiarito prima i termini con il titolare della fonte. Vedi [termini e note della fonte](https://football-data.co.uk/data.php).
 
 - `POST /api/historical/import?competition=SA&season=2025-2026`: importa CSV compatibili, rifiuta righe malformate e deduplica i match.
-- `POST /api/historical/import-openfootball?competition=SA&season=2025-2026`: importa JSON da [openfootball/football.json](https://github.com/openfootball/football.json), licenza CC0-1.0; le fixture senza risultato FT sono ignorate.
+- `POST /api/historical/import-openfootball?competition=SA&season=2025-2026`: importa JSON OpenFootball caricato manualmente.
+- `POST /api/historical/import-openfootball-serie-a?season=2025-2026`: scarica automaticamente una stagione Serie A dalla fonte fissa [openfootball/football.json](https://github.com/openfootball/football.json), licenza CC0-1.0; registra SHA-256 e ignora le fixture senza risultato FT.
+- `POST /api/historical/import-openfootball-serie-a-archive`: importa in un'unica operazione le stagioni 2018/19–2025/26. Per addestramento e backtest aggregati usa `season=all` negli endpoint `/fit`, `/backtest` e `/predict`.
 - `GET /api/historical/summary`: restituisce copertura e conteggi per competizione/stagione.
 - `POST /api/historical/fit?competition=SA&season=2025-2026`: stima Dixon-Coles sui risultati importati e salva una versione immutabile.
 - `GET /api/historical/predict?competition=SA&season=2025-2026&home_team=Inter&away_team=Juventus`: genera probabilità esplorative dal modello salvato.
@@ -70,3 +72,16 @@ Per ottenere una chiave gratuita e consultare i limiti e le competizioni disponi
 5. Scanner multi-mercato con gestione margine bookmaker, linee e regole di settlement.
 6. Bet builder con dipendenze/correlazioni stimate.
 7. Monitoraggio qualità dati, logging, test e deploy.
+
+
+## Preparazione al deploy (non ancora pubblicato)
+
+Il backend usa SQLite in locale. Per un ambiente persistente serve PostgreSQL e il driver \`psycopg2-binary\` è incluso nei requisiti. Configurare:
+
+- \`DATABASE_URL\`: connection string PostgreSQL del database persistente (es. Neon), con SSL richiesto.
+- \`CORS_ORIGINS\`: dominio esatto del frontend, non \`*\`.
+- \`VITE_API_BASE_URL\`: URL pubblico del backend seguito da \`/api\`.
+- \`DATA_MODE=DISABLED\` finché i provider non sono configurati; poi \`LIVE\`.
+- \`FOOTBALL_DATA_API_KEY\` e \`ODDS_API_KEY\` come secret del backend, mai nel frontend o nel repository.
+
+**Non pubblicare ancora il backend senza una protezione di accesso.** CORS non è autenticazione: gli endpoint di importazione e analisi sono attualmente privi di login/API authorization. Prima di un deploy pubblico va aggiunto un livello di autenticazione o una protezione privata del servizio. Non sono stati eseguiti deploy né configurati account o segreti.

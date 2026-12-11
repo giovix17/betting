@@ -1,7 +1,10 @@
 """Historical result import, model fitting and research-only predictions."""
+import asyncio
+import hashlib
 import json
 from datetime import datetime
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -148,6 +151,210 @@ async def import_openfootball_results(
     }
 
 
+
+def _openfootball_season_folder(season):
+    """Validate a season label and convert 2025-2026 or 2025-26 to 2025-26."""
+    value = season.strip()
+    if len(value) == 9 and value[4] == "-" and value[:4].isdigit() and value[5:].isdigit():
+        start, end = value[:4], value[5:]
+        expected_end = str(int(start) + 1)
+        if end != expected_end:
+            raise HTTPException(status_code=422, detail="Season must span two consecutive calendar years.")
+        return start + "-" + end[-2:]
+    if len(value) == 7 and value[4] == "-" and value[:4].isdigit() and value[5:].isdigit():
+        start, end = value[:4], value[5:]
+        if int(end) != (int(start[2:]) + 1) % 100:
+            raise HTTPException(status_code=422, detail="Season must span two consecutive calendar years.")
+        return value
+    raise HTTPException(status_code=422, detail="Use a season such as 2025-2026 or 2025-26.")
+
+
+@router.post("/import-openfootball-serie-a")
+async def sync_openfootball_serie_a(
+    season: str = Query(..., min_length=7, max_length=9),
+    db: Session = Depends(get_db),
+):
+    """Fetch a fixed CC0 OpenFootball Serie A season from its public raw GitHub file."""
+    season_folder = _openfootball_season_folder(season)
+    source_url = (
+        "https://raw.githubusercontent.com/openfootball/football.json/master/"
+        + season_folder
+        + "/it.1.json"
+    )
+    try:
+        async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
+            response = await client.get(source_url)
+            response.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 404:
+            raise HTTPException(status_code=404, detail="OpenFootball has no Serie A dataset for this season.") from exc
+        raise HTTPException(status_code=502, detail="OpenFootball returned an upstream error.") from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="OpenFootball could not be reached.") from exc
+
+    try:
+        rows, errors, skipped = parse_openfootball_json(response.text)
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail=f"OpenFootball dataset format was invalid: {exc}") from exc
+    if not rows:
+        raise HTTPException(
+            status_code=422,
+            detail={"message": "No completed results found in the selected season.", "errors": errors[:20]},
+        )
+
+    season_label = season_folder[:4] + "-" + str(int(season_folder[:4]) + 1)
+    content_hash = hashlib.sha256(response.content).hexdigest()
+    source = "openfootball/football.json CC0-1.0 sha256:" + content_hash
+    inserted = 0
+    duplicates = 0
+    for row in rows:
+        fingerprint = match_fingerprint("SA", season_label, row)
+        exists = db.query(HistoricalMatch.id).filter(HistoricalMatch.fingerprint == fingerprint).first()
+        if exists:
+            duplicates += 1
+            continue
+        db.add(HistoricalMatch(
+            fingerprint=fingerprint,
+            competition="SA",
+            season=season_label,
+            match_date=row["date"],
+            home_team=row["home_team"],
+            away_team=row["away_team"],
+            home_goals=row["home_goals"],
+            away_goals=row["away_goals"],
+            source=source,
+        ))
+        inserted += 1
+    try:
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Import conflicted with another concurrent import; retry safely.") from exc
+
+    return {
+        "competition": "SA",
+        "season": season_label,
+        "source_season_folder": season_folder,
+        "valid_rows": len(rows),
+        "inserted": inserted,
+        "duplicates": duplicates,
+        "rejected_rows": len(errors),
+        "skipped_unplayed_fixtures": skipped,
+        "source": "openfootball/football.json",
+        "license": "CC0-1.0",
+        "source_url": source_url,
+        "sha256": content_hash,
+        "message": "OpenFootball Serie A results synchronized; only completed full-time scores were imported.",
+    }
+
+
+
+@router.post("/import-openfootball-serie-a-archive")
+async def sync_openfootball_serie_a_archive(db: Session = Depends(get_db)):
+    """Import eight completed Serie A seasons from the fixed CC0 OpenFootball source."""
+    season_folders = [str(year) + "-" + str(year + 1)[-2:] for year in range(2018, 2026)]
+    urls = [
+        "https://raw.githubusercontent.com/openfootball/football.json/master/"
+        + folder
+        + "/it.1.json"
+        for folder in season_folders
+    ]
+    try:
+        async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
+            responses = await asyncio.gather(*(client.get(url) for url in urls), return_exceptions=True)
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="OpenFootball could not be reached.") from exc
+
+    total_inserted = 0
+    total_duplicates = 0
+    total_rejected = 0
+    total_skipped = 0
+    imported_seasons = []
+    unavailable_seasons = []
+
+    for folder, url, response in zip(season_folders, urls, responses):
+        if isinstance(response, Exception):
+            unavailable_seasons.append({"season": folder, "reason": "upstream request failed"})
+            continue
+        if response.status_code == 404:
+            unavailable_seasons.append({"season": folder, "reason": "source file not found"})
+            continue
+        if response.status_code >= 400:
+            unavailable_seasons.append({"season": folder, "reason": "upstream HTTP " + str(response.status_code)})
+            continue
+        try:
+            rows, errors, skipped = parse_openfootball_json(response.text)
+        except ValueError:
+            unavailable_seasons.append({"season": folder, "reason": "invalid source JSON"})
+            continue
+
+        season_label = folder[:4] + "-" + str(int(folder[:4]) + 1)
+        content_hash = hashlib.sha256(response.content).hexdigest()
+        source = "openfootball/football.json CC0-1.0 sha256:" + content_hash
+        inserted = 0
+        duplicates = 0
+        for row in rows:
+            fingerprint = match_fingerprint("SA", season_label, row)
+            exists = db.query(HistoricalMatch.id).filter(HistoricalMatch.fingerprint == fingerprint).first()
+            if exists:
+                duplicates += 1
+                continue
+            db.add(HistoricalMatch(
+                fingerprint=fingerprint,
+                competition="SA",
+                season=season_label,
+                match_date=row["date"],
+                home_team=row["home_team"],
+                away_team=row["away_team"],
+                home_goals=row["home_goals"],
+                away_goals=row["away_goals"],
+                source=source,
+            ))
+            inserted += 1
+
+        total_inserted += inserted
+        total_duplicates += duplicates
+        total_rejected += len(errors)
+        total_skipped += skipped
+        imported_seasons.append({
+            "season": season_label,
+            "matches_in_source": len(rows),
+            "inserted": inserted,
+            "duplicates": duplicates,
+            "rejected_rows": len(errors),
+            "unplayed_fixtures_skipped": skipped,
+            "sha256": content_hash,
+            "source_url": url,
+        })
+
+    if not imported_seasons:
+        db.rollback()
+        raise HTTPException(
+            status_code=502,
+            detail={"message": "No OpenFootball Serie A seasons could be imported.", "unavailable_seasons": unavailable_seasons},
+        )
+    try:
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Archive import conflicted with another import; retry safely.") from exc
+
+    return {
+        "competition": "SA",
+        "source": "openfootball/football.json",
+        "license": "CC0-1.0",
+        "seasons_requested": len(season_folders),
+        "seasons_imported": len(imported_seasons),
+        "total_inserted": total_inserted,
+        "total_duplicates": total_duplicates,
+        "total_rejected_rows": total_rejected,
+        "total_unplayed_fixtures_skipped": total_skipped,
+        "seasons": imported_seasons,
+        "unavailable_seasons": unavailable_seasons,
+        "message": "Completed Serie A historical results imported from the public-domain source; no synthetic scores were generated.",
+    }
+
+
 @router.get("/summary")
 def historical_summary(db: Session = Depends(get_db)):
     grouped = (
@@ -180,18 +387,15 @@ def historical_summary(db: Session = Depends(get_db)):
 @router.post("/fit")
 def fit_historical_model(
     competition: str = Query(..., min_length=2, max_length=80),
-    season: str = Query(..., min_length=4, max_length=20),
+    season: str = Query(..., min_length=3, max_length=20),
     db: Session = Depends(get_db),
 ):
-    rows = (
-        db.query(HistoricalMatch)
-        .filter(
-            HistoricalMatch.competition == competition.strip().upper(),
-            HistoricalMatch.season == season.strip(),
-        )
-        .order_by(HistoricalMatch.match_date.asc(), HistoricalMatch.id.asc())
-        .all()
+    rows_query = db.query(HistoricalMatch).filter(
+        HistoricalMatch.competition == competition.strip().upper()
     )
+    if season.strip().lower() != "all":
+        rows_query = rows_query.filter(HistoricalMatch.season == season.strip())
+    rows = rows_query.order_by(HistoricalMatch.match_date.asc(), HistoricalMatch.id.asc()).all()
     if len(rows) < 20:
         raise HTTPException(status_code=422, detail=f"At least 20 imported matches are required; found {len(rows)}.")
     observations = [{
@@ -209,7 +413,7 @@ def fit_historical_model(
         raise HTTPException(status_code=422, detail="Optimizer did not converge; model was not saved.")
     run = HistoricalModelRun(
         competition=competition.strip().upper(),
-        season=season.strip(),
+        season="all" if season.strip().lower() == "all" else season.strip(),
         matches_used=len(rows),
         first_match_date=rows[0].match_date,
         last_match_date=rows[-1].match_date,
@@ -236,20 +440,17 @@ def fit_historical_model(
 @router.get("/predict")
 def predict_from_latest_model(
     competition: str = Query(..., min_length=2, max_length=80),
-    season: str = Query(..., min_length=4, max_length=20),
+    season: str = Query(..., min_length=3, max_length=20),
     home_team: str = Query(..., min_length=1, max_length=120),
     away_team: str = Query(..., min_length=1, max_length=120),
     db: Session = Depends(get_db),
 ):
-    run = (
-        db.query(HistoricalModelRun)
-        .filter(
-            HistoricalModelRun.competition == competition.strip().upper(),
-            HistoricalModelRun.season == season.strip(),
-        )
-        .order_by(HistoricalModelRun.trained_at.desc(), HistoricalModelRun.id.desc())
-        .first()
+    normalized_season = "all" if season.strip().lower() == "all" else season.strip()
+    run_query = db.query(HistoricalModelRun).filter(
+        HistoricalModelRun.competition == competition.strip().upper(),
+        HistoricalModelRun.season == normalized_season,
     )
+    run = run_query.order_by(HistoricalModelRun.trained_at.desc(), HistoricalModelRun.id.desc()).first()
     if run is None:
         raise HTTPException(status_code=404, detail="No fitted historical model exists for this competition and season.")
     fitted = json.loads(run.model_json)
@@ -274,20 +475,17 @@ def predict_from_latest_model(
 @router.post("/backtest")
 def run_historical_backtest(
     competition: str = Query(..., min_length=2, max_length=80),
-    season: str = Query(..., min_length=4, max_length=20),
+    season: str = Query(..., min_length=3, max_length=20),
     test_fraction: float = Query(0.2, gt=0.05, le=0.4),
     db: Session = Depends(get_db),
 ):
     """Evaluate Dixon-Coles on a later date partition not used for fitting."""
-    rows = (
-        db.query(HistoricalMatch)
-        .filter(
-            HistoricalMatch.competition == competition.strip().upper(),
-            HistoricalMatch.season == season.strip(),
-        )
-        .order_by(HistoricalMatch.match_date.asc(), HistoricalMatch.id.asc())
-        .all()
+    rows_query = db.query(HistoricalMatch).filter(
+        HistoricalMatch.competition == competition.strip().upper()
     )
+    if season.strip().lower() != "all":
+        rows_query = rows_query.filter(HistoricalMatch.season == season.strip())
+    rows = rows_query.order_by(HistoricalMatch.match_date.asc(), HistoricalMatch.id.asc()).all()
     observations = [{
         "date": row.match_date.date().isoformat(),
         "home_team": row.home_team,
@@ -302,7 +500,7 @@ def run_historical_backtest(
 
     run = HistoricalBacktestRun(
         competition=competition.strip().upper(),
-        season=season.strip(),
+        season="all" if season.strip().lower() == "all" else season.strip(),
         training_matches=result["training_matches"],
         test_matches_available=result["test_matches_available"],
         test_matches_evaluated=result["test_matches_evaluated"],
