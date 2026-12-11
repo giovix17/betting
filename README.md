@@ -15,7 +15,7 @@ Piattaforma di ricerca e analisi quantitativa calcistica, con backend FastAPI e 
 | Dixon-Coles MLE | Non implementato: richiede storico partite verificato |
 | Ensemble calibrato | Non disponibile |
 | Feed partite LIVE | Adapter football-data.org v4 pronto; richiede API key |
-| Quote Sisal LIVE | Non implementato; adapter precedente era uno stub |
+| Quote Sisal LIVE | Adapter odss-api.com pronto; richiede ODDS_API_KEY |
 | Value Scanner | Fail-closed fino a dati reali e probabilità validate |
 | Bet Builder | Disabilitato finché non esistono selezioni verificate e correlazioni modellate |
 | Backtesting / calibrazione | Da implementare |
@@ -35,9 +35,10 @@ Le impostazioni sono caricate tramite Pydantic Settings. Conserva i segreti escl
 - DATA_MODE=DISABLED (predefinito): nessun dato sintetico e nessuna integrazione live non implementata.
 - DATA_MODE=MOCK: abilita dati sintetici esclusivamente per sviluppo/demo. Le risposte sono etichettate come MOCK.
 - DATA_MODE=LIVE: usa football-data.org v4 per fixtures e risultati quando FOOTBALL_DATA_API_KEY è configurata. Il provider non fornisce quote, xG, infortuni o formazioni.
+- ODDS_API_KEY: abilita /api/odds/board con quote Sisal IT tramite l’aggregatore indipendente odss-api.com. Il provider non è affiliato a Sisal; il piano Free consente 500 richieste/mese per uso interno personale, senza redistribuzione. Verifica la licenza prima di esporre dati o segnali a terzi.
 - DATABASE_URL=sqlite:///./data/betting.sqlite: database locale predefinito. È possibile fornire un URL SQLAlchemy PostgreSQL quando il driver corrispondente è installato.
 
-Per ottenere una chiave gratuita e consultare i limiti e le competizioni disponibili, registrati su [football-data.org](https://www.football-data.org/documentation/quickstart). Configura FOOTBALL_DATA_API_KEY nell’ambiente del backend. La copertura dipende dal piano del provider.
+Per ottenere una chiave gratuita e consultare i limiti e le competizioni disponibili, registrati su [football-data.org](https://www.football-data.org/documentation/quickstart). Configura FOOTBALL_DATA_API_KEY nell’ambiente del backend. La copertura dipende dal piano del provider. Per le quote Sisal, registra una chiave su [odss-api.com](https://odss-api.com/en), configura ODDS_API_KEY e usa /api/odds/board. Il piano gratuito è limitato a 500 richieste mensili e all’uso interno personale.
 
 ## Principi di affidabilità
 
