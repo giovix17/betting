@@ -18,7 +18,7 @@ Piattaforma di ricerca e analisi quantitativa calcistica, con backend FastAPI e 
 | Quote Sisal LIVE | Adapter odss-api.com pronto; richiede ODDS_API_KEY; snapshot e storico locale |
 | Value Scanner | Fail-closed fino a dati reali e probabilità validate |
 | Bet Builder | Disabilitato finché non esistono selezioni verificate e correlazioni modellate |
-| Backtesting / calibrazione | Da implementare; raccolta snapshot quote avviata |
+| Backtesting / calibrazione | Holdout cronologico e walk-forward expanding-window implementati; nessuna validazione su quote closing o redditività |
 
 ## Avvio locale (Windows)
 
@@ -52,8 +52,9 @@ Per ottenere una chiave gratuita e consultare i limiti e le competizioni disponi
 - `POST /api/historical/fit?competition=SA&season=2025-2026`: stima Dixon-Coles sui risultati importati e salva una versione immutabile.
 - `GET /api/historical/predict?competition=SA&season=2025-2026&home_team=Inter&away_team=Juventus`: genera probabilità esplorative dal modello salvato.
 - `POST /api/historical/backtest?competition=SA&season=2025-2026`: esegue un holdout cronologico e valuta il periodo successivo con log loss, Brier score, accuracy e diagnostica di calibrazione.
+- `POST /api/historical/walk-forward?competition=SA&season=all&n_splits=4&initial_train_fraction=0.6`: esegue refit ripetuti su finestre temporali crescenti, con test futuri disgiunti, metriche per fold e aggregate. Vedi [walk-forward validation](docs/walk-forward-validation.md).
 
-**Attenzione:** il fit su tutti i risultati importati è una stima esplorativa in-sample, non una validazione predittiva. Non abilita Value Scanner e non produce raccomandazioni di scommessa. Il backtest cronologico è un primo holdout temporale, non una validazione walk-forward ripetuta né una prova di redditività. Prima dell'uso operativo servono più finestre temporali, confronto con quote closing, calibrazione robusta, gestione promozioni/retrocessioni e dataset separati per training e test.
+**Attenzione:** il fit su tutti i risultati importati è una stima esplorativa in-sample, non una validazione predittiva. Non abilita Value Scanner e non produce raccomandazioni di scommessa. Il backtest cronologico è un primo holdout temporale; la validazione walk-forward ripetuta è ora disponibile, ma non costituisce una prova di redditività. Prima dell'uso operativo servono confronto con quote closing, calibrazione robusta, gestione promozioni/retrocessioni, copertura storica sufficiente e dataset con prezzi bookmaker realmente osservati.
 
 ## Principi di affidabilità
 
@@ -68,7 +69,7 @@ Per ottenere una chiave gratuita e consultare i limiti e le competizioni disponi
 1. Contratti dati e adapter per fonti sportive autorizzate.
 2. Storico normalizzato di partite, squadre, quote e timestamp.
 3. Stima Dixon-Coles con likelihood, decay temporale e test.
-4. Backtesting cronologico senza leakage e calibrazione probabilistica.
+4. Valutazione walk-forward, benchmark competitivi e calibrazione probabilistica.
 5. Scanner multi-mercato con gestione margine bookmaker, linee e regole di settlement.
 6. Bet builder con dipendenze/correlazioni stimate.
 7. Monitoraggio qualità dati, logging, test e deploy.
