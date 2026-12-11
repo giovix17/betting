@@ -7,9 +7,10 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.database.db import get_db
-from app.database.models import HistoricalMatch, HistoricalModelRun
+from app.database.models import HistoricalMatch, HistoricalModelRun, HistoricalBacktestRun
 from app.models.dixon_coles import fit_dixon_coles, predict_match_probabilities
 from app.collectors.historical_data import parse_results_csv, match_fingerprint
+from app.models.backtest import run_chronological_backtest
 
 router = APIRouter()
 MAX_CSV_BYTES = 10 * 1024 * 1024
@@ -198,3 +199,49 @@ def predict_from_latest_model(
         "status": run.model_status,
         "warning": "Exploratory in-sample model output. No out-of-sample validation or calibration has been applied.",
     }
+
+
+
+@router.post("/backtest")
+def run_historical_backtest(
+    competition: str = Query(..., min_length=2, max_length=80),
+    season: str = Query(..., min_length=4, max_length=20),
+    test_fraction: float = Query(0.2, gt=0.05, le=0.4),
+    db: Session = Depends(get_db),
+):
+    """Evaluate Dixon-Coles on a later date partition not used for fitting."""
+    rows = (
+        db.query(HistoricalMatch)
+        .filter(
+            HistoricalMatch.competition == competition.strip().upper(),
+            HistoricalMatch.season == season.strip(),
+        )
+        .order_by(HistoricalMatch.match_date.asc(), HistoricalMatch.id.asc())
+        .all()
+    )
+    observations = [{
+        "date": row.match_date.date().isoformat(),
+        "home_team": row.home_team,
+        "away_team": row.away_team,
+        "home_goals": row.home_goals,
+        "away_goals": row.away_goals,
+    } for row in rows]
+    try:
+        result = run_chronological_backtest(observations, test_fraction=test_fraction)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=f"Backtest unavailable: {exc}") from exc
+
+    run = HistoricalBacktestRun(
+        competition=competition.strip().upper(),
+        season=season.strip(),
+        training_matches=result["training_matches"],
+        test_matches_available=result["test_matches_available"],
+        test_matches_evaluated=result["test_matches_evaluated"],
+        cutoff_date=datetime.fromisoformat(result["cutoff_date"]),
+        metrics_json=json.dumps(result, separators=(",", ":")),
+        status=result["status"],
+    )
+    db.add(run)
+    db.commit()
+    db.refresh(run)
+    return {"backtest_run_id": run.id, **result}
