@@ -108,3 +108,39 @@ class OddsSnapshot(Base):
     is_stale = Column(Boolean, default=False)
     source = Column(String, nullable=False)
     fetched_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+
+class HistoricalMatch(Base):
+    """Verified historical scoreline imported from a named source dataset."""
+
+    __tablename__ = "historical_matches"
+    __table_args__ = (
+        __import__("sqlalchemy").UniqueConstraint("fingerprint", name="uq_historical_match_fingerprint"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    fingerprint = Column(String(64), nullable=False, index=True)
+    competition = Column(String(80), nullable=False, index=True)
+    season = Column(String(20), nullable=False, index=True)
+    match_date = Column(DateTime, nullable=False, index=True)
+    home_team = Column(String(120), nullable=False, index=True)
+    away_team = Column(String(120), nullable=False, index=True)
+    home_goals = Column(Integer, nullable=False)
+    away_goals = Column(Integer, nullable=False)
+    source = Column(String(120), nullable=False)
+    imported_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class HistoricalModelRun(Base):
+    """Immutable fitted model snapshot; predictions remain research-only until validated."""
+
+    __tablename__ = "historical_model_runs"
+    id = Column(Integer, primary_key=True)
+    competition = Column(String(80), nullable=False, index=True)
+    season = Column(String(20), nullable=False, index=True)
+    trained_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    matches_used = Column(Integer, nullable=False)
+    first_match_date = Column(DateTime, nullable=False)
+    last_match_date = Column(DateTime, nullable=False)
+    model_json = Column(Text, nullable=False)
+    model_status = Column(String(40), nullable=False, default="research_only")
