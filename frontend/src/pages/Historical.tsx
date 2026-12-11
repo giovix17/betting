@@ -4,6 +4,7 @@ import {
   importHistoricalCsv,
   importOpenFootballJson,
   syncOpenFootballSerieA,
+  syncOpenFootballSerieAArchive,
   runHistoricalBacktest,
 } from '../services/api';
 
@@ -129,7 +130,45 @@ const Historical = () => {
   };
 
 
-  const activeDataset = summary.datasets.find(
+  const handleArchiveSync = async () => {
+    if (competition !== 'SA') return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    setImportResult('');
+    setBacktest(null);
+    try {
+      const response = await syncOpenFootballSerieAArchive();
+      const result = response.data;
+      setImportResult(
+        String(result.total_inserted) + ' risultati nuovi · ' +
+        String(result.total_duplicates) + ' già presenti · ' +
+        String(result.seasons_imported) + ' stagioni importate'
+      );
+      setSeason('all');
+      setNotice('Archivio Serie A 2018/19–2025/26 sincronizzato dalla fonte OpenFootball CC0-1.0.');
+      await refreshSummary();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Importazione archivio storico non riuscita.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+
+  const selectedDatasets = summary.datasets.filter(
+    (item) => item.competition === competition.toUpperCase()
+  );
+  const activeDataset = season.trim().toLowerCase() === 'all'
+    ? (selectedDatasets.length > 0 ? {
+        competition: competition.toUpperCase(),
+        season: 'all',
+        matches: selectedDatasets.reduce((total, item) => total + item.matches, 0),
+        from: selectedDatasets.map((item) => item.from).sort()[0],
+        to: selectedDatasets.map((item) => item.to).sort().slice(-1)[0],
+      } : undefined)
+    : selectedDatasets.find((item) => item.season === season);
+
     (item) => item.competition === competition.toUpperCase() && item.season === season
   );
 
@@ -182,7 +221,7 @@ const Historical = () => {
             </label>
             <label className="space-y-1 text-sm text-slate-300">
               Stagione
-              <input value={season} onChange={(e) => setSeason(e.target.value)} required minLength={4} maxLength={20} className="w-full rounded-lg border border-slate-600 bg-slate-800 p-2 text-white" placeholder="2025-2026" />
+              <input value={season} onChange={(e) => setSeason(e.target.value)} required minLength={4} maxLength={20} className="w-full rounded-lg border border-slate-600 bg-slate-800 p-2 text-white" placeholder="2025-2026 oppure all" />
             </label>
           </div>
           <label className="block space-y-2 text-sm text-slate-300">
@@ -191,8 +230,10 @@ const Historical = () => {
           </label>
           <div className="flex flex-wrap gap-2"><button type="submit" disabled={busy || !file} className="rounded-lg bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-40">
             {busy ? 'Elaborazione…' : 'Importa file CSV / JSON'}
-          </button><button type="button" onClick={handleAutomaticSync} disabled={busy || competition !== 'SA'} className="rounded-lg border border-cyan-700 px-4 py-2 text-sm font-semibold text-cyan-200 disabled:cursor-not-allowed disabled:opacity-40">
-            {busy ? 'Sincronizzazione…' : 'Sincronizza Serie A automaticamente'}
+          </button><button type="button" onClick={handleAutomaticSync} disabled={busy || competition !== 'SA' || season.trim().toLowerCase() === 'all'} className="rounded-lg border border-cyan-700 px-4 py-2 text-sm font-semibold text-cyan-200 disabled:cursor-not-allowed disabled:opacity-40">
+            {busy ? 'Sincronizzazione…' : 'Sincronizza una stagione'}
+          </button><button type="button" onClick={handleArchiveSync} disabled={busy || competition !== 'SA'} className="rounded-lg border border-emerald-700 px-4 py-2 text-sm font-semibold text-emerald-200 disabled:cursor-not-allowed disabled:opacity-40">
+            {busy ? 'Importazione…' : 'Importa archivio 2018/19–2025/26'}
           </button></div>
           {importResult && <p className="text-sm text-emerald-300">{importResult}</p>}
           <div className="flex flex-wrap gap-3 text-xs"><a className="text-cyan-300 underline" href="https://raw.githubusercontent.com/openfootball/football.json/master/2025-26/it.1.json" target="_blank" rel="noreferrer">Scarica Serie A 2025/26 JSON</a><a className="text-cyan-300 underline" href="https://raw.githubusercontent.com/openfootball/football.json/master/2024-25/it.1.json" target="_blank" rel="noreferrer">Scarica Serie A 2024/25 JSON</a><a className="text-cyan-300 underline" href="https://github.com/openfootball/football.json" target="_blank" rel="noreferrer">Archivio OpenFootball</a></div>
