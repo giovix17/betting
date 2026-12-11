@@ -1,0 +1,74 @@
+from datetime import datetime, timezone
+
+import httpx
+import pytest
+
+from app.collectors.sisal_odds_feed import SisalOddsFeed
+
+
+def test_sisal_feed_normalizes_only_requested_bookmaker_and_playable_prices(monkeypatch):
+    now = datetime.now(timezone.utc).isoformat()
+    payload = {
+        "count": 1,
+        "offset": 0,
+        "returned": 1,
+        "state": "prematch",
+        "odds": [{
+            "event_id": "event-123",
+            "event": "Roma - Lazio",
+            "home_team": "Roma",
+            "away_team": "Lazio",
+            "commence_time": "2026-12-12T19:45:00Z",
+            "league": "Serie A",
+            "market": "1x2",
+            "bookmakers": [
+                {
+                    "key": "sisal",
+                    "family": "sisal-platform",
+                    "playable_it": True,
+                    "outcomes": {"HOME": 2.1, "DRAW": 3.2, "AWAY": 3.4},
+                    "suspended": ["AWAY"],
+                    "last_update": now,
+                },
+                {
+                    "key": "snai",
+                    "playable_it": True,
+                    "outcomes": {"HOME": 2.2},
+                    "last_update": now,
+                },
+            ],
+        }],
+    }
+
+    def fake_get(url, params, headers, timeout):
+        assert url.endswith("/api/v1/odds")
+        assert params["bookmakers"] == "sisal"
+        assert headers["x-api-key"] == "test-key"
+        return httpx.Response(
+            200,
+            json=payload,
+            headers={"X-RateLimit-Remaining": "42"},
+            request=httpx.Request("GET", url),
+        )
+
+    monkeypatch.setattr("app.collectors.sisal_odds_feed.httpx.get", fake_get)
+    result = SisalOddsFeed(api_key="test-key").get_odds(markets="1x2", limit=10)
+
+    assert len(result["items"]) == 2
+    assert {item["selection"] for item in result["items"]} == {"HOME", "DRAW"}
+    assert all(item["bookmaker"] == "sisal" for item in result["items"])
+    assert all(item["is_stale"] is False for item in result["items"])
+    assert result["rate_limit_remaining"] == "42"
+
+
+def test_sisal_feed_rejects_synthetic_response(monkeypatch):
+    def fake_get(url, params, headers, timeout):
+        return httpx.Response(
+            200,
+            json={"mock": True, "odds": []},
+            request=httpx.Request("GET", url),
+        )
+
+    monkeypatch.setattr("app.collectors.sisal_odds_feed.httpx.get", fake_get)
+    with pytest.raises(ValueError, match="Synthetic odds response rejected"):
+        SisalOddsFeed(api_key="test-key").get_odds(markets="1x2", limit=10)
