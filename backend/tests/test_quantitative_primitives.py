@@ -32,6 +32,15 @@ def test_invalid_probability_is_rejected(probability):
         fair_odds(probability)
 
 
+def test_non_finite_pricing_inputs_are_rejected():
+    with pytest.raises(ValueError):
+        fair_odds(float("nan"))
+    with pytest.raises(ValueError):
+        implied_probability(float("inf"))
+    with pytest.raises(ValueError):
+        remove_overround([0.5, float("nan")])
+
+
 def test_overround_removal_normalizes_complete_market():
     normalized = remove_overround([0.52, 0.28, 0.25])
     assert sum(normalized) == pytest.approx(1.0)
@@ -48,6 +57,8 @@ def test_poisson_score_matrix_and_1x2_sum_to_one():
 def test_poisson_market_probabilities_are_bounded():
     assert 0 <= btts_probability(1.4, 1.0) <= 1
     assert 0 <= over_probability(1.4, 1.0, 2.5) <= 1
+    with pytest.raises(ValueError):
+        score_matrix(float("nan"), 1.0)
 
 
 def test_monte_carlo_is_reproducible_with_seed():
