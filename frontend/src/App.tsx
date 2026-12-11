@@ -7,6 +7,7 @@ import ValueScanner from './pages/ValueScanner';
 import MatchDetail from './pages/MatchDetail';
 import TicketBuilder from './pages/TicketBuilder';
 import Settings from './pages/Settings';
+import Historical from './pages/Historical';
 
 function App() {
   return (
@@ -19,6 +20,7 @@ function App() {
           <Route path="/match/:id" element={<MatchDetail />} />
           <Route path="/tickets" element={<TicketBuilder />} />
           <Route path="/settings" element={<Settings />} />
+          <Route path="/historical" element={<Historical />} />
         </Routes>
       </Layout>
     </BrowserRouter>
