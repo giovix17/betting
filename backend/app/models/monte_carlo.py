@@ -47,12 +47,17 @@ class MonteCarloEngine:
         home_corners: float = 5.0,
         away_corners: float = 4.0,
     ) -> Dict[str, Dict[str, float]]:
+        if not np.isfinite(home_corners) or not np.isfinite(away_corners) or home_corners < 0 or away_corners < 0:
+            raise ValueError("expected corners cannot be negative or non-finite")
         result = monte_carlo_simulations(
             home_goals,
             away_goals,
             n_sims=self.simulations,
             seed=self.seed,
         )
+        corner_rng = np.random.default_rng(np.random.SeedSequence(self.seed).spawn(1)[0])
+        home_corner_samples = corner_rng.poisson(home_corners, self.simulations)
+        away_corner_samples = corner_rng.poisson(away_corners, self.simulations)
         return {
             "1X2": {
                 "1": result["home_win"],
@@ -64,4 +69,9 @@ class MonteCarloEngine:
                 "under_2_5": result["under_2_5"],
             },
             "btts": {"yes": result["btts"]},
+            "corners": {
+                "home_mean": float(np.mean(home_corner_samples)),
+                "away_mean": float(np.mean(away_corner_samples)),
+                "over_9_5": float(np.mean(home_corner_samples + away_corner_samples >= 10)),
+            },
         }
