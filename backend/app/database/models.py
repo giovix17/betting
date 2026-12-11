@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey, Text
+from sqlalchemy import Boolean, Column, Integer, String, Float, DateTime, ForeignKey, Text
 from sqlalchemy.orm import declarative_base, relationship
 from datetime import datetime
 
@@ -85,3 +85,26 @@ class Ticket(Base):
     estimated_probability = Column(Float)
     estimated_ev = Column(Float)
     risk = Column(Integer)
+
+class OddsSnapshot(Base):
+    """Append-only odds observations for line movement and future backtesting."""
+
+    __tablename__ = "odds_snapshots"
+    id = Column(Integer, primary_key=True)
+    event_id = Column(String, index=True, nullable=False)
+    event = Column(String, nullable=False)
+    league = Column(String, index=True)
+    commence_time = Column(DateTime, nullable=True)
+    market = Column(String, index=True, nullable=False)
+    line = Column(Float, nullable=True)
+    scope = Column(String, default="match")
+    period = Column(String, default="full_time")
+    selection = Column(String, nullable=False)
+    bookmaker = Column(String, index=True, nullable=False)
+    bookmaker_family = Column(String)
+    odds = Column(Float, nullable=False)
+    last_update = Column(String, nullable=True)
+    age_seconds = Column(Float, nullable=True)
+    is_stale = Column(Boolean, default=False)
+    source = Column(String, nullable=False)
+    fetched_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)

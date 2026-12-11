@@ -1,45 +1,59 @@
 # Sports Betting Value Intelligence Platform
-### Sisal-First • Local Execution • 50,000 Monte Carlo Iterations • Dixon-Coles • Multi-Market
 
-Piattaforma locale ad alta efficienza per l'analisi quantitativa, il pricing mediante Fair Odds, il calcolo dell'Expected Value (EV) e la formulazione di ticket e value bet.
+Piattaforma di ricerca e analisi quantitativa calcistica, con backend FastAPI e frontend React/Vite. Il progetto è in fase di consolidamento: le funzionalità non ancora collegate a fonti verificabili sono intenzionalmente disabilitate.
 
----
+> **Avvertenza fondamentale:** questa applicazione non fornisce garanzie di profitto né pronostici verificati. Non utilizzare dati dimostrativi o modelli non calibrati per prendere decisioni di scommessa. Gioca responsabilmente e nel rispetto delle leggi applicabili.
 
-## 🚀 Avvio Rapido in 1 Click (Windows)
-Fai doppio clic su **`start.bat`**:
-1. Crea automaticamente il virtual environment in `backend/venv`
-2. Installa le librerie scientifiche e API (`fastapi`, `numpy`, `scipy`, `pandas`)
-3. Installa i pacchetti Node (`npm install`)
-4. Avvia FastAPI (porta 8000) e Vite React (porta 5173)
-5. Apre in automatico il browser su `http://localhost:5173`
+## Stato reale delle funzionalità
 
----
+| Area | Stato |
+|---|---|
+| FastAPI / React | Presente |
+| Database SQLAlchemy | Presente; SQLite predefinito e configurabile |
+| Poisson indipendente | Baseline matematica disponibile |
+| Monte Carlo | Simulazione Poisson riproducibile con seed opzionale |
+| Dixon-Coles MLE | Implementato come funzione di fit/predizione; richiede storico verificato e non è ancora collegato allo scanner |
+| Ensemble calibrato | Non disponibile |
+| Feed partite LIVE | Adapter football-data.org v4 pronto; richiede API key |
+| Quote Sisal LIVE | Adapter odss-api.com pronto; richiede ODDS_API_KEY; snapshot e storico locale |
+| Value Scanner | Fail-closed fino a dati reali e probabilità validate |
+| Bet Builder | Disabilitato finché non esistono selezioni verificate e correlazioni modellate |
+| Backtesting / calibrazione | Da implementare; raccolta snapshot quote avviata |
 
-## 🛠️ Avvio Manuale da Riga di Comando (CMD)
+## Avvio locale (Windows)
 
-### 1. Backend
-```cmd
-cd backend
-python -m venv venv
-venv\Scripts\activate
-pip install -r requirements.txt
-uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
-```
+1. Crea un ambiente virtuale nella cartella backend.
+2. Installa le dipendenze: pip install -r requirements.txt.
+3. Avvia il backend dalla cartella backend: uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload.
+4. In un secondo terminale, entra in frontend, esegui npm install e npm run dev.
+5. Apri http://localhost:5173.
 
-### 2. Frontend
-In un secondo terminale:
-```cmd
-cd frontend
-npm install
-npm run dev
-```
+## Configurazione
 
-Apri: `http://localhost:5173`
+Le impostazioni sono caricate tramite Pydantic Settings. Conserva i segreti esclusivamente in variabili d'ambiente e non inserire chiavi API nel repository.
 
----
+- DATA_MODE=DISABLED (predefinito): nessun dato sintetico e nessuna integrazione live non implementata.
+- DATA_MODE=MOCK: abilita dati sintetici esclusivamente per sviluppo/demo. Le risposte sono etichettate come MOCK.
+- DATA_MODE=LIVE: usa football-data.org v4 per fixtures e risultati quando FOOTBALL_DATA_API_KEY è configurata. Il provider non fornisce quote, xG, infortuni o formazioni.
+- ODDS_API_KEY: abilita /api/odds/board con quote Sisal IT tramite l’aggregatore indipendente odss-api.com. Il provider non è affiliato a Sisal; il piano Free consente 500 richieste/mese per uso interno personale, senza redistribuzione. Verifica la licenza prima di esporre dati o segnali a terzi.
+- DATABASE_URL=sqlite:///./data/betting.sqlite: database locale predefinito. È possibile fornire un URL SQLAlchemy PostgreSQL quando il driver corrispondente è installato.
 
-## 📊 Architettura di Calcolo
-- **Dixon-Coles & Poisson**: Correzione stocastica per basse marcature (0-0, 1-0, 0-1, 1-1).
-- **Monte Carlo Engine**: 50.000 iterazioni vettorizzate in NumPy per derivare congiuntamente 1X2, Over/Under, BTTS e Corner.
-- **Sensitivity & Robustness**: Verifica della tenuta del valore con stress-test probabilità a -5% e -3%.
-- **Anti-Hallucination & Non-Forcing**: Riconoscimento esplicito del `NO BET` quando la quota non presenta edge reale contro il bookmaker.
+Per ottenere una chiave gratuita e consultare i limiti e le competizioni disponibili, registrati su [football-data.org](https://www.football-data.org/documentation/quickstart). Configura FOOTBALL_DATA_API_KEY nell’ambiente del backend. La copertura dipende dal piano del provider. Per le quote Sisal, registra una chiave su [odss-api.com](https://odss-api.com/en), configura ODDS_API_KEY e usa /api/odds/board. Il piano gratuito è limitato a 500 richieste mensili e all’uso interno personale. Ogni aggiornamento salva snapshot append-only in SQLite; lo storico è consultabile tramite /api/odds/history/{event_id}. La cronologia storica del provider esterno non è ancora attiva: lo storico locale inizia dalla prima acquisizione.
+
+## Principi di affidabilità
+
+- Nessuna quota, formazione, statistica o notizia viene presentata come reale senza fonte e timestamp.
+- Nessuna value bet viene emessa senza odds reali, mercato/selezione correttamente mappati e probabilità del modello.
+- Le probabilità devono essere valutate out-of-sample con log loss, Brier score e curve di calibrazione prima di essere utilizzate in un confronto di valore.
+- Le multiple richiedono un modello della probabilità congiunta; non si assume indipendenza tra selezioni correlate.
+- L'assenza di dati sufficienti produce uno stato esplicito di indisponibilità / NO BET, non valori inventati.
+
+## Prossime priorità tecniche
+
+1. Contratti dati e adapter per fonti sportive autorizzate.
+2. Storico normalizzato di partite, squadre, quote e timestamp.
+3. Stima Dixon-Coles con likelihood, decay temporale e test.
+4. Backtesting cronologico senza leakage e calibrazione probabilistica.
+5. Scanner multi-mercato con gestione margine bookmaker, linee e regole di settlement.
+6. Bet builder con dipendenze/correlazioni stimate.
+7. Monitoraggio qualità dati, logging, test e deploy.

@@ -1,11 +1,130 @@
-from fastapi import APIRouter, Depends
+from datetime import datetime
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.orm import Session
+
 from app.collectors.mock_provider import MockOddsProvider
+from app.collectors.sisal_odds_feed import SisalOddsFeed
 from app.config import settings
+from app.database.db import get_db
+from app.database.models import OddsSnapshot
 
 router = APIRouter()
 
+
+@router.get("/board")
+def get_sisal_odds_board(
+    league: str | None = Query(default=None, max_length=100),
+    markets: str = Query(
+        default="1x2,ou,btts,dc,ah,eh,corners_1x2,corners_ou,cards_ou,shots_ou,shots_on_target_ou,fouls_ou,offsides_ou",
+        max_length=500,
+    ),
+    limit: int = Query(default=5000, ge=1, le=5000),
+    db: Session = Depends(get_db),
+):
+    if not settings.ODDS_API_KEY:
+        raise HTTPException(
+            status_code=503,
+            detail="Sisal odds feed requires ODDS_API_KEY. Create a key with odss-api.com and store it only in the backend environment.",
+        )
+    provider = SisalOddsFeed(
+        api_key=settings.ODDS_API_KEY,
+        bookmakers=settings.ODDS_API_BOOKMAKERS,
+        base_url=settings.ODDS_API_BASE_URL,
+    )
+    try:
+        result = provider.get_odds(league=league, markets=markets, limit=limit)
+    except httpx.HTTPStatusError as exc:
+        status = exc.response.status_code
+        safe_status = 503 if status in {401, 403, 429} else 502
+        raise HTTPException(
+            status_code=safe_status,
+            detail=f"Sisal odds aggregator request failed (HTTP {status}). Check key, plan, bookmaker coverage and quota.",
+        ) from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="Sisal odds feed is temporarily unreachable.") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    snapshots = []
+    fetched_at = datetime.utcnow()
+    for item in result["items"]:
+        kickoff = None
+        if item.get("commence_time"):
+            try:
+                kickoff = datetime.fromisoformat(item["commence_time"].replace("Z", "+00:00")).replace(tzinfo=None)
+            except ValueError:
+                kickoff = None
+        snapshots.append(OddsSnapshot(
+            event_id=item["event_id"] or "unknown",
+            event=item["event"] or "Unknown event",
+            league=item.get("league"),
+            commence_time=kickoff,
+            market=item["market"],
+            line=item.get("line"),
+            scope=item.get("scope", "match"),
+            period=item.get("period", "full_time"),
+            selection=item["selection"],
+            bookmaker=item["bookmaker"],
+            bookmaker_family=item.get("bookmaker_family"),
+            odds=item["odds"],
+            last_update=item.get("last_update"),
+            age_seconds=item.get("age_seconds"),
+            is_stale=item.get("is_stale", True),
+            source=item["source"],
+            fetched_at=fetched_at,
+        ))
+    if snapshots:
+        db.add_all(snapshots)
+        db.commit()
+    result["snapshots_saved"] = len(snapshots)
+    return result
+
+
+@router.get("/history/{event_id}")
+def get_odds_history(
+    event_id: str,
+    market: str | None = Query(default=None, max_length=80),
+    selection: str | None = Query(default=None, max_length=80),
+    limit: int = Query(default=200, ge=1, le=1000),
+    db: Session = Depends(get_db),
+):
+    query = db.query(OddsSnapshot).filter(OddsSnapshot.event_id == event_id)
+    if market:
+        query = query.filter(OddsSnapshot.market == market)
+    if selection:
+        query = query.filter(OddsSnapshot.selection == selection.upper())
+    rows = query.order_by(OddsSnapshot.fetched_at.desc()).limit(limit).all()
+    return {
+        "event_id": event_id,
+        "count": len(rows),
+        "items": [
+            {
+                "event": row.event,
+                "market": row.market,
+                "line": row.line,
+                "selection": row.selection,
+                "bookmaker": row.bookmaker,
+                "odds": row.odds,
+                "last_update": row.last_update,
+                "age_seconds": row.age_seconds,
+                "is_stale": row.is_stale,
+                "fetched_at": row.fetched_at.isoformat() if row.fetched_at else None,
+            }
+            for row in rows
+        ],
+    }
+
+
 @router.get("/{match_id}")
 def get_odds(match_id: int):
-    provider = MockOddsProvider() if settings.DATA_MODE == "MOCK" else None
-    odds = provider.get_odds(match_id) if provider else []
-    return odds
+    if settings.DATA_MODE == "DISABLED":
+        return {"items": [], "data_mode": "DISABLED", "message": "No odds provider is configured."}
+    if settings.DATA_MODE == "LIVE":
+        raise HTTPException(status_code=501, detail="Use /api/odds/board for the configured Sisal IT odds feed.")
+    return {
+        "items": MockOddsProvider().get_odds(match_id),
+        "data_mode": "MOCK",
+        "warning": "Synthetic demo odds only. Never use for betting decisions.",
+    }
