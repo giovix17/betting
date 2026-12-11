@@ -42,8 +42,10 @@ def fit_dixon_coles(matches, xi=0.0065, max_iterations=2_000):
     Each row requires home_team, away_team, home_goals and away_goals.
     Dates are recommended; if omitted, observations receive equal weight.
     """
-    if xi < 0:
-        raise ValueError("xi cannot be negative")
+    if not np.isfinite(xi) or xi < 0:
+        raise ValueError("xi must be a finite non-negative number")
+    if max_iterations < 1:
+        raise ValueError("max_iterations must be positive")
     if len(matches) < 20:
         raise ValueError("at least 20 historical matches are required")
 
@@ -53,7 +55,10 @@ def fit_dixon_coles(matches, xi=0.0065, max_iterations=2_000):
     for row in matches:
         home = str(row["home_team"]).strip()
         away = str(row["away_team"]).strip()
-        hg, ag = int(row["home_goals"]), int(row["away_goals"])
+        raw_hg, raw_ag = row["home_goals"], row["away_goals"]
+        hg, ag = int(raw_hg), int(raw_ag)
+        if float(raw_hg) != hg or float(raw_ag) != ag:
+            raise ValueError("goal counts must be integers")
         if not home or not away or home == away or hg < 0 or ag < 0:
             raise ValueError("invalid historical match observation")
         played = _parse_date(row.get("date"))
