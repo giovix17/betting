@@ -37,3 +37,6 @@ export const syncOpenFootballSerieA = (season: string) =>
     params: { season },
     timeout: 60000,
   });
+
+export const syncOpenFootballSerieAArchive = () =>
+  api.post('/historical/import-openfootball-serie-a-archive', null, { timeout: 120000 });
