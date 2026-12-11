@@ -1,15 +1,137 @@
-"""Dixon-Coles estimation entry points.
+"""Dixon-Coles football score model with weighted maximum-likelihood fitting.
 
-The former implementation returned hard-coded attack/defence values. That is
-not an estimate. Until a validated historical match dataset is supplied, fail
-explicitly rather than presenting fabricated parameters as model output.
+Input observations must be historical results with home/away team names,
+integer goals and an optional ISO date. The fitted attack/defence effects are
+identified by zero-sum constraints. This model is not calibrated for betting
+until it passes chronological out-of-sample validation.
 """
+from datetime import date, datetime
+from math import exp
+
+import numpy as np
+from scipy.optimize import minimize
+from scipy.special import gammaln
+
+
+def _parse_date(value):
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    if isinstance(value, str):
+        return date.fromisoformat(value[:10])
+    return None
+
+
+def _tau(home_goals, away_goals, home_lambda, away_lambda, rho):
+    correction = np.ones(len(home_goals), dtype=float)
+    low = (home_goals == 0) & (away_goals == 0)
+    home_zero = (home_goals == 0) & (away_goals == 1)
+    away_zero = (home_goals == 1) & (away_goals == 0)
+    both_one = (home_goals == 1) & (away_goals == 1)
+    correction[low] = 1.0 - home_lambda[low] * away_lambda[low] * rho
+    correction[home_zero] = 1.0 + home_lambda[home_zero] * rho
+    correction[away_zero] = 1.0 + away_lambda[away_zero] * rho
+    correction[both_one] = 1.0 - rho
+    return correction
+
+
+def fit_dixon_coles(matches, xi=0.0065, max_iterations=2_000):
+    """Fit team attack/defence, home advantage and rho from dated score rows.
+
+    Each row requires home_team, away_team, home_goals and away_goals.
+    Dates are recommended; if omitted, observations receive equal weight.
+    """
+    if xi < 0:
+        raise ValueError("xi cannot be negative")
+    if len(matches) < 20:
+        raise ValueError("at least 20 historical matches are required")
+
+    rows = []
+    teams = set()
+    parsed_dates = []
+    for row in matches:
+        home = str(row["home_team"]).strip()
+        away = str(row["away_team"]).strip()
+        hg, ag = int(row["home_goals"]), int(row["away_goals"])
+        if not home or not away or home == away or hg < 0 or ag < 0:
+            raise ValueError("invalid historical match observation")
+        played = _parse_date(row.get("date"))
+        rows.append((home, away, hg, ag, played))
+        teams.update((home, away))
+        if played is not None:
+            parsed_dates.append(played)
+
+    team_names = sorted(teams)
+    if len(team_names) < 2:
+        raise ValueError("at least two distinct teams are required")
+    team_index = {name: index for index, name in enumerate(team_names)}
+    home_idx = np.array([team_index[row[0]] for row in rows], dtype=int)
+    away_idx = np.array([team_index[row[1]] for row in rows], dtype=int)
+    home_goals = np.array([row[2] for row in rows], dtype=int)
+    away_goals = np.array([row[3] for row in rows], dtype=int)
+
+    if parsed_dates:
+        latest = max(parsed_dates)
+        weights = np.array([
+            exp(-xi * (latest - row[4]).days) if row[4] is not None else 1.0
+            for row in rows
+        ], dtype=float)
+    else:
+        weights = np.ones(len(rows), dtype=float)
+
+    team_count = len(team_names)
+
+    def unpack(parameters):
+        home_advantage, rho = parameters[:2]
+        attack_free = parameters[2:2 + team_count - 1]
+        defence_free = parameters[2 + team_count - 1:]
+        attack = np.append(attack_free, -np.sum(attack_free))
+        defence = np.append(defence_free, -np.sum(defence_free))
+        return home_advantage, rho, attack, defence
+
+    def negative_log_likelihood(parameters):
+        home_advantage, rho, attack, defence = unpack(parameters)
+        home_lambda = np.exp(np.clip(home_advantage + attack[home_idx] - defence[away_idx], -8, 8))
+        away_lambda = np.exp(np.clip(attack[away_idx] - defence[home_idx], -8, 8))
+        correction = _tau(home_goals, away_goals, home_lambda, away_lambda, rho)
+        if np.any(correction <= 0) or not np.all(np.isfinite(correction)):
+            return 1e12
+        log_home = home_goals * np.log(home_lambda) - home_lambda - gammaln(home_goals + 1)
+        log_away = away_goals * np.log(away_lambda) - away_lambda - gammaln(away_goals + 1)
+        return float(-np.sum(weights * (log_home + log_away + np.log(correction))))
+
+    initial = np.zeros(2 * team_count, dtype=float)
+    initial[1] = -0.05
+    bounds = [(-2, 2), (-0.2, 0.2)] + [(-4, 4)] * (2 * (team_count - 1))
+    result = minimize(
+        negative_log_likelihood,
+        initial,
+        method="L-BFGS-B",
+        bounds=bounds,
+        options={"maxiter": max_iterations, "ftol": 1e-10},
+    )
+    home_advantage, rho, attack, defence = unpack(result.x)
+
+    return {
+        "home_advantage": float(home_advantage),
+        "rho": float(rho),
+        "teams": {
+            team: {"attack": float(attack[i]), "defence": float(defence[i])}
+            for i, team in enumerate(team_names)
+        },
+        "weighted_log_likelihood": float(-result.fun),
+        "matches_used": len(rows),
+        "decay_xi": float(xi),
+        "converged": bool(result.success),
+        "optimizer_message": str(result.message),
+    }
 
 
 def dixon_coles_parameters(home_goals, away_goals, home_team, away_team):
+    """Legacy signature retained but disabled: it lacks dated match observations."""
     raise NotImplementedError(
-        "Dixon-Coles MLE requires historical, dated home/away score observations; "
-        "no fitted parameters are available from the current data store."
+        "Use fit_dixon_coles(matches) with historical team-level score observations."
     )
 
 
