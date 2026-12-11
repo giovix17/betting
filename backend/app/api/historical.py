@@ -1,7 +1,9 @@
 """Historical result import, model fitting and research-only predictions."""
+import hashlib
 import json
 from datetime import datetime
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -145,6 +147,101 @@ async def import_openfootball_results(
         "source": source,
         "license": "CC0-1.0",
         "message": "OpenFootball results imported as historical observations, not live fixtures or betting recommendations.",
+    }
+
+
+
+def _openfootball_season_folder(season):
+    """Validate a season label and convert 2025-2026 or 2025-26 to 2025-26."""
+    value = season.strip()
+    if len(value) == 9 and value[4] == "-" and value[:4].isdigit() and value[5:].isdigit():
+        start, end = value[:4], value[5:]
+        expected_end = str(int(start) + 1)
+        if end != expected_end:
+            raise HTTPException(status_code=422, detail="Season must span two consecutive calendar years.")
+        return start + "-" + end[-2:]
+    if len(value) == 7 and value[4] == "-" and value[:4].isdigit() and value[5:].isdigit():
+        start, end = value[:4], value[5:]
+        if int(end) != (int(start[2:]) + 1) % 100:
+            raise HTTPException(status_code=422, detail="Season must span two consecutive calendar years.")
+        return value
+    raise HTTPException(status_code=422, detail="Use a season such as 2025-2026 or 2025-26.")
+
+
+@router.post("/import-openfootball-serie-a")
+async def sync_openfootball_serie_a(
+    season: str = Query(..., min_length=7, max_length=9),
+    db: Session = Depends(get_db),
+):
+    """Fetch a fixed CC0 OpenFootball Serie A season from its public raw GitHub file."""
+    season_folder = _openfootball_season_folder(season)
+    source_url = (
+        "https://raw.githubusercontent.com/openfootball/football.json/master/"
+        + season_folder
+        + "/it.1.json"
+    )
+    try:
+        async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
+            response = await client.get(source_url)
+            response.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 404:
+            raise HTTPException(status_code=404, detail="OpenFootball has no Serie A dataset for this season.") from exc
+        raise HTTPException(status_code=502, detail="OpenFootball returned an upstream error.") from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="OpenFootball could not be reached.") from exc
+
+    try:
+        rows, errors, skipped = parse_openfootball_json(response.text)
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail=f"OpenFootball dataset format was invalid: {exc}") from exc
+    if not rows:
+        raise HTTPException(
+            status_code=422,
+            detail={"message": "No completed results found in the selected season.", "errors": errors[:20]},
+        )
+
+    content_hash = hashlib.sha256(response.content).hexdigest()
+    source = "openfootball/football.json CC0-1.0 sha256:" + content_hash
+    inserted = 0
+    duplicates = 0
+    for row in rows:
+        fingerprint = match_fingerprint("SA", season_folder, row)
+        exists = db.query(HistoricalMatch.id).filter(HistoricalMatch.fingerprint == fingerprint).first()
+        if exists:
+            duplicates += 1
+            continue
+        db.add(HistoricalMatch(
+            fingerprint=fingerprint,
+            competition="SA",
+            season=season_folder,
+            match_date=row["date"],
+            home_team=row["home_team"],
+            away_team=row["away_team"],
+            home_goals=row["home_goals"],
+            away_goals=row["away_goals"],
+            source=source,
+        ))
+        inserted += 1
+    try:
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Import conflicted with another concurrent import; retry safely.") from exc
+
+    return {
+        "competition": "SA",
+        "season": season_folder,
+        "valid_rows": len(rows),
+        "inserted": inserted,
+        "duplicates": duplicates,
+        "rejected_rows": len(errors),
+        "skipped_unplayed_fixtures": skipped,
+        "source": "openfootball/football.json",
+        "license": "CC0-1.0",
+        "source_url": source_url,
+        "sha256": content_hash,
+        "message": "OpenFootball Serie A results synchronized; only completed full-time scores were imported.",
     }
 
 
