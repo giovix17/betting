@@ -390,15 +390,12 @@ def fit_historical_model(
     season: str = Query(..., min_length=4, max_length=20),
     db: Session = Depends(get_db),
 ):
-    rows = (
-        db.query(HistoricalMatch)
-        .filter(
-            HistoricalMatch.competition == competition.strip().upper(),
-            HistoricalMatch.season == season.strip(),
-        )
-        .order_by(HistoricalMatch.match_date.asc(), HistoricalMatch.id.asc())
-        .all()
+    rows_query = db.query(HistoricalMatch).filter(
+        HistoricalMatch.competition == competition.strip().upper()
     )
+    if season.strip().lower() != "all":
+        rows_query = rows_query.filter(HistoricalMatch.season == season.strip())
+    rows = rows_query.order_by(HistoricalMatch.match_date.asc(), HistoricalMatch.id.asc()).all()
     if len(rows) < 20:
         raise HTTPException(status_code=422, detail=f"At least 20 imported matches are required; found {len(rows)}.")
     observations = [{
@@ -416,7 +413,7 @@ def fit_historical_model(
         raise HTTPException(status_code=422, detail="Optimizer did not converge; model was not saved.")
     run = HistoricalModelRun(
         competition=competition.strip().upper(),
-        season=season.strip(),
+        season="all" if season.strip().lower() == "all" else season.strip(),
         matches_used=len(rows),
         first_match_date=rows[0].match_date,
         last_match_date=rows[-1].match_date,
@@ -448,15 +445,12 @@ def predict_from_latest_model(
     away_team: str = Query(..., min_length=1, max_length=120),
     db: Session = Depends(get_db),
 ):
-    run = (
-        db.query(HistoricalModelRun)
-        .filter(
-            HistoricalModelRun.competition == competition.strip().upper(),
-            HistoricalModelRun.season == season.strip(),
-        )
-        .order_by(HistoricalModelRun.trained_at.desc(), HistoricalModelRun.id.desc())
-        .first()
+    run_query = db.query(HistoricalModelRun).filter(
+        HistoricalModelRun.competition == competition.strip().upper()
     )
+    if season.strip().lower() != "all":
+        run_query = run_query.filter(HistoricalModelRun.season == season.strip())
+    run = run_query.order_by(HistoricalModelRun.trained_at.desc(), HistoricalModelRun.id.desc()).first()
     if run is None:
         raise HTTPException(status_code=404, detail="No fitted historical model exists for this competition and season.")
     fitted = json.loads(run.model_json)
@@ -486,15 +480,12 @@ def run_historical_backtest(
     db: Session = Depends(get_db),
 ):
     """Evaluate Dixon-Coles on a later date partition not used for fitting."""
-    rows = (
-        db.query(HistoricalMatch)
-        .filter(
-            HistoricalMatch.competition == competition.strip().upper(),
-            HistoricalMatch.season == season.strip(),
-        )
-        .order_by(HistoricalMatch.match_date.asc(), HistoricalMatch.id.asc())
-        .all()
+    rows_query = db.query(HistoricalMatch).filter(
+        HistoricalMatch.competition == competition.strip().upper()
     )
+    if season.strip().lower() != "all":
+        rows_query = rows_query.filter(HistoricalMatch.season == season.strip())
+    rows = rows_query.order_by(HistoricalMatch.match_date.asc(), HistoricalMatch.id.asc()).all()
     observations = [{
         "date": row.match_date.date().isoformat(),
         "home_team": row.home_team,
@@ -509,7 +500,7 @@ def run_historical_backtest(
 
     run = HistoricalBacktestRun(
         competition=competition.strip().upper(),
-        season=season.strip(),
+        season="all" if season.strip().lower() == "all" else season.strip(),
         training_matches=result["training_matches"],
         test_matches_available=result["test_matches_available"],
         test_matches_evaluated=result["test_matches_evaluated"],
