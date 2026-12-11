@@ -201,12 +201,13 @@ async def sync_openfootball_serie_a(
             detail={"message": "No completed results found in the selected season.", "errors": errors[:20]},
         )
 
+    season_label = season_folder[:4] + "-" + str(int(season_folder[:4]) + 1)
     content_hash = hashlib.sha256(response.content).hexdigest()
     source = "openfootball/football.json CC0-1.0 sha256:" + content_hash
     inserted = 0
     duplicates = 0
     for row in rows:
-        fingerprint = match_fingerprint("SA", season_folder, row)
+        fingerprint = match_fingerprint("SA", season_label, row)
         exists = db.query(HistoricalMatch.id).filter(HistoricalMatch.fingerprint == fingerprint).first()
         if exists:
             duplicates += 1
@@ -214,7 +215,7 @@ async def sync_openfootball_serie_a(
         db.add(HistoricalMatch(
             fingerprint=fingerprint,
             competition="SA",
-            season=season_folder,
+            season=season_label,
             match_date=row["date"],
             home_team=row["home_team"],
             away_team=row["away_team"],
@@ -231,7 +232,8 @@ async def sync_openfootball_serie_a(
 
     return {
         "competition": "SA",
-        "season": season_folder,
+        "season": season_label,
+        "source_season_folder": season_folder,
         "valid_rows": len(rows),
         "inserted": inserted,
         "duplicates": duplicates,
