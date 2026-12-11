@@ -1,0 +1,200 @@
+"""Historical result import, model fitting and research-only predictions."""
+import json
+from datetime import datetime
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from app.database.db import get_db
+from app.database.models import HistoricalMatch, HistoricalModelRun
+from app.models.dixon_coles import fit_dixon_coles, predict_match_probabilities
+from app.collectors.historical_data import parse_results_csv, match_fingerprint
+
+router = APIRouter()
+MAX_CSV_BYTES = 10 * 1024 * 1024
+
+
+@router.post("/import")
+async def import_historical_results(
+    request: Request,
+    competition: str = Query(..., min_length=2, max_length=80),
+    season: str = Query(..., min_length=4, max_length=20),
+    db: Session = Depends(get_db),
+):
+    """Import a user-supplied football-data-style CSV; no scraping or mock rows."""
+    raw = await request.body()
+    if not raw:
+        raise HTTPException(status_code=400, detail="CSV body is empty")
+    if len(raw) > MAX_CSV_BYTES:
+        raise HTTPException(status_code=413, detail="CSV exceeds the 10 MB import limit")
+    try:
+        csv_text = raw.decode("utf-8-sig")
+        rows, errors = parse_results_csv(csv_text)
+    except UnicodeDecodeError as exc:
+        raise HTTPException(status_code=400, detail="CSV must be UTF-8 encoded") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    if not rows:
+        raise HTTPException(status_code=422, detail={"message": "No valid result rows found", "errors": errors[:20]})
+
+    source = "user_import:football-data-csv"
+    inserted = 0
+    duplicates = 0
+    for row in rows:
+        fingerprint = match_fingerprint(competition, season, row)
+        exists = db.query(HistoricalMatch.id).filter(HistoricalMatch.fingerprint == fingerprint).first()
+        if exists:
+            duplicates += 1
+            continue
+        db.add(HistoricalMatch(
+            fingerprint=fingerprint,
+            competition=competition.strip().upper(),
+            season=season.strip(),
+            match_date=row["date"],
+            home_team=row["home_team"],
+            away_team=row["away_team"],
+            home_goals=row["home_goals"],
+            away_goals=row["away_goals"],
+            source=source,
+        ))
+        inserted += 1
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Import conflicted with another concurrent import; retry safely.")
+    return {
+        "competition": competition.strip().upper(),
+        "season": season.strip(),
+        "valid_rows": len(rows),
+        "inserted": inserted,
+        "duplicates": duplicates,
+        "rejected_rows": len(errors),
+        "errors": errors[:20],
+        "source": source,
+        "message": "Imported results are historical observations, not live fixtures or betting recommendations.",
+    }
+
+
+@router.get("/summary")
+def historical_summary(db: Session = Depends(get_db)):
+    grouped = (
+        db.query(
+            HistoricalMatch.competition,
+            HistoricalMatch.season,
+            func.count(HistoricalMatch.id),
+            func.min(HistoricalMatch.match_date),
+            func.max(HistoricalMatch.match_date),
+        )
+        .group_by(HistoricalMatch.competition, HistoricalMatch.season)
+        .order_by(HistoricalMatch.competition, HistoricalMatch.season)
+        .all()
+    )
+    return {
+        "datasets": [
+            {
+                "competition": row[0],
+                "season": row[1],
+                "matches": row[2],
+                "from": row[3].date().isoformat(),
+                "to": row[4].date().isoformat(),
+            }
+            for row in grouped
+        ],
+        "total_matches": sum(row[2] for row in grouped),
+    }
+
+
+@router.post("/fit")
+def fit_historical_model(
+    competition: str = Query(..., min_length=2, max_length=80),
+    season: str = Query(..., min_length=4, max_length=20),
+    db: Session = Depends(get_db),
+):
+    rows = (
+        db.query(HistoricalMatch)
+        .filter(
+            HistoricalMatch.competition == competition.strip().upper(),
+            HistoricalMatch.season == season.strip(),
+        )
+        .order_by(HistoricalMatch.match_date.asc(), HistoricalMatch.id.asc())
+        .all()
+    )
+    if len(rows) < 20:
+        raise HTTPException(status_code=422, detail=f"At least 20 imported matches are required; found {len(rows)}.")
+    observations = [{
+        "date": row.match_date.date().isoformat(),
+        "home_team": row.home_team,
+        "away_team": row.away_team,
+        "home_goals": row.home_goals,
+        "away_goals": row.away_goals,
+    } for row in rows]
+    try:
+        fitted = fit_dixon_coles(observations)
+    except (ValueError, ArithmeticError) as exc:
+        raise HTTPException(status_code=422, detail=f"Model fitting failed: {exc}") from exc
+    if not fitted.get("converged"):
+        raise HTTPException(status_code=422, detail="Optimizer did not converge; model was not saved.")
+    run = HistoricalModelRun(
+        competition=competition.strip().upper(),
+        season=season.strip(),
+        matches_used=len(rows),
+        first_match_date=rows[0].match_date,
+        last_match_date=rows[-1].match_date,
+        model_json=json.dumps(fitted, separators=(",", ":")),
+        model_status="research_only_in_sample",
+    )
+    db.add(run)
+    db.commit()
+    db.refresh(run)
+    return {
+        "model_run_id": run.id,
+        "competition": run.competition,
+        "season": run.season,
+        "matches_used": run.matches_used,
+        "date_range": [run.first_match_date.date().isoformat(), run.last_match_date.date().isoformat()],
+        "converged": fitted["converged"],
+        "rho": fitted["rho"],
+        "team_count": len(fitted["teams"]),
+        "status": run.model_status,
+        "warning": "In-sample research fit only. Do not interpret these probabilities as validated betting edges.",
+    }
+
+
+@router.get("/predict")
+def predict_from_latest_model(
+    competition: str = Query(..., min_length=2, max_length=80),
+    season: str = Query(..., min_length=4, max_length=20),
+    home_team: str = Query(..., min_length=1, max_length=120),
+    away_team: str = Query(..., min_length=1, max_length=120),
+    db: Session = Depends(get_db),
+):
+    run = (
+        db.query(HistoricalModelRun)
+        .filter(
+            HistoricalModelRun.competition == competition.strip().upper(),
+            HistoricalModelRun.season == season.strip(),
+        )
+        .order_by(HistoricalModelRun.trained_at.desc(), HistoricalModelRun.id.desc())
+        .first()
+    )
+    if run is None:
+        raise HTTPException(status_code=404, detail="No fitted historical model exists for this competition and season.")
+    fitted = json.loads(run.model_json)
+    try:
+        probabilities = predict_match_probabilities(fitted, home_team.strip(), away_team.strip())
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=f"Team not present in fitted dataset: {exc.args[0]}") from exc
+    return {
+        "model_run_id": run.id,
+        "competition": run.competition,
+        "season": run.season,
+        "home_team": home_team.strip(),
+        "away_team": away_team.strip(),
+        "probabilities": {key: value for key, value in probabilities.items() if key != "score_matrix"},
+        "score_matrix": probabilities["score_matrix"],
+        "status": run.model_status,
+        "warning": "Exploratory in-sample model output. No out-of-sample validation or calibration has been applied.",
+    }
