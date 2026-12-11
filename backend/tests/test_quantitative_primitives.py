@@ -1,4 +1,5 @@
 import pytest
+import numpy as np
 
 from app.betting.fair_odds import (
     edge,
@@ -7,7 +8,7 @@ from app.betting.fair_odds import (
     implied_probability,
     remove_overround,
 )
-from app.models.dixon_coles import dixon_coles_parameters
+from app.models.dixon_coles import dixon_coles_parameters, fit_dixon_coles
 from app.models.monte_carlo import monte_carlo_simulations
 from app.models.poisson import btts_probability, match_probabilities, over_probability, score_matrix
 
@@ -59,3 +60,28 @@ def test_monte_carlo_is_reproducible_with_seed():
 def test_dixon_coles_does_not_return_fake_parameters():
     with pytest.raises(NotImplementedError):
         dixon_coles_parameters([], [], "Home", "Away")
+
+
+def test_dixon_coles_fits_parameters_from_historical_results():
+    rng = np.random.default_rng(42)
+    teams = ["A", "B", "C", "D"]
+    observations = []
+    for round_number in range(8):
+        for home in teams:
+            for away in teams:
+                if home == away:
+                    continue
+                observations.append({
+                    "home_team": home,
+                    "away_team": away,
+                    "home_goals": int(rng.poisson(1.45)),
+                    "away_goals": int(rng.poisson(1.05)),
+                    "date": f"2025-{1 + round_number // 3:02d}-{1 + (round_number % 3) * 7:02d}",
+                })
+    fitted = fit_dixon_coles(observations)
+    assert fitted["matches_used"] == len(observations)
+    assert set(fitted["teams"]) == set(teams)
+    assert -0.2 <= fitted["rho"] <= 0.2
+    assert np.isfinite(fitted["weighted_log_likelihood"])
+    assert sum(team["attack"] for team in fitted["teams"].values()) == pytest.approx(0.0)
+    assert sum(team["defence"] for team in fitted["teams"].values()) == pytest.approx(0.0)
