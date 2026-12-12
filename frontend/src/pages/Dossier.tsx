@@ -21,15 +21,26 @@ const dateTime = (value?: string) => value ? new Date(value).toLocaleString('it-
 const normalize = (value?: string) => (value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
 function bestQuotes(items: any[], match?: MatchItem) {
-  if (!match) return [];
-  const home = normalize(match.home_team), away = normalize(match.away_team);
-  const rows = items.filter(item => {
-    const event = normalize(item.event);
-    return event.includes(home) && event.includes(away) && item.is_stale !== true && Number(item.odds) > 1;
-  });
+  if (!match?.kickoff) return [];
+  const normalizeTeam = (value?: string) => (value ?? '')
+    .normalize('NFD')
+    .replace(/[\\u0300-\\u036f]/g, '')
+    .toLowerCase()
+    .replace(/^(fc|ac|as|afc|ssc|us)\\s+/, '')
+    .replace(/\\b(fc|cf|sc|calcio|club)\\b/g, '')
+    .replace(/[^a-z0-9]/g, '');
+  const home = normalizeTeam(match.home_team);
+  const away = normalizeTeam(match.away_team);
+  const kickoff = new Date(match.kickoff).getTime();
   const selections = ['HOME', 'DRAW', 'AWAY'];
   return selections.map(selection => {
-    const candidates = rows.filter(item => String(item.selection).toUpperCase() === selection).sort((a,b) => Number(b.odds)-Number(a.odds));
+    const candidates = items.filter(item => {
+      if (!item.home_team || !item.away_team || !item.commence_time || item.is_stale === true) return false;
+      if (normalizeTeam(item.home_team) !== home || normalizeTeam(item.away_team) !== away) return false;
+      const quoteTime = new Date(item.commence_time).getTime();
+      return Number.isFinite(quoteTime) && Math.abs(quoteTime - kickoff) <= 12 * 60 * 60 * 1000
+        && String(item.selection).toUpperCase() === selection && Number(item.odds) > 1;
+    }).sort((a,b) => Number(b.odds)-Number(a.odds));
     return { selection, item: candidates[0] };
   });
 }
