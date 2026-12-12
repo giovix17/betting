@@ -46,6 +46,7 @@ function StatGrid({ title, data }: { title: string; data: any }) {
     ['Gol subiti', data.goals?.against?.total?.total],
     ['Clean sheet', data.clean_sheet?.total],
     ['Senza segnare', data.failed_to_score?.total],
+    ['Forma recente', data.form],
   ].filter(([, value]) => value !== undefined && value !== null);
   return <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4"><h3 className="font-semibold text-white">{title}</h3><div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">{summary.map(([label,value]) => <div key={String(label)} className="rounded-lg bg-slate-900 p-3"><div className="text-xs text-slate-500">{label}</div><div className="mt-1 text-lg font-bold tabular-nums text-slate-100">{String(value)}</div></div>)}</div>{entries.length > 0 && <details className="mt-3"><summary className="cursor-pointer text-xs text-cyan-300">Altri indicatori grezzi</summary><div className="mt-2 grid grid-cols-2 gap-2 text-xs">{entries.map(([key,value]) => <div key={key} className="flex justify-between gap-2 border-b border-slate-800 py-1"><span className="text-slate-500">{key.replace(/_/g, ' ')}</span><span className="text-slate-300">{String(value)}</span></div>)}</div></details>}</div>;
 }
