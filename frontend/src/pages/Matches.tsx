@@ -35,6 +35,10 @@ const Matches = () => {
   const [freshOnly, setFreshOnly] = useState(false);
   const [italyOnly, setItalyOnly] = useState(false);
   const [sort, setSort] = useState('freshness');
+  const [bookmakerFilter, setBookmakerFilter] = useState('ALL');
+  const [minOdds, setMinOdds] = useState('');
+  const [maxOdds, setMaxOdds] = useState('');
+  const [unknownOriginOnly, setUnknownOriginOnly] = useState(false);
   const [history, setHistory] = useState<Record<string, HistoryItem[]>>({});
   const [movements, setMovements] = useState<Record<string, MovementItem[]>>({});
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -72,15 +76,41 @@ const Matches = () => {
   useEffect(() => { void loadOdds(); }, [loadOdds]);
 
   const leagues = useMemo(() => Array.from(new Set(odds.map(o => o.league).filter(Boolean) as string[])).sort(), [odds]);
+  const bookmakers = useMemo(() => Array.from(new Set(odds.map(o => o.bookmaker).filter(Boolean) as string[])).sort(), [odds]);
+  const resetFilters = () => { setQuery(''); setLeague('ALL'); setBookmakerFilter('ALL'); setFreshOnly(false); setItalyOnly(false); setUnknownOriginOnly(false); setMinOdds(''); setMaxOdds(''); setSort('freshness'); };
+  const exportVisibleOdds = () => {
+    const headers = ['evento','competizione','mercato','linea','selezione','quota','bookmaker','paese','origine','aggiornamento','eta_secondi','stale','giocabile_it_dichiarato'];
+    const rows = visibleOdds.map(o => [o.event,o.league ?? '',o.market,o.line ?? '',o.selection,o.odds,o.bookmaker ?? '',o.bookmaker_country ?? '',o.derived_from ?? '',o.last_update ?? '',o.age_seconds ?? '',Boolean(o.is_stale),o.playable_it === true]);
+    const csv = [headers, ...rows].map(row => row.map(value => {
+      const raw = String(value);
+      const safe = /^[=+@\t\r-]/.test(raw) ? "'" + raw : raw;
+      return '"' + safe.replace(/"/g, '""') + '"';
+    }).join(',')).join('\r\n');
+    const blob = new Blob(["\uFEFF" + csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob); const link = document.createElement('a');
+    link.href = url; link.download = `betting-match-center-${new Date().toISOString().slice(0,10)}.csv`;
+    document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url);
+  };
   const visibleOdds = useMemo(() => odds.filter(o => {
     const text = `${o.event} ${o.league ?? ''} ${o.selection} ${o.bookmaker ?? ''}`.toLowerCase();
-    return (!query || text.includes(query.toLowerCase()))
+    const price = Number(o.odds);
+    const validPrice = Number.isFinite(price) && price > 1;
+    const min = minOdds.trim() === '' ? null : Number(minOdds);
+    const max = maxOdds.trim() === '' ? null : Number(maxOdds);
+    return validPrice
+      && (!query || text.includes(query.toLowerCase()))
       && (league === 'ALL' || league === o.league)
+      && (bookmakerFilter === 'ALL' || bookmakerFilter === (o.bookmaker ?? ''))
       && (!freshOnly || !o.is_stale)
-      && (!italyOnly || o.playable_it === true);
+      && (!italyOnly || o.playable_it === true)
+      && (!unknownOriginOnly || !o.derived_from)
+      && (min === null || (Number.isFinite(min) && price >= min))
+      && (max === null || (Number.isFinite(max) && price <= max));
   }).sort((a, b) => sort === 'price' ? b.odds - a.odds
+    : sort === 'price-asc' ? a.odds - b.odds
     : sort === 'event' ? a.event.localeCompare(b.event)
-    : (a.age_seconds ?? Number.POSITIVE_INFINITY) - (b.age_seconds ?? Number.POSITIVE_INFINITY)), [odds, query, league, freshOnly, italyOnly, sort]);
+    : sort === 'oldest' ? (b.age_seconds ?? -1) - (a.age_seconds ?? -1)
+    : (a.age_seconds ?? Number.POSITIVE_INFINITY) - (b.age_seconds ?? Number.POSITIVE_INFINITY)), [odds, query, league, bookmakerFilter, freshOnly, italyOnly, unknownOriginOnly, minOdds, maxOdds, sort]);
 
   const toggleHistory = async (odd: OddsItem, key: string) => {
     if (expanded === key) { setExpanded(null); return; }
@@ -113,6 +143,7 @@ const Matches = () => {
 
   const groupedMatches = [...matches].sort((a, b) => (a.kickoff ?? '').localeCompare(b.kickoff ?? ''));
   const staleCount = odds.filter(o => o.is_stale).length;
+  const invalidOddsCount = odds.filter(o => !Number.isFinite(Number(o.odds)) || Number(o.odds) <= 1).length;
   const italyCount = odds.filter(o => o.playable_it === true).length;
   const unknownOriginCount = odds.filter(o => !o.derived_from).length;
   const eventCount = new Set(odds.map(o => o.event_id).filter(Boolean)).size;
@@ -139,14 +170,20 @@ const Matches = () => {
         <label className="field-label lg:col-span-2">Cerca evento / squadra<input className="field-input" value={query} onChange={e => setQuery(e.target.value)} placeholder="Es. Inter, Premier League…" /></label>
         <label className="field-label">Competizione<select className="field-input" value={league} onChange={e => setLeague(e.target.value)}><option value="ALL">Tutte</option>{leagues.map(l => <option key={l}>{l}</option>)}</select></label>
         <label className="field-label">Mercato<select className="field-input" value={market} onChange={e => setMarket(e.target.value)}><option value="1x2">1X2</option><option value="over_under">Over / Under</option><option value="btts">Goal / No Goal</option><option value="double_chance">Doppia chance</option></select></label>
-        <label className="field-label">Ordina<select className="field-input" value={sort} onChange={e => setSort(e.target.value)}><option value="freshness">Più recenti</option><option value="price">Quota più alta</option><option value="event">Evento A-Z</option></select></label>
+        <label className="field-label">Bookmaker<select className="field-input" value={bookmakerFilter} onChange={e => setBookmakerFilter(e.target.value)}><option value="ALL">Tutti</option>{bookmakers.map(b => <option key={b} value={b}>{b}</option>)}</select></label>
+        <label className="field-label">Quota minima<input className="field-input" type="number" min="1.01" step="0.01" value={minOdds} onChange={e => setMinOdds(e.target.value)} placeholder="Es. 1.50" /></label>
+        <label className="field-label">Quota massima<input className="field-input" type="number" min="1.01" step="0.01" value={maxOdds} onChange={e => setMaxOdds(e.target.value)} placeholder="Es. 3.00" /></label>
+        <label className="field-label">Ordina<select className="field-input" value={sort} onChange={e => setSort(e.target.value)}><option value="freshness">Più recenti</option><option value="oldest">Meno recenti</option><option value="price">Quota più alta</option><option value="price-asc">Quota più bassa</option><option value="event">Evento A-Z</option></select></label>
       </div>
       <div className="flex flex-wrap gap-4 text-sm text-slate-300">
         <label className="flex items-center gap-2"><input type="checkbox" checked={freshOnly} onChange={e => setFreshOnly(e.target.checked)} className="accent-blue-500" />Solo quote non stale</label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={italyOnly} onChange={e => setItalyOnly(e.target.checked)} className="accent-blue-500" />Solo giocabilità IT dichiarata</label>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={unknownOriginOnly} onChange={e => setUnknownOriginOnly(e.target.checked)} className="accent-blue-500" />Solo origine non dichiarata</label>
+        <button type="button" className="btn-secondary" onClick={resetFilters}>Azzera filtri</button>
+        <button type="button" className="btn-secondary" onClick={exportVisibleOdds} disabled={!visibleOdds.length}>Esporta CSV ({visibleOdds.length})</button>
       </div>
       <div className="flex flex-wrap gap-3 text-xs text-slate-500">
-        <span>{staleCount} stale</span><span>{italyCount} dichiarate giocabili IT</span><span>{unknownOriginCount} senza origine dichiarata</span>
+        <span>{staleCount} stale</span><span>{italyCount} dichiarate giocabili IT</span><span>{unknownOriginCount} senza origine dichiarata</span><span>{invalidOddsCount} quote non valide escluse</span>
         {snapshotStats && <span>{snapshotStats.saved} nuove osservazioni salvate · {snapshotStats.unchanged} invariati ignorati</span>}
       </div>
       {oddsNotice && <p className="text-xs text-slate-400">{oddsNotice}</p>}
@@ -155,16 +192,16 @@ const Matches = () => {
           const key = `${o.event_id ?? o.event}-${o.market}-${o.selection}-${i}`;
           const provenanceWarning = Boolean(o.derived_from && o.bookmaker && o.derived_from.toLowerCase() !== o.bookmaker.toLowerCase());
           return <React.Fragment key={key}>
-            <tr><td className="font-medium">{o.event}<small className="block text-slate-500">{o.league ?? 'Competizione n/d'}</small></td><td>{o.market}{o.line != null ? ` ${o.line}` : ''}</td><td>{o.selection}</td><td className="font-mono font-semibold text-blue-200">{o.odds.toFixed(2)}</td>
+            <tr><td className="font-medium">{o.event}<small className="block text-slate-500">{o.league ?? 'Competizione n/d'}</small></td><td>{o.market}{o.line != null ? ` ${o.line}` : ''}</td><td>{o.selection}</td><td className="font-mono font-semibold text-blue-200">{Number(o.odds).toFixed(2)}</td>
               <td><div>{o.bookmaker?.toUpperCase() ?? 'n/d'} · {o.bookmaker_country ?? 'paese n/d'}</div><small className="text-slate-500">{o.derived_from ? `Origine: ${o.derived_from}` : 'Origine non dichiarata'}{o.is_exchange ? ' · Exchange' : ''}</small>{provenanceWarning && <small className="block text-amber-300">Bookmaker e origine differiscono</small>}<small className={o.playable_it === true ? 'block text-emerald-300' : 'block text-slate-500'}>{o.playable_it === true ? 'Giocabilità IT dichiarata dal feed' : 'Giocabilità IT non verificata'}</small></td>
-              <td className="text-xs">{fmtDate(o.last_update)}</td><td className="text-xs">{fmtAge(o.age_seconds)}</td><td><span className={o.is_stale ? 'pill-warning' : 'pill-success'}>{o.is_stale ? 'STALE' : 'RECENTE'}</span></td>
+              <td className="text-xs">{fmtDate(o.last_update)}</td><td className="text-xs">{fmtAge(o.age_seconds)}</td><td><span className={o.is_stale || o.age_seconds == null ? 'pill-warning' : 'pill-success'}>{o.is_stale ? 'STALE' : o.age_seconds == null ? 'ETÀ N/D' : 'RECENTE'}</span></td>
               <td><button className="btn-compact" onClick={() => void toggleHistory(o, key)}>{expanded === key ? 'Chiudi' : 'Movimenti'}</button></td></tr>
             {expanded === key && <tr><td colSpan={9} className="bg-slate-950/70 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2"><div className="text-sm font-semibold">Analisi storica osservata · {o.event} · {o.selection}</div><span className="text-xs text-slate-500">Evento ID: {o.event_id ?? 'non disponibile'}</span></div>
               <p className="mt-1 text-xs text-slate-500">La prima osservazione salvata non è necessariamente l'apertura del mercato. Nessuna variazione viene stimata senza almeno due rilevazioni.</p>
               {movementLoading[key] && <p className="mt-3 text-sm text-slate-400">Caricamento storico e movimenti…</p>}
               {historyError[key] && <p role="alert" className="mt-2 text-xs text-amber-300">{historyError[key]}</p>}
-              {(movements[key] ?? []).length > 0 && <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{movements[key].map((m, j) => <div key={j} className="rounded-xl border border-slate-800 bg-slate-900/70 p-3"><div className="text-xs text-slate-500">{m.bookmaker.toUpperCase()} · {m.market} · {m.selection}</div><div className={`mt-2 text-sm font-semibold ${movementTone(m.direction)}`}>{movementLabel(m.direction)}</div><div className="mt-1 font-mono text-lg">{m.latest_odds.toFixed(2)}{m.change_percent != null && <span className="ml-2 text-xs">({m.change_percent > 0 ? '+' : ''}{m.change_percent.toFixed(2)}%)</span>}</div><div className="mt-2 grid grid-cols-2 gap-2 text-xs text-slate-400"><span>Prima vista: {m.opening_odds.toFixed(2)}</span><span>Ultima: {m.latest_odds.toFixed(2)}</span><span>Min / max: {m.minimum_odds.toFixed(2)} / {m.maximum_odds.toFixed(2)}</span><span>Osservazioni: {m.observations}</span></div><div className="mt-2 text-[11px] text-slate-500">{fmtDate(m.first_seen_at)} → {fmtDate(m.last_seen_at)}</div>{m.latest_is_stale && <div className="mt-2 text-xs text-amber-300">Ultima osservazione stale</div>}</div>)}</div>}
+              {(movements[key] ?? []).length > 0 && <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{movements[key].map((m, j) => <div key={j} className="rounded-xl border border-slate-800 bg-slate-900/70 p-3"><div className="text-xs text-slate-500">{m.bookmaker.toUpperCase()} · {m.market} · {m.selection}</div><div className={`mt-2 text-sm font-semibold ${movementTone(m.direction)}`}>{movementLabel(m.direction)}</div><div className="mt-1 font-mono text-lg">{Number(m.latest_odds).toFixed(2)}{m.change_percent != null && <span className="ml-2 text-xs">({m.change_percent > 0 ? '+' : ''}{m.change_percent.toFixed(2)}%)</span>}</div><div className="mt-2 grid grid-cols-2 gap-2 text-xs text-slate-400"><span>Prima vista: {Number(m.opening_odds).toFixed(2)}</span><span>Ultima: {m.latest_odds.toFixed(2)}</span><span>Min / max: {Number(m.minimum_odds).toFixed(2)} / {Number(m.maximum_odds).toFixed(2)}</span><span>Osservazioni: {m.observations}</span></div><div className="mt-2 text-[11px] text-slate-500">{fmtDate(m.first_seen_at)} → {fmtDate(m.last_seen_at)}</div>{m.latest_is_stale && <div className="mt-2 text-xs text-amber-300">Ultima osservazione stale</div>}</div>)}</div>}
               {!movementLoading[key] && !(movements[key] ?? []).length && !historyError[key] && <p className="mt-3 text-sm text-slate-500">Nessun movimento calcolabile per questa selezione: servono almeno due osservazioni salvate.</p>}
               {(history[key] ?? []).length > 0 && <div className="mt-4"><div className="text-xs font-semibold text-slate-400">Osservazioni recenti</div><div className="mt-2 flex flex-wrap gap-2">{history[key].slice().reverse().map((h, j) => <span key={j} className="rounded-lg border border-slate-700 px-3 py-2 text-xs">{h.odds.toFixed(2)} · {fmtDate(h.fetched_at)}{h.is_stale ? ' · stale' : ''}</span>)}</div></div>}
             </td></tr>}
