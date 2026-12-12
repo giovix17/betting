@@ -92,3 +92,8 @@ Il backend usa SQLite in locale. Per un ambiente persistente serve PostgreSQL e 
 - \`FOOTBALL_DATA_API_KEY\` e \`ODDS_API_KEY\` come secret del backend, mai nel frontend o nel repository.
 
 **Non pubblicare ancora il backend senza una protezione di accesso.** CORS non è autenticazione: gli endpoint di importazione e analisi sono attualmente privi di login/API authorization. Prima di un deploy pubblico va aggiunto un livello di autenticazione o una protezione privata del servizio. Non sono stati eseguiti deploy né configurati account o segreti.
+
+
+### Free match intelligence coverage
+
+The Match Center can retrieve upcoming fixtures for a 1–15 day window and, on explicit user action, league standings and the provider-supplied recent-form string from football-data.org. The free plan includes fixtures, delayed schedules/results and league tables for its supported competitions; it does not include xG, injuries or confirmed lineups. These remain unavailable until a separate compatible free source is configured. Standings are cached in-process for six hours to reduce API usage.
