@@ -35,8 +35,9 @@ def _model_is_free(provider: str) -> bool:
 
 
 def _configured(provider: str) -> bool:
-    key_present = bool(settings.GEMINI_API_KEY) if provider == "gemini" else bool(settings.OPENROUTER_API_KEY)
-    return key_present and _model_is_free(provider)
+    # Cost-safety policy: only explicitly free OpenRouter models are callable.
+    # Gemini is disabled because project billing status cannot be verified here.
+    return provider == "openrouter" and bool(settings.OPENROUTER_API_KEY) and _model_is_free("openrouter")
 
 
 def provider_status() -> dict:
@@ -54,11 +55,11 @@ def provider_status() -> dict:
             "free_tier_note": "I modelli gratuiti sono soggetti a disponibilità e limiti variabili del provider.",
         },
     }
-    selected = settings.AI_PROVIDER
-    if selected == "auto":
-        active = "gemini" if _configured("gemini") else "openrouter" if _configured("openrouter") else None
-    else:
-        active = selected if _configured(selected) else None
+    selected = "openrouter"
+    active = "openrouter" if _configured("openrouter") else None
+    configured["gemini"]["callable"] = False
+    configured["gemini"]["free_tier_note"] = "Disabilitato intenzionalmente: non viene chiamato per garantire l'assenza di addebiti anche se il progetto Google ha billing attivo."
+    configured["openrouter"]["callable"] = active is not None
     return {
         "enabled": active is not None,
         "selection": selected,
@@ -67,7 +68,7 @@ def provider_status() -> dict:
         "daily_request_limit": settings.AI_DAILY_REQUEST_LIMIT,
         "context_limit_chars": settings.AI_MAX_CONTEXT_CHARS,
         "daily_requests_used": _usage_count(),
-        "fallback_enabled": selected == "auto" and bool(settings.GEMINI_API_KEY and settings.OPENROUTER_API_KEY),
+        "fallback_enabled": False,
         "notice": "L'AI interpreta esclusivamente il contesto fornito: non verifica autonomamente notizie, formazioni, quote o risultati e non produce pronostici o probabilità.",
     }
 
@@ -123,31 +124,6 @@ def _extract_gemini_text(payload: dict) -> str:
     return result.strip()
 
 
-def _generate_gemini(prompt: str) -> str:
-    model = settings.GEMINI_MODEL.strip()
-    if not _model_is_free("gemini"):
-        raise AIProviderError("Modello Gemini non incluso nella allowlist gratuita: richiesta bloccata per evitare costi.", 503)
-    response = httpx.post(
-        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-        headers={"x-goog-api-key": settings.GEMINI_API_KEY or "", "Content-Type": "application/json"},
-        json={
-            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.2, "maxOutputTokens": 700},
-        },
-        timeout=35.0,
-    )
-    if response.status_code == 429:
-        raise AIProviderError("Limite gratuito Gemini temporaneamente raggiunto.", 429)
-    if response.status_code >= 500:
-        raise AIProviderError("Gemini è temporaneamente indisponibile.", 503)
-    if response.status_code >= 400:
-        raise AIProviderError("Gemini ha rifiutato la richiesta: controlla chiave, modello e quota.", 502)
-    try:
-        return _extract_gemini_text(response.json())
-    except (ValueError, TypeError):
-        raise AIProviderError("Risposta Gemini non valida.")
-
-
 def _generate_openrouter(prompt: str) -> str:
     if not _model_is_free("openrouter"):
         raise AIProviderError("Sono consentiti soltanto openrouter/free o modelli con suffisso :free.", 503)
@@ -195,12 +171,11 @@ def analyze(question: str, context: str) -> dict:
 
     status = provider_status()
     if not status["enabled"]:
-        raise AIProviderError("Nessun provider AI configurato. Aggiungi GEMINI_API_KEY o OPENROUTER_API_KEY su Render.", 503)
+        raise AIProviderError("Provider AI gratuito non configurato. Aggiungi OPENROUTER_API_KEY su Render; Gemini resta disabilitato per evitare qualsiasi rischio di addebito.", 503)
 
-    selected = settings.AI_PROVIDER
-    primary = status["active_provider"]
+    primary = "openrouter"
     prompt = _prompt(question, context)
-    cache_key = sha256(f"{primary}|{settings.GEMINI_MODEL}|{settings.OPENROUTER_MODEL}|{question.strip()}|{context.strip()}".encode("utf-8")).hexdigest()
+    cache_key = sha256(f"{primary}|{settings.OPENROUTER_MODEL}|{question.strip()}|{context.strip()}".encode("utf-8")).hexdigest()
     now = datetime.now(timezone.utc)
     cached = _CACHE.get(cache_key)
     if cached and cached[0] > now:
@@ -209,26 +184,13 @@ def analyze(question: str, context: str) -> dict:
     _claim_request_slot()
     fallback_used = False
     try:
-        if primary == "gemini":
-            try:
-                result = _generate_gemini(prompt)
-                provider = "gemini"
-                model = settings.GEMINI_MODEL
-            except AIProviderError as exc:
-                if selected != "auto" or not settings.OPENROUTER_API_KEY or exc.status_code not in {429, 502, 503}:
-                    raise
-                result = _generate_openrouter(prompt)
-                provider = "openrouter"
-                model = settings.OPENROUTER_MODEL
-                fallback_used = True
-        else:
-            result = _generate_openrouter(prompt)
-            provider = "openrouter"
-            model = settings.OPENROUTER_MODEL
+        result = _generate_openrouter(prompt)
+        provider = "openrouter"
+        model = settings.OPENROUTER_MODEL
     except httpx.TimeoutException:
-        raise AIProviderError("Timeout del provider AI. Riprova più tardi.", 504)
+        raise AIProviderError("Timeout del provider AI gratuito. Riprova più tardi.", 504)
     except httpx.HTTPError:
-        raise AIProviderError("Connessione al provider AI non riuscita.", 503)
+        raise AIProviderError("Connessione al provider AI gratuito non riuscita.", 503)
 
     payload = {
         "text": result,
