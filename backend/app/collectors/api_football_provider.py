@@ -97,6 +97,7 @@ class ApiFootballProvider:
         lineups, lineups_error = self._optional("fixtures/lineups", {"fixture": fixture_id})
         injuries, injuries_error = self._optional("injuries", {"fixture": fixture_id})
         h2h, h2h_error = self._optional("fixtures/headtohead", {"h2h": f"{home.get('id')}-{away.get('id')}", "last": 5})
+        standings_payload, standings_error = self._optional("standings", {"league": league.get("id"), "season": season}) if league.get("id") and season else ([], "Classifica non disponibile: lega o stagione non identificate.")
 
         team_stats = {}
         stats_errors = []
@@ -148,6 +149,30 @@ class ApiFootballProvider:
                 "status": (fx.get("status") or {}).get("long"),
             })
 
+        standings_rows = []
+        if standings_payload:
+            league_payload = (standings_payload[0].get("league") or {})
+            groups = league_payload.get("standings") or []
+            for group in groups:
+                for row in group:
+                    team = row.get("team") or {}
+                    all_stats = row.get("all") or {}
+                    goals = all_stats.get("goals") or {}
+                    standings_rows.append({
+                        "rank": row.get("rank"),
+                        "team": team.get("name"),
+                        "points": row.get("points"),
+                        "played": all_stats.get("played"),
+                        "won": all_stats.get("win"),
+                        "drawn": all_stats.get("draw"),
+                        "lost": all_stats.get("lose"),
+                        "goals_for": goals.get("for"),
+                        "goals_against": goals.get("against"),
+                        "goal_difference": row.get("goalsDiff"),
+                        "form": row.get("form"),
+                        "description": row.get("description"),
+                    })
+
         return {
             "fixture": {
                 "api_football_id": fixture_id,
@@ -165,14 +190,16 @@ class ApiFootballProvider:
             },
             "injuries": {"items": unavailable, "count": len(unavailable)},
             "head_to_head": recent_h2h,
+            "standings": standings_rows,
             "team_statistics": team_stats,
             "coverage": {
                 "lineups": bool(lineup_by_team),
                 "injuries": bool(injuries),
                 "head_to_head": bool(recent_h2h),
+                "standings": bool(standings_rows),
                 "team_statistics": any(team_stats.values()),
                 "xg": False,
-                "warnings": [x for x in [lineups_error, injuries_error, h2h_error, *stats_errors] if x],
+                "warnings": [x for x in [lineups_error, injuries_error, h2h_error, standings_error, *stats_errors] if x],
             },
             "source": "API-Football",
             "fetched_at": datetime.now(timezone.utc).isoformat(),
