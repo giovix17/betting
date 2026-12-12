@@ -76,17 +76,23 @@ const Settings = () => {
   const refresh = async () => {
     setError('');
     setLoading(true);
-    try {
-      const [healthResult, dataResult, aiResult] = await Promise.all([getHealth(), getDataStatus(), getAiStatus()]);
-      setHealth(healthResult.data);
-      setData(dataResult.data);
-      setAiStatus(aiResult.data);
-      setChecked(new Date().toLocaleString('it-IT'));
-    } catch (e: any) {
-      setError(e?.response?.data?.detail ?? e?.message ?? 'Controllo dati non disponibile.');
-    } finally {
-      setLoading(false);
-    }
+    const results = await Promise.allSettled([getHealth(), getDataStatus(), getAiStatus()]);
+    const labels = ['health backend', 'stato dati', 'stato AI'];
+    const failures: string[] = [];
+    results.forEach((result, index) => {
+      if (result.status === 'fulfilled') {
+        if (index === 0) setHealth(result.value.data);
+        if (index === 1) setData(result.value.data);
+        if (index === 2) setAiStatus(result.value.data);
+      } else {
+        const status = result.reason?.response?.status;
+        failures.push(labels[index] + ': ' + (status ? 'HTTP ' + status : result.reason?.message ?? 'non raggiungibile'));
+        if (index === 2) setAiStatus({ enabled: false, active_provider: null, providers: {}, daily_requests_used: 0, daily_request_limit: 10, unavailable: true });
+      }
+    });
+    setError(failures.length ? 'Alcune sezioni non sono raggiungibili (' + failures.join('; ') + '). Le altre restano disponibili: verifica URL API e deploy backend.' : '');
+    setChecked(new Date().toLocaleString('it-IT'));
+    setLoading(false);
   };
 
   const runProbe = async () => {
@@ -139,14 +145,14 @@ const Settings = () => {
     {probeResult && <section className="panel space-y-3"><h2 className="section-title">Esito ultima acquisizione</h2><div className="grid gap-3 sm:grid-cols-2">{(['fixtures_and_results', 'sisal_odds'] as const).map(key => { const item = probeResult[key] ?? {}; return <div key={key} className="rounded-lg border border-slate-800 p-3"><div className="text-sm font-semibold text-slate-200">{key === 'fixtures_and_results' ? 'Partite e risultati' : 'Quote Sisal (aggregatore)'}</div><div className={item.status === 'reachable' ? 'mt-1 text-sm text-emerald-300' : 'mt-1 text-sm text-amber-300'}>{item.status ?? '—'}</div><div className="mt-2 text-xs text-slate-400">{item.matches_received !== undefined ? item.matches_received + ' partite ricevute · ' + item.matches_persisted + ' salvate' : item.quotes_received !== undefined ? item.quotes_received + ' quote ricevute · ' + item.snapshots_saved + ' snapshot nuovi · ' + item.unchanged_or_invalid_skipped + ' invariati/non validi ignorati' : item.message ?? ''}</div>{item.http_status && <div className="mt-1 text-xs text-rose-300">HTTP {item.http_status}</div>}</div>; })}</div><p className="text-xs text-slate-500">Verifica eseguita: {probeResult.checked_at ? new Date(probeResult.checked_at).toLocaleString('it-IT') : '—'}. I provider possono rispondere correttamente anche con zero eventi disponibili nella data richiesta.</p></section>}
 
     <section className="panel space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="eyebrow">Optional intelligence layer</p><h2 className="section-title">AI Analyst · Gemini + OpenRouter</h2><p className="mt-1 text-sm text-slate-400">Analizza testi, report e informazioni che inserisci tu. L'AI non recupera notizie in autonomia e non sostituisce le statistiche.</p></div><span className={aiStatus.enabled ? 'rounded-full border border-emerald-800 bg-emerald-950/30 px-3 py-1 text-xs text-emerald-300' : 'rounded-full border border-slate-700 px-3 py-1 text-xs text-slate-400'}>{aiStatus.enabled ? 'Provider configurato' : 'In attesa di API key'}</span></div>
-      <div className="grid gap-3 sm:grid-cols-2"><div className="rounded-lg border border-slate-800 p-3"><div className="text-sm font-semibold text-slate-200">Google Gemini</div><div className="mt-1 text-xs text-slate-400">{aiStatus.providers?.gemini?.configured ? 'API key configurata' : 'Non configurato'} · {aiStatus.providers?.gemini?.model ?? 'gemini-2.5-flash-lite'}</div><div className="mt-2 text-xs text-slate-500">Piano gratuito disponibile; i contenuti inviati al tier gratuito possono essere usati da Google per migliorare i prodotti.</div></div><div className="rounded-lg border border-slate-800 p-3"><div className="text-sm font-semibold text-slate-200">OpenRouter · modelli free</div><div className="mt-1 text-xs text-slate-400">{aiStatus.providers?.openrouter?.configured ? 'API key configurata' : 'Non configurato'} · {aiStatus.providers?.openrouter?.model ?? 'openrouter/free'}</div><div className="mt-2 text-xs text-slate-500">Instradamento su modelli gratuiti disponibili; capacità e limiti possono variare.</div></div></div>
-      <div className="flex flex-wrap gap-3 text-xs text-slate-400"><span>Provider attivo: {aiStatus.active_provider ?? 'nessuno'}</span><span>Richieste giornaliere: {aiStatus.daily_requests_used ?? 0}/{aiStatus.daily_request_limit ?? 10}</span><span>Fallback automatico: {aiStatus.fallback_enabled ? 'attivo' : 'non disponibile'}</span></div>
+      <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="eyebrow">Optional intelligence layer</p><h2 className="section-title">AI Analyst · OpenRouter Free</h2><p className="mt-1 text-sm text-slate-400">Analizza testi, report e informazioni che inserisci tu. L'AI non recupera notizie in autonomia e non sostituisce le statistiche.</p></div><span className={aiStatus.enabled ? 'rounded-full border border-emerald-800 bg-emerald-950/30 px-3 py-1 text-xs text-emerald-300' : 'rounded-full border border-slate-700 px-3 py-1 text-xs text-slate-400'}>{aiStatus.enabled ? 'Provider configurato' : 'In attesa di API key'}</span></div>
+      <div className="grid gap-3 sm:grid-cols-2"><div className="rounded-lg border border-slate-800 p-3"><div className="text-sm font-semibold text-slate-200">Google Gemini · disattivato</div><div className="mt-1 text-xs text-slate-400">Chiave eventualmente presente: non utilizzata</div><div className="mt-2 text-xs text-slate-500">Disabilitato intenzionalmente: non possiamo verificare se il progetto Google abbia la fatturazione attiva. Nessuna chiamata Gemini verrà effettuata.</div></div><div className="rounded-lg border border-slate-800 p-3"><div className="text-sm font-semibold text-slate-200">OpenRouter · modelli free</div><div className="mt-1 text-xs text-slate-400">{aiStatus.providers?.openrouter?.configured ? 'API key configurata' : 'Non configurato'} · {aiStatus.providers?.openrouter?.model ?? 'openrouter/free'}</div><div className="mt-2 text-xs text-slate-500">Instradamento su modelli gratuiti disponibili; capacità e limiti possono variare.</div></div></div>
+      <div className="flex flex-wrap gap-3 text-xs text-slate-400"><span>Provider attivo: {aiStatus.active_provider ?? 'nessuno'}</span><span>Richieste giornaliere: {aiStatus.daily_requests_used ?? 0}/{aiStatus.daily_request_limit ?? 10}</span><span>Fallback automatico: disattivato (zero costi)</span></div>
       <div><label className="mb-1 block text-sm font-medium text-slate-300">Domanda</label><textarea className="w-full rounded-lg border border-slate-700 bg-slate-950 p-3 text-sm text-slate-100" rows={2} maxLength={1000} value={aiQuestion} onChange={e => setAiQuestion(e.target.value)} /></div>
       <div><label className="mb-1 block text-sm font-medium text-slate-300">Contesto da analizzare (massimo 6.000 caratteri)</label><textarea className="w-full rounded-lg border border-slate-700 bg-slate-950 p-3 text-sm text-slate-100" rows={6} maxLength={6000} value={aiContext} onChange={e => setAiContext(e.target.value)} placeholder="Incolla qui un report, una notizia, statistiche o appunti da analizzare. L'AI userà solo questo testo." /></div>
       {aiError && <p role="alert" className="rounded-lg border border-red-900 bg-red-950/30 p-3 text-sm text-red-300">{aiError}</p>}
       <div className="flex flex-wrap items-center justify-between gap-3"><p className="max-w-2xl text-xs text-slate-500">Limite prudenziale: massimo {aiStatus.daily_request_limit ?? 10} richieste al giorno per processo, cache di 6 ore e una richiesta ogni 3 secondi. Nessuna chiamata parte automaticamente.</p><button className="btn-primary" onClick={() => void runAiAnalysis()} disabled={!aiStatus.enabled || aiLoading || !aiQuestion.trim() || aiContext.trim().length < 30}>{aiLoading ? 'Analisi in corso…' : 'Analizza con AI'}</button></div>
-      {!aiStatus.enabled && <p className="rounded-lg border border-amber-900/60 bg-amber-950/20 p-3 text-sm text-amber-200">Per attivare questa funzione, aggiungi almeno una chiave tra GEMINI_API_KEY e OPENROUTER_API_KEY nelle variabili d'ambiente del backend Render. Le chiavi non vanno inserite nel frontend o nel repository. Non verrà effettuata alcuna richiesta finché non configuri una chiave.</p>}
+      {!aiStatus.enabled && <p className="rounded-lg border border-amber-900/60 bg-amber-950/20 p-3 text-sm text-amber-200">Per attivare questa funzione gratuita, configura OPENROUTER_API_KEY nelle variabili d'ambiente del backend Render. Sono ammessi solo openrouter/free e modelli con suffisso :free. La chiave Gemini non viene usata. Le chiavi non vanno inserite nel frontend o nel repository. Non verrà effettuata alcuna richiesta finché non configuri una chiave.</p>}
       {aiResult && <div className="rounded-xl border border-sky-900/60 bg-slate-950/70 p-4"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><strong className="text-sm text-slate-100">Risultato AI</strong><span className="text-xs text-slate-500">{aiResult.provider} · {aiResult.model}{aiResult.cached ? ' · cache' : ''}{aiResult.fallback_used ? ' · fallback' : ''}</span></div><div className="whitespace-pre-wrap text-sm leading-6 text-slate-200">{aiResult.text}</div><p className="mt-3 border-t border-slate-800 pt-3 text-xs text-slate-500">{aiResult.disclaimer}</p></div>}
     </section>
 
