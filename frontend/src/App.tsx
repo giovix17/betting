@@ -8,6 +8,7 @@ import MatchDetail from './pages/MatchDetail';
 import TicketBuilder from './pages/TicketBuilder';
 import Settings from './pages/Settings';
 import Historical from './pages/Historical';
+import MarketLab from './pages/MarketLab';
 import { getSession, login, logout } from './services/api';
 
 function LoginScreen({ onLogin }: { onLogin: (password: string) => Promise<void> }) {
@@ -104,6 +105,7 @@ function App() {
         <Routes>
           <Route path="/" element={<Dashboard />} />
           <Route path="/matches" element={<Matches />} />
+          <Route path="/market-lab" element={<MarketLab />} />
           <Route path="/value-scanner" element={<ValueScanner />} />
           <Route path="/match/:id" element={<MatchDetail />} />
           <Route path="/tickets" element={<TicketBuilder />} />
