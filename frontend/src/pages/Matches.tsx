@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { getCalendar, getSisalOddsBoard } from '../services/api';
+import { getCalendar, getSisalOddsBoard, getStandings } from '../services/api';
 
 type MatchItem = {
   id: number;
@@ -120,6 +120,10 @@ const Matches = () => {
   const [oddsError, setOddsError] = useState('');
   const [calendarMeta, setCalendarMeta] = useState<{ date_from?: string; date_to?: string; source?: string; coverage_note?: string; diagnostics?: any }>({});
   const [lastRefresh, setLastRefresh] = useState('');
+  const [standingsCode, setStandingsCode] = useState('');
+  const [standings, setStandings] = useState<any>(null);
+  const [standingsLoading, setStandingsLoading] = useState(false);
+  const [standingsError, setStandingsError] = useState('');
 
   const loadCalendar = useCallback(async () => {
     setLoadingMatches(true);
@@ -160,6 +164,30 @@ const Matches = () => {
     () => Array.from(new Set(matches.map(item => item.competition).filter(Boolean) as string[])).sort(),
     [matches],
   );
+  const competitionEntries = useMemo(() => {
+    const byCode = new Map<string, string>();
+    matches.forEach(item => {
+      if (item.competition_code) byCode.set(item.competition_code, item.competition ?? item.competition_code);
+    });
+    return Array.from(byCode, ([code, name]) => ({ code, name })).sort((a, b) => a.name.localeCompare(b.name));
+  }, [matches]);
+  useEffect(() => {
+    if (!standingsCode && competitionEntries.length) setStandingsCode(competitionEntries[0].code);
+  }, [competitionEntries, standingsCode]);
+  const loadStandings = async () => {
+    if (!standingsCode) return;
+    setStandingsLoading(true);
+    setStandingsError('');
+    try {
+      const response = await getStandings(standingsCode);
+      setStandings(response.data);
+    } catch (error: any) {
+      setStandings(null);
+      setStandingsError(error?.response?.data?.detail ?? error?.message ?? 'Classifica non disponibile.');
+    } finally {
+      setStandingsLoading(false);
+    }
+  };
   const visibleMatches = useMemo(() => matches
     .filter(match => competition === 'ALL' || match.competition === competition)
     .filter(match => !search || `${match.home_team} ${match.away_team} ${match.competition ?? ''}`.toLowerCase().includes(search.toLowerCase()))
@@ -230,6 +258,25 @@ const Matches = () => {
           </article>;
         })}
       </div>
+    </section>
+
+    <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-4 sm:p-5">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div><h2 className="text-lg font-semibold text-white">Classifiche e forma recente</h2><p className="mt-1 text-xs text-slate-500">Dati ufficiali della competizione dal piano gratuito football-data.org. Caricamento su richiesta, cache locale di sei ore.</p></div>
+        <div className="flex flex-wrap gap-2">
+          <select aria-label="Competizione classifica" className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" value={standingsCode} onChange={event => { setStandingsCode(event.target.value); setStandings(null); }}><option value="">Seleziona competizione</option>{competitionEntries.map(item => <option key={item.code} value={item.code}>{item.name}</option>)}</select>
+          <button onClick={() => void loadStandings()} disabled={!standingsCode || standingsLoading} className="rounded-lg bg-slate-700 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-600 disabled:opacity-50">{standingsLoading ? 'Caricamento…' : 'Carica classifica'}</button>
+        </div>
+      </div>
+      {standingsError && <p role="alert" className="mt-3 rounded-lg bg-amber-950/30 p-3 text-sm text-amber-200">{standingsError}</p>}
+      {standings && <div className="mt-4 overflow-x-auto">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><strong className="text-sm text-white">{standings.competition}</strong><span className="text-xs text-slate-500">{standings.cache_hit ? 'Cache · ' : ''}Aggiornata {standings.fetched_at ? new Date(standings.fetched_at).toLocaleString('it-IT') : 'n/d'}</span></div>
+        <table className="w-full min-w-[720px] text-left text-xs">
+          <thead className="border-b border-slate-700 text-slate-500"><tr><th className="px-2 py-2">#</th><th className="px-2 py-2">Squadra</th><th className="px-2 py-2">PG</th><th className="px-2 py-2">V</th><th className="px-2 py-2">N</th><th className="px-2 py-2">P</th><th className="px-2 py-2">GF-GS</th><th className="px-2 py-2">DR</th><th className="px-2 py-2">PT</th><th className="px-2 py-2">Forma</th></tr></thead>
+          <tbody>{(standings.table ?? []).map((row: any) => <tr key={row.position + '-' + row.team} className="border-b border-slate-800/70 last:border-0"><td className="px-2 py-2 tabular-nums text-slate-400">{row.position ?? '—'}</td><td className="px-2 py-2 font-medium text-slate-200">{row.team ?? '—'}</td><td className="px-2 py-2 tabular-nums">{row.played ?? '—'}</td><td className="px-2 py-2 tabular-nums">{row.won ?? '—'}</td><td className="px-2 py-2 tabular-nums">{row.drawn ?? '—'}</td><td className="px-2 py-2 tabular-nums">{row.lost ?? '—'}</td><td className="px-2 py-2 tabular-nums">{row.goals_for ?? '—'}-{row.goals_against ?? '—'}</td><td className="px-2 py-2 tabular-nums">{row.goal_difference ?? '—'}</td><td className="px-2 py-2 font-bold tabular-nums text-white">{row.points ?? '—'}</td><td className="px-2 py-2 font-mono text-cyan-300">{row.form ?? 'n/d'}</td></tr>)}</tbody>
+        </table>
+      </div>}
+      {!standings && !standingsError && <p className="mt-3 text-sm text-slate-500">Seleziona una competizione e carica la classifica. La richiesta non parte automaticamente e non consuma chiamate ad ogni apertura del Match Center.</p>}
     </section>
 
     <section className="rounded-2xl border border-slate-800 bg-slate-900/40 p-4 sm:p-5">
