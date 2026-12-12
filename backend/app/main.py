@@ -96,7 +96,7 @@ def startup():
     init_db()
 
 
-@app.get("/", tags=["system"])
+@app.api_route("/", methods=["GET", "HEAD"], tags=["system"])
 def root():
     """Root probe used by hosting platforms and human operators."""
     return {
