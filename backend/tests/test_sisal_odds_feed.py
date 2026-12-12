@@ -105,3 +105,52 @@ def test_legacy_odds_snapshot_table_gets_provenance_columns(monkeypatch, tmp_pat
     columns = {column["name"] for column in inspect(legacy_engine).get_columns("odds_snapshots")}
     assert {"bookmaker_country", "is_exchange", "derived_from", "playable_it"} <= columns
     legacy_engine.dispose()
+
+
+def test_unchanged_odds_observation_is_not_recorded_again():
+    from types import SimpleNamespace
+    from app.api.odds import _observation_changed
+
+    previous = SimpleNamespace(
+        odds=2.15,
+        bookmaker_country="IT",
+        is_exchange=False,
+        derived_from="pokerstars",
+        playable_it=True,
+    )
+    same = {
+        "odds": 2.15,
+        "bookmaker_country": "IT",
+        "is_exchange": False,
+        "derived_from": "pokerstars",
+        "playable_it": True,
+    }
+    assert _observation_changed(previous, same) is False
+
+
+def test_price_or_provenance_change_creates_new_odds_observation():
+    from types import SimpleNamespace
+    from app.api.odds import _observation_changed
+
+    previous = SimpleNamespace(
+        odds=2.15,
+        bookmaker_country="IT",
+        is_exchange=False,
+        derived_from="pokerstars",
+        playable_it=True,
+    )
+    assert _observation_changed(previous, { "odds": 2.20 }) is True
+    assert _observation_changed(previous, {
+        "odds": 2.15,
+        "bookmaker_country": "IT",
+        "is_exchange": False,
+        "derived_from": "another-source",
+        "playable_it": True,
+    }) is True
+
+
+def test_snapshot_identity_includes_market_line_and_selection():
+    from app.api.odds import _snapshot_key
+
+    assert _snapshot_key("e1", "sisal", "1x2", "HOME", None) != _snapshot_key("e1", "sisal", "1x2", "DRAW", None)
+    assert _snapshot_key("e1", "sisal", "over_under", "OVER", 2.5) != _snapshot_key("e1", "sisal", "over_under", "OVER", 3.5)
