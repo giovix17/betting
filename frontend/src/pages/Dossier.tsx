@@ -101,7 +101,7 @@ const Dossier = () => {
   return <div className="space-y-5">
     <header className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
       <div><p className="eyebrow">Match intelligence · on demand</p><h1 className="page-title">Dossier prepartita</h1><p className="mt-2 max-w-3xl text-sm text-slate-400">Un'unica scheda per precedenti, statistiche stagionali, indisponibili, formazioni pubblicate e confronto quote. I dati vengono richiesti solo quando premi il pulsante.</p></div>
-      <div className="rounded-xl border border-emerald-900/60 bg-emerald-950/20 px-4 py-3 text-xs text-emerald-200">Modalità gratuita · cache 6 ore · nessun aggiornamento automatico</div>
+      <div className="rounded-xl border border-emerald-900/60 bg-emerald-950/20 px-4 py-3 text-xs text-emerald-200">Piano gratuito · cache 6 ore · massimo 10 dossier completi al giorno · nessun polling</div>
     </header>
 
     <section className="panel">
