@@ -1,7 +1,7 @@
 """football-data.org v4 fixture provider.
 
-Requires a user-owned API token. This provider supplies fixtures and results,
-not bookmaker odds, xG, injuries or confirmed lineups.
+The free feed supplies fixtures/results and standings only. It does not provide
+xG, injuries or confirmed lineups. All timestamps remain timezone-aware UTC.
 """
 from datetime import date, datetime, timezone
 
@@ -18,11 +18,17 @@ class FootballDataProvider:
         self.competitions = competitions.strip()
         self.timeout = timeout
 
-    def get_matches(self, match_date: date | None = None):
-        target_date = match_date or datetime.now(timezone.utc).date()
+    def get_matches(self, match_date: date | None = None, date_to: date | None = None):
+        date_from = match_date or datetime.now(timezone.utc).date()
+        end_date = date_to or date_from
+        if end_date < date_from:
+            raise ValueError("date_to must be on or after match_date")
+        if (end_date - date_from).days > 14:
+            raise ValueError("Fixture range cannot exceed 15 calendar days")
+
         params = {
-            "dateFrom": target_date.isoformat(),
-            "dateTo": target_date.isoformat(),
+            "dateFrom": date_from.isoformat(),
+            "dateTo": end_date.isoformat(),
         }
         if self.competitions:
             params["competitions"] = self.competitions
@@ -57,27 +63,31 @@ class FootballDataProvider:
             normalized.append({
                 "id": int(item["id"]),
                 "competition": competition.get("name", "Unknown"),
+                "competition_code": competition.get("code"),
                 "season": (season.get("startDate") or "")[:4] or None,
                 "date": kickoff.astimezone(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0, tzinfo=None),
-                # Keep the UTC offset in the API response so browsers do not interpret UTC as local time.
                 "kickoff": kickoff.astimezone(timezone.utc),
                 "home_team": home["name"],
                 "away_team": away["name"],
                 "status": str(item.get("status", "UNKNOWN")).lower(),
+                "matchday": item.get("matchday"),
+                "home_score": (item.get("score") or {}).get("fullTime", {}).get("home"),
+                "away_score": (item.get("score") or {}).get("fullTime", {}).get("away"),
                 "source": "football-data.org",
                 "source_updated_at": fetched_at,
             })
 
-        upstream_count = payload.get("resultSet", {}).get("count", len(source_matches))
+        normalized.sort(key=lambda item: (item["kickoff"], item["competition"], item["home_team"]))
         return {
             "items": normalized,
             "source": "football-data.org",
             "fetched_at": fetched_at,
             "data_mode": "LIVE",
-            "coverage_note": "Fixtures and results only; no bookmaker odds, xG, injury or lineup feed.",
-            "request_count": upstream_count,
+            "coverage_note": "Calendario e risultati (ritardati nel piano gratuito); non include quote, xG, infortuni o formazioni confermate.",
+            "request_count": payload.get("resultSet", {}).get("count", len(source_matches)),
             "diagnostics": {
-                "requested_date": target_date.isoformat(),
+                "requested_date": date_from.isoformat(),
+                "requested_date_to": end_date.isoformat(),
                 "competitions_requested": self.competitions.split(",") if self.competitions else [],
                 "upstream_match_count": len(source_matches),
                 "normalized_match_count": len(normalized),
