@@ -238,7 +238,7 @@ def probe_live_data(db: Session = Depends(get_db)):
     """Explicitly test configured providers and persist valid live observations.
 
     At most one probe every 15 minutes per process. One odds request (1X2,
-    capped at 1,000 records) and one fixtures request for the Rome local date.
+    capped at 1,000 records) and one fixtures request for the next seven days.
     """
     global _LAST_PROBE_SUMMARY
     retry_after = _claim_probe_slot()
@@ -259,10 +259,11 @@ def probe_live_data(db: Session = Depends(get_db)):
     if settings.DATA_MODE == "LIVE" and settings.FOOTBALL_DATA_API_KEY:
         try:
             target_date = datetime.now(ZoneInfo("Europe/Rome")).date()
+            date_to = target_date + timedelta(days=6)
             result = FootballDataProvider(
                 api_key=settings.FOOTBALL_DATA_API_KEY,
                 competitions=settings.FOOTBALL_DATA_COMPETITIONS,
-            ).get_matches(target_date)
+            ).get_matches(target_date, date_to)
             for item in result["items"]:
                 values = {
                     key: value for key, value in item.items()
@@ -278,6 +279,7 @@ def probe_live_data(db: Session = Depends(get_db)):
                 "matches_persisted": len(result["items"]),
                 "source": "football-data.org",
                 "requested_date": target_date.isoformat(),
+                "requested_date_to": date_to.isoformat(),
                 "coverage_note": result["coverage_note"],
             }
         except Exception as exc:
