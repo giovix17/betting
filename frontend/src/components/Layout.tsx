@@ -5,6 +5,7 @@ type LayoutProps = { children: React.ReactNode; onLogout: () => void };
 const navItems = [
   { to: '/', label: 'Dashboard', icon: '◫' },
   { to: '/matches', label: 'Match Center', icon: '⚽' },
+  { to: '/market-lab', label: 'Market Lab', icon: '◈' },
   { to: '/historical', label: 'Storico & Backtest', icon: '◷' },
   { to: '/value-scanner', label: 'Value Scanner', icon: '⌁' },
   { to: '/tickets', label: 'Calcolatore', icon: '▤' },
