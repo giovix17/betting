@@ -18,7 +18,6 @@ type Dossier = {
 };
 
 const dateTime = (value?: string) => value ? new Date(value).toLocaleString('it-IT', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Rome' }) : 'Orario n/d';
-const normalize = (value?: string) => (value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
 function bestQuotes(items: any[], match?: MatchItem) {
   if (!match?.kickoff) return [];
