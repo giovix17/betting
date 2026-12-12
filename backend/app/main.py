@@ -1,15 +1,16 @@
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
 
 from app.api import matches, odds, analysis, tickets, settings, historical, historical_walkforward, auth
 from app.config import settings as app_settings
-from app.database.db import init_db
+from app.database.db import engine, init_db
 from app.security import COOKIE_NAME, auth_is_configured, verify_session_token
 
 app = FastAPI(
     title="Betting Intelligence API",
-    version="0.4.0",
+    version="0.5.0",
     description="Private quantitative football research API. Unverified betting outputs are disabled.",
     docs_url=None if app_settings.APP_ENV == "production" else "/docs",
     redoc_url=None if app_settings.APP_ENV == "production" else "/redoc",
@@ -34,9 +35,24 @@ app.add_middleware(
 
 
 @app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    if request.url.path.startswith("/api/") or request.url.path.startswith("/auth/"):
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Pragma"] = "no-cache"
+    if app_settings.APP_ENV == "production":
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    return response
+
+
+@app.middleware("http")
 async def require_private_session(request: Request, call_next):
     path = request.url.path
-    if path == "/health" or path == "/auth/login" or request.method == "OPTIONS":
+    if path in {"/health", "/ready", "/auth/login"} or request.method == "OPTIONS":
         return await call_next(request)
 
     if path.startswith("/api/") or path in {"/auth/me", "/auth/logout"}:
@@ -46,6 +62,7 @@ async def require_private_session(request: Request, call_next):
                 content={"detail": "Server authentication is not configured."},
             )
 
+        # Protect every state-changing endpoint, including logout, against cross-site requests.
         if request.method not in {"GET", "HEAD"}:
             origin = request.headers.get("origin", "").rstrip("/")
             if not origin or origin not in allowed_origins:
@@ -89,3 +106,14 @@ def health():
         "value_scanner_enabled": False,
         "dixon_coles_fitted": False,
     }
+
+
+@app.get("/ready", tags=["system"])
+def readiness():
+    """Deployment readiness probe: verifies database connectivity without exposing details."""
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+    except Exception:
+        return JSONResponse(status_code=503, content={"status": "not_ready", "database": "unavailable"})
+    return {"status": "ready", "database": "connected"}
