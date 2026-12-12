@@ -38,16 +38,22 @@ const demoMarkets = [
 const demoResponse = (data: any) => Promise.resolve({ data } as any);
 const demoUnavailable = () => Promise.reject({ response: { status: 403, data: { detail: 'Operazione disabilitata nella preview dimostrativa: nessun dato viene scritto.' } } });
 
-const configuredApiUrl = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').trim().replace(/\/+$/, '');
-const apiOrigin = configuredApiUrl.replace(/\/api$/i, '');
+// A production-safe fallback is essential for static builds where VITE_API_BASE_URL
+// was not injected at build time. Never point a deployed browser at its own localhost.
+const productionApiOrigin = 'https://betting-api-eroj.onrender.com';
+const configuredApiUrl = (import.meta.env.VITE_API_BASE_URL || (import.meta.env.PROD ? productionApiOrigin : 'http://localhost:8000')).trim().replace(/\\/+$/, '');
+const apiOrigin = configuredApiUrl.replace(/\\/api$/i, '');
 const apiBaseUrl = `${apiOrigin}/api`;
-const api = axios.create({ baseURL: apiBaseUrl, timeout: 20000, withCredentials: true });
-const authApi = axios.create({ baseURL: apiOrigin, timeout: 15000, withCredentials: true });
+const api = axios.create({ baseURL: apiBaseUrl, timeout: 25000, withCredentials: true });
+const authApi = axios.create({ baseURL: apiOrigin, timeout: 20000, withCredentials: true });
+// /health is public and does not need a session cookie. Keeping this probe
+// credential-free avoids unnecessary credentialed-CORS coupling.
+const healthApi = axios.create({ baseURL: apiOrigin, timeout: 10000, withCredentials: false });
 
 export const login = (password: string) => isDemoMode ? demoResponse({ authenticated: true }) : authApi.post('/auth/login', { password });
 export const getSession = () => isDemoMode ? demoResponse({ authenticated: true }) : authApi.get('/auth/me');
 export const logout = () => isDemoMode ? demoResponse({ authenticated: false }) : authApi.post('/auth/logout');
-export const getHealth = () => isDemoMode ? demoResponse({ status: 'ok', authentication_configured: true, data_mode: 'DEMO', live_match_provider: false, live_odds_provider: false, value_scanner_enabled: false, dixon_coles_fitted: false }) : authApi.get('/health');
+export const getHealth = () => isDemoMode ? demoResponse({ status: 'ok', authentication_configured: true, data_mode: 'DEMO', live_match_provider: false, live_odds_provider: false, value_scanner_enabled: false, dixon_coles_fitted: false }) : healthApi.get('/health');
 export const getDataStatus = () => isDemoMode ? demoResponse({ data_mode: 'DEMO', providers: {}, stored_data: { matches: 0, historical_matches: 0, odds_snapshots_total: 0, odds_snapshots_last_24h: 0, odds_snapshots_marked_stale: 0, odds_sources: [] }, capabilities: { provider_reachability_verified: false, value_scanner_enabled: false, bet_builder_enabled: false, model_predictions_validated: false, note: 'La preview usa dati sintetici e non interroga provider live.' }, warnings: ['Modalità preview: i dati sintetici non rappresentano partite o quote reali.'] }) : api.get('/operations/data-status');
 export const probeLiveData = () => isDemoMode ? demoUnavailable() : api.post('/operations/probe', null, { timeout: 90000 });
 export const getTodayMatches = () => isDemoMode ? demoResponse({ items: demoMatches, data_mode: 'DEMO', warning: 'PREVIEW: calendario e squadre sintetici, non sono eventi reali.' }) : api.get('/matches/today');
