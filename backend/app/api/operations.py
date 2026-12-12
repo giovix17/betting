@@ -171,6 +171,7 @@ def get_data_status(db: Session = Depends(get_db)):
         mode_enabled=settings.DATA_MODE == "LIVE",
     )
     odds_provider = _provider_state(True, bool(settings.ODDS_API_KEY))
+    api_football_provider = _provider_state(True, bool(settings.API_FOOTBALL_KEY))
     last_probe = _LAST_PROBE_SUMMARY
 
     warnings = []
@@ -182,6 +183,8 @@ def get_data_status(db: Session = Depends(get_db)):
         warnings.append("FOOTBALL_DATA_API_KEY is missing; live fixtures/results cannot be fetched.")
     if odds_provider == "missing_credentials":
         warnings.append("ODDS_API_KEY is missing; the configured odds aggregator cannot be queried.")
+    if api_football_provider == "missing_credentials":
+        warnings.append("API_FOOTBALL_KEY is missing; the pre-match dossier cannot retrieve enriched fixture data.")
     if odds_total == 0:
         warnings.append("No odds snapshots have been persisted yet.")
     elif odds_recent == 0:
@@ -199,6 +202,18 @@ def get_data_status(db: Session = Depends(get_db)):
                 "credential_configured": bool(settings.FOOTBALL_DATA_API_KEY),
                 "coverage": "Fixtures and final results for competitions allowed by the account plan; no xG, injuries or confirmed lineups.",
                 "competitions_requested": [v.strip() for v in settings.FOOTBALL_DATA_COMPETITIONS.split(",") if v.strip()],
+            },
+            "pre_match_dossier": {
+                "provider": "API-Football v3",
+                "status": api_football_provider,
+                "credential_configured": bool(settings.API_FOOTBALL_KEY),
+                "quota_policy": {
+                    "estimated_provider_calls_per_dossier": 7,
+                    "maximum_dossiers_per_process_day": 10,
+                    "cache_ttl_seconds": 21600,
+                    "automatic_polling": False,
+                },
+                "coverage_note": "Fixture matching, lineups, injuries, head-to-head, standings and team statistics when supplied by the free-plan coverage; xG is not included in this dossier.",
             },
             "sisal_odds": {
                 "provider": "odss-api.com (independent aggregator; not an official Sisal API)",
