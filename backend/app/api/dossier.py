@@ -17,7 +17,7 @@ _CACHE_TTL = 6 * 60 * 60
 _LOCK = Lock()
 _DAY_CALLS = 0
 _DAY_STARTED = monotonic()
-_MAX_DAILY_PROVIDER_CALLS = 72
+_MAX_DAILY_PROVIDER_CALLS = 70
 
 
 def _reserve_budget() -> None:
@@ -27,12 +27,12 @@ def _reserve_budget() -> None:
         if now - _DAY_STARTED >= 86400:
             _DAY_CALLS = 0
             _DAY_STARTED = now
-        if _DAY_CALLS + 6 > _MAX_DAILY_PROVIDER_CALLS:
+        if _DAY_CALLS + 7 > _MAX_DAILY_PROVIDER_CALLS:
             raise HTTPException(
                 status_code=429,
-                detail="Budget prudenziale API-Football raggiunto: massimo 12 dossier completi al giorno per istanza. La quota del provider resta separata.",
+                detail="Budget prudenziale API-Football raggiunto: massimo 10 dossier completi al giorno per istanza. La quota del provider resta separata.",
             )
-        _DAY_CALLS += 6
+        _DAY_CALLS += 7
 
 
 @router.get("/{match_id}")
