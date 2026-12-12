@@ -35,6 +35,10 @@ const Matches = () => {
   const [freshOnly, setFreshOnly] = useState(false);
   const [italyOnly, setItalyOnly] = useState(false);
   const [sort, setSort] = useState('freshness');
+  const [bookmakerFilter, setBookmakerFilter] = useState('ALL');
+  const [minOdds, setMinOdds] = useState('');
+  const [maxOdds, setMaxOdds] = useState('');
+  const [unknownOriginOnly, setUnknownOriginOnly] = useState(false);
   const [history, setHistory] = useState<Record<string, HistoryItem[]>>({});
   const [movements, setMovements] = useState<Record<string, MovementItem[]>>({});
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -72,6 +76,17 @@ const Matches = () => {
   useEffect(() => { void loadOdds(); }, [loadOdds]);
 
   const leagues = useMemo(() => Array.from(new Set(odds.map(o => o.league).filter(Boolean) as string[])).sort(), [odds]);
+  const bookmakers = useMemo(() => Array.from(new Set(odds.map(o => o.bookmaker).filter(Boolean) as string[])).sort(), [odds]);
+  const resetFilters = () => { setQuery(''); setLeague('ALL'); setBookmakerFilter('ALL'); setFreshOnly(false); setItalyOnly(false); setUnknownOriginOnly(false); setMinOdds(''); setMaxOdds(''); setSort('freshness'); };
+  const exportVisibleOdds = () => {
+    const headers = ['evento','competizione','mercato','linea','selezione','quota','bookmaker','paese','origine','aggiornamento','eta_secondi','stale','giocabile_it_dichiarato'];
+    const rows = visibleOdds.map(o => [o.event,o.league ?? '',o.market,o.line ?? '',o.selection,o.odds,o.bookmaker ?? '',o.bookmaker_country ?? '',o.derived_from ?? '',o.last_update ?? '',o.age_seconds ?? '',Boolean(o.is_stale),o.playable_it === true]);
+    const csv = [headers, ...rows].map(row => row.map(value => `\"${String(value).replace(/\"/g, '\"\"')}\"`).join(',')).join('\\r\\n');
+    const blob = new Blob([`\\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob); const link = document.createElement('a');
+    link.href = url; link.download = `betting-match-center-${new Date().toISOString().slice(0,10)}.csv`;
+    document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url);
+  };
   const visibleOdds = useMemo(() => odds.filter(o => {
     const text = `${o.event} ${o.league ?? ''} ${o.selection} ${o.bookmaker ?? ''}`.toLowerCase();
     return (!query || text.includes(query.toLowerCase()))
@@ -157,7 +172,7 @@ const Matches = () => {
           return <React.Fragment key={key}>
             <tr><td className="font-medium">{o.event}<small className="block text-slate-500">{o.league ?? 'Competizione n/d'}</small></td><td>{o.market}{o.line != null ? ` ${o.line}` : ''}</td><td>{o.selection}</td><td className="font-mono font-semibold text-blue-200">{o.odds.toFixed(2)}</td>
               <td><div>{o.bookmaker?.toUpperCase() ?? 'n/d'} · {o.bookmaker_country ?? 'paese n/d'}</div><small className="text-slate-500">{o.derived_from ? `Origine: ${o.derived_from}` : 'Origine non dichiarata'}{o.is_exchange ? ' · Exchange' : ''}</small>{provenanceWarning && <small className="block text-amber-300">Bookmaker e origine differiscono</small>}<small className={o.playable_it === true ? 'block text-emerald-300' : 'block text-slate-500'}>{o.playable_it === true ? 'Giocabilità IT dichiarata dal feed' : 'Giocabilità IT non verificata'}</small></td>
-              <td className="text-xs">{fmtDate(o.last_update)}</td><td className="text-xs">{fmtAge(o.age_seconds)}</td><td><span className={o.is_stale ? 'pill-warning' : 'pill-success'}>{o.is_stale ? 'STALE' : 'RECENTE'}</span></td>
+              <td className="text-xs">{fmtDate(o.last_update)}</td><td className="text-xs">{fmtAge(o.age_seconds)}</td><td><span className={o.is_stale || o.age_seconds == null ? 'pill-warning' : 'pill-success'}>{o.is_stale ? 'STALE' : o.age_seconds == null ? 'ETÀ N/D' : 'RECENTE'}</span></td>
               <td><button className="btn-compact" onClick={() => void toggleHistory(o, key)}>{expanded === key ? 'Chiudi' : 'Movimenti'}</button></td></tr>
             {expanded === key && <tr><td colSpan={9} className="bg-slate-950/70 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2"><div className="text-sm font-semibold">Analisi storica osservata · {o.event} · {o.selection}</div><span className="text-xs text-slate-500">Evento ID: {o.event_id ?? 'non disponibile'}</span></div>
