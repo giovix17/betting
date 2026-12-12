@@ -83,8 +83,9 @@ def health():
         "status": "ok",
         "authentication_configured": auth_is_configured(),
         "data_mode": app_settings.DATA_MODE,
-        "live_match_provider": False,
-        "live_odds_provider": False,
+        # These flags report configured credentials, not guaranteed upstream availability.
+        "live_match_provider": bool(app_settings.DATA_MODE == "LIVE" and app_settings.FOOTBALL_DATA_API_KEY),
+        "live_odds_provider": bool(app_settings.ODDS_API_KEY),
         "value_scanner_enabled": False,
         "dixon_coles_fitted": False,
     }
