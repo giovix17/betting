@@ -13,6 +13,28 @@ from app.database.models import OddsSnapshot
 router = APIRouter()
 
 
+def _snapshot_key(event_id: str, bookmaker: str, market: str, selection: str, line: float | None):
+    return (event_id, bookmaker, market, selection, line)
+
+
+def _observation_changed(previous: OddsSnapshot | None, item: dict) -> bool:
+    if previous is None:
+        return True
+    if abs(float(previous.odds) - float(item["odds"])) > 1e-9:
+        return True
+    return (
+        previous.bookmaker_country,
+        bool(previous.is_exchange),
+        previous.derived_from,
+        bool(previous.playable_it),
+    ) != (
+        item.get("bookmaker_country"),
+        bool(item.get("is_exchange", False)),
+        item.get("derived_from"),
+        bool(item.get("playable_it", False)),
+    )
+
+
 @router.get("/board")
 def get_sisal_odds_board(
     league: str | None = Query(default=None, max_length=100),
@@ -47,9 +69,47 @@ def get_sisal_odds_board(
     except ValueError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
-    snapshots = []
     fetched_at = datetime.utcnow()
-    for item in result["items"]:
+    items = result["items"]
+
+    # Load the latest known observation for each market outcome in this response.
+    # Repeated polling of an unchanged feed must not manufacture fake history.
+    event_ids = {str(item.get("event_id")) for item in items if item.get("event_id")}
+    latest_by_key = {}
+    if event_ids:
+        existing = (
+            db.query(OddsSnapshot)
+            .filter(OddsSnapshot.event_id.in_(event_ids))
+            .order_by(OddsSnapshot.fetched_at.desc())
+            .limit(25000)
+            .all()
+        )
+        for row in existing:
+            key = _snapshot_key(
+                row.event_id, row.bookmaker, row.market, row.selection, row.line
+            )
+            latest_by_key.setdefault(key, row)
+
+    snapshots = []
+    seen_in_response = set()
+    unchanged = 0
+    for item in items:
+        event_id = item.get("event_id")
+        if not event_id:
+            # Without a stable event identifier, persistence could merge unrelated matches.
+            unchanged += 1
+            continue
+        key = _snapshot_key(
+            str(event_id), item["bookmaker"], item["market"], item["selection"], item.get("line")
+        )
+        if key in seen_in_response:
+            continue
+        seen_in_response.add(key)
+        previous = latest_by_key.get(key)
+        if not _observation_changed(previous, item):
+            unchanged += 1
+            continue
+
         kickoff = None
         if item.get("commence_time"):
             try:
@@ -57,7 +117,7 @@ def get_sisal_odds_board(
             except ValueError:
                 kickoff = None
         snapshots.append(OddsSnapshot(
-            event_id=item["event_id"] or "unknown",
+            event_id=str(event_id),
             event=item["event"] or "Unknown event",
             league=item.get("league"),
             commence_time=kickoff,
@@ -83,6 +143,7 @@ def get_sisal_odds_board(
         db.add_all(snapshots)
         db.commit()
     result["snapshots_saved"] = len(snapshots)
+    result["snapshots_skipped_unchanged"] = unchanged
     return result
 
 
