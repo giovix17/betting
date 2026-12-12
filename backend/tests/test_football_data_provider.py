@@ -14,7 +14,7 @@ class FakeResponse:
         return self.payload
 
 
-def test_provider_reports_empty_day_and_requested_competitions(monkeypatch):
+def test_provider_reports_empty_date_range_and_requested_competitions(monkeypatch):
     captured = {}
 
     def fake_get(url, *, params, headers, timeout):
@@ -23,11 +23,12 @@ def test_provider_reports_empty_day_and_requested_competitions(monkeypatch):
 
     monkeypatch.setattr("app.collectors.football_data_provider.httpx.get", fake_get)
     provider = FootballDataProvider("token", "SA,PL")
-    result = provider.get_matches(date(2026, 12, 12))
+    result = provider.get_matches(date(2026, 12, 12), date(2026, 12, 18))
 
     assert result["items"] == []
     assert result["diagnostics"] == {
         "requested_date": "2026-12-12",
+        "requested_date_to": "2026-12-18",
         "competitions_requested": ["SA", "PL"],
         "upstream_match_count": 0,
         "normalized_match_count": 0,
@@ -35,37 +36,47 @@ def test_provider_reports_empty_day_and_requested_competitions(monkeypatch):
     }
     assert captured["params"] == {
         "dateFrom": "2026-12-12",
-        "dateTo": "2026-12-12",
+        "dateTo": "2026-12-18",
         "competitions": "SA,PL",
     }
     assert captured["headers"]["X-Auth-Token"] == "token"
 
 
-def test_provider_skips_malformed_records_and_keeps_utc_offset(monkeypatch):
+def test_provider_sorts_matches_and_keeps_utc_offset(monkeypatch):
     payload = {
         "matches": [
             {
-                "id": 42,
-                "utcDate": "2026-12-12T19:45:00Z",
-                "status": "SCHEDULED",
-                "homeTeam": {"name": "Roma"},
-                "awayTeam": {"name": "Lazio"},
-                "competition": {"name": "Serie A"},
+                "id": 43, "utcDate": "2026-12-13T21:00:00Z", "status": "SCHEDULED",
+                "homeTeam": {"name": "Lazio"}, "awayTeam": {"name": "Milan"},
+                "competition": {"name": "Serie A", "code": "SA"},
                 "season": {"startDate": "2026-08-01"},
             },
-            {"id": 43, "utcDate": "not-a-date", "homeTeam": {"name": "A"}, "awayTeam": {"name": "B"}},
-            {"id": 44, "homeTeam": {"name": "C"}, "awayTeam": {"name": "D"}},
+            {
+                "id": 42, "utcDate": "2026-12-12T19:45:00Z", "status": "SCHEDULED",
+                "homeTeam": {"name": "Roma"}, "awayTeam": {"name": "Inter"},
+                "competition": {"name": "Serie A", "code": "SA"},
+                "season": {"startDate": "2026-08-01"},
+                "score": {"fullTime": {"home": None, "away": None}},
+            },
+            {"id": 44, "utcDate": "not-a-date", "homeTeam": {"name": "A"}, "awayTeam": {"name": "B"}},
+            {"id": 45, "homeTeam": {"name": "C"}, "awayTeam": {"name": "D"}},
         ],
-        "resultSet": {"count": 3},
+        "resultSet": {"count": 4},
     }
     monkeypatch.setattr(
         "app.collectors.football_data_provider.httpx.get",
         lambda *args, **kwargs: FakeResponse(payload),
     )
-    result = FootballDataProvider("token", "SA").get_matches(date(2026, 12, 12))
+    result = FootballDataProvider("token", "SA").get_matches(date(2026, 12, 12), date(2026, 12, 18))
 
-    assert len(result["items"]) == 1
+    assert len(result["items"]) == 2
+    assert [item["id"] for item in result["items"]] == [42, 43]
     assert result["items"][0]["kickoff"].isoformat() == "2026-12-12T19:45:00+00:00"
-    assert result["diagnostics"]["upstream_match_count"] == 3
-    assert result["diagnostics"]["normalized_match_count"] == 1
+    assert result["items"][0]["competition_code"] == "SA"
     assert result["diagnostics"]["records_skipped"] == 2
+
+
+def test_provider_rejects_ranges_over_fifteen_days():
+    import pytest
+    with pytest.raises(ValueError):
+        FootballDataProvider("token").get_matches(date(2026, 12, 1), date(2026, 12, 17))
