@@ -16,6 +16,10 @@ class Settings(BaseSettings):
 
     DATABASE_URL: str = "sqlite:///./data/betting.sqlite"
     CORS_ORIGINS: str = "http://localhost:5173"
+    FRONTEND_ORIGIN: Optional[str] = None
+    APP_ENV: Literal["development", "production"] = "development"
+    APP_LOGIN_PASSWORD: Optional[str] = None
+    SESSION_SECRET: Optional[str] = None
     DATA_MODE: Literal["DISABLED", "MOCK", "LIVE"] = "DISABLED"
     FOOTBALL_DATA_API_KEY: Optional[str] = None
     FOOTBALL_DATA_COMPETITIONS: str = "SA,PL,BL1,PD,FL1,CL"
