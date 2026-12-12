@@ -41,8 +41,8 @@ const demoUnavailable = () => Promise.reject({ response: { status: 403, data: { 
 // A production-safe fallback is essential for static builds where VITE_API_BASE_URL
 // was not injected at build time. Never point a deployed browser at its own localhost.
 const productionApiOrigin = 'https://betting-api-eroj.onrender.com';
-const configuredApiUrl = (import.meta.env.VITE_API_BASE_URL || (import.meta.env.PROD ? productionApiOrigin : 'http://localhost:8000')).trim().replace(/\\/+$/, '');
-const apiOrigin = configuredApiUrl.replace(/\\/api$/i, '');
+const configuredApiUrl = (import.meta.env.VITE_API_BASE_URL || (import.meta.env.PROD ? productionApiOrigin : 'http://localhost:8000')).trim().replace(/\/+$/, '');
+const apiOrigin = configuredApiUrl.replace(/\/api$/i, '');
 const apiBaseUrl = `${apiOrigin}/api`;
 const api = axios.create({ baseURL: apiBaseUrl, timeout: 25000, withCredentials: true });
 const authApi = axios.create({ baseURL: apiOrigin, timeout: 20000, withCredentials: true });
