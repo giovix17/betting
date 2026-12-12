@@ -91,6 +91,7 @@ def clear_login_failures(client_key: str) -> None:
 def auth_is_configured() -> bool:
     return bool(
         settings.APP_LOGIN_PASSWORD
+        and len(settings.APP_LOGIN_PASSWORD) >= 16
         and settings.SESSION_SECRET
         and len(settings.SESSION_SECRET) >= 32
         and (settings.FRONTEND_ORIGIN or settings.CORS_ORIGINS)
