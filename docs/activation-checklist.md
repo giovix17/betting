@@ -26,7 +26,7 @@ Per un primo ambiente privato servono:
 - un hosting frontend statico;
 - il dominio frontend da inserire in `CORS_ORIGINS`.
 
-Il repository non è ancora pubblicato come applicazione operativa. Non esporre il backend su Internet finché non è stata aggiunta o configurata un'autenticazione. CORS da solo non protegge le API.
+Il backend include già autenticazione single-user tramite cookie firmato HttpOnly, controllo Origin sulle richieste mutative, rate limit dei tentativi di login (5 fallimenti per IP in 15 minuti), security headers e readiness probe. In produzione l'avvio è bloccato se mancano i secret di autenticazione o PostgreSQL. CORS da solo non protegge le API.
 
 ## 3. Variabili backend
 
@@ -51,6 +51,7 @@ Non inviare le chiavi in chat: inseriscile direttamente nella sezione Environmen
 1. Creare le due API key e salvarle nel backend hosting.
 2. Creare o autorizzare il database PostgreSQL e copiare la connection string nei secret del backend.
 3. Collegare un account hosting e autorizzare il repository GitHub.
+4. Verificare `/health` e `/ready`, quindi testare login, logout e risposta 401 senza cookie.
 4. Confermare che l'applicazione sarà solo per uso personale privato oppure destinata a essere pubblica/commerciale: cambia i requisiti di autenticazione e soprattutto la licenza dei dati quote.
 
 Non condividere mai password, token o chiavi API in chiaro nella chat. Sono sufficienti conferme del tipo "chiave configurata" e il nome della variabile impostata.
