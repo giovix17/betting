@@ -22,8 +22,36 @@ def test_signed_session_rejects_tampering_and_future_timestamp(monkeypatch):
     assert not security.verify_session_token(future_token, now=now)
 
 
+def test_signed_session_rejects_malformed_and_oversized_tokens(monkeypatch):
+    monkeypatch.setattr(security.settings, "SESSION_SECRET", "s" * 48)
+    assert not security.verify_session_token("x" * 1000)
+    assert not security.verify_session_token("not-a-token")
+    assert not security.verify_session_token("123." + "z" * 64)
+
+
 def test_auth_configuration_requires_long_session_secret(monkeypatch):
     monkeypatch.setattr(security.settings, "APP_LOGIN_PASSWORD", "a-strong-password")
     monkeypatch.setattr(security.settings, "SESSION_SECRET", "too-short")
     monkeypatch.setattr(security.settings, "FRONTEND_ORIGIN", "https://example.onrender.com")
     assert not security.auth_is_configured()
+
+
+def test_login_rate_limit_blocks_after_five_failures_and_expires():
+    key = "test-client-rate-limit"
+    security.clear_login_failures(key)
+    start = 1_800_000_000.0
+    for offset in range(security.LOGIN_MAX_FAILURES):
+        security.record_login_failure(key, now=start + offset)
+    assert security.login_retry_after(key, now=start + 10) > 0
+    assert security.login_retry_after(key, now=start + security.LOGIN_WINDOW_SECONDS + 1) == 0
+    security.clear_login_failures(key)
+
+
+def test_successful_login_can_clear_rate_limit():
+    key = "test-client-clear"
+    security.clear_login_failures(key)
+    for _ in range(security.LOGIN_MAX_FAILURES):
+        security.record_login_failure(key, now=1_800_000_000.0)
+    assert security.login_retry_after(key, now=1_800_000_001.0) > 0
+    security.clear_login_failures(key)
+    assert security.login_retry_after(key, now=1_800_000_001.0) == 0
