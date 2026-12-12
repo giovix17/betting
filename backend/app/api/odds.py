@@ -1,6 +1,9 @@
 from collections import defaultdict
+from copy import deepcopy
 from datetime import datetime, timedelta
 import math
+import threading
+import time
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -13,6 +16,48 @@ from app.database.db import get_db
 from app.database.models import OddsSnapshot
 
 router = APIRouter()
+
+
+# The live odds provider has a finite monthly quota. Cache successful responses,
+# including empty ones, for the configured TTL to avoid repeated upstream calls
+# when the dashboard refreshes or several panels request the same market.
+_ODDS_RESPONSE_CACHE: dict[tuple, dict] = {}
+_ODDS_RESPONSE_CACHE_LOCK = threading.Lock()
+
+
+def _odds_cache_key(league: str | None, markets: str, limit: int) -> tuple:
+    normalized_markets = tuple(sorted({part.strip().lower() for part in markets.split(",") if part.strip()}))
+    return (
+        (league or "").strip().lower(),
+        normalized_markets,
+        limit,
+        settings.ODDS_API_BOOKMAKERS.strip().lower(),
+        settings.ODDS_API_BASE_URL.rstrip("/").lower(),
+    )
+
+
+def _get_cached_odds_response(key: tuple, now: float | None = None) -> dict | None:
+    current = time.monotonic() if now is None else now
+    ttl = settings.ODDS_TTL
+    with _ODDS_RESPONSE_CACHE_LOCK:
+        cached = _ODDS_RESPONSE_CACHE.get(key)
+        if cached is None:
+            return None
+        age = max(0.0, current - cached["stored_at"])
+        if age >= ttl:
+            _ODDS_RESPONSE_CACHE.pop(key, None)
+            return None
+        payload = deepcopy(cached["payload"])
+    payload["cache_hit"] = True
+    payload["cache_age_seconds"] = round(age, 1)
+    payload["cache_ttl_seconds"] = ttl
+    return payload
+
+
+def _store_odds_response(key: tuple, payload: dict, now: float | None = None) -> None:
+    current = time.monotonic() if now is None else now
+    with _ODDS_RESPONSE_CACHE_LOCK:
+        _ODDS_RESPONSE_CACHE[key] = {"stored_at": current, "payload": deepcopy(payload)}
 
 
 def _snapshot_key(event_id: str, bookmaker: str, market: str, selection: str, line: float | None):
@@ -200,6 +245,11 @@ def get_sisal_odds_board(
             status_code=503,
             detail="Sisal odds feed requires ODDS_API_KEY. Create a key with odss-api.com and store it only in the backend environment.",
         )
+    cache_key = _odds_cache_key(league, markets, limit)
+    cached_response = _get_cached_odds_response(cache_key)
+    if cached_response is not None:
+        return cached_response
+
     provider = SisalOddsFeed(
         api_key=settings.ODDS_API_KEY,
         bookmakers=settings.ODDS_API_BOOKMAKERS,
@@ -287,6 +337,10 @@ def get_sisal_odds_board(
         db.commit()
     result["snapshots_saved"] = len(snapshots)
     result["snapshots_skipped_unchanged"] = unchanged
+    result["cache_hit"] = False
+    result["cache_age_seconds"] = 0
+    result["cache_ttl_seconds"] = settings.ODDS_TTL
+    _store_odds_response(cache_key, result)
     return result
 
 
