@@ -70,6 +70,10 @@ app.include_router(historical_walkforward.router, prefix="/api/historical", tags
 
 @app.on_event("startup")
 def startup():
+    if app_settings.APP_ENV == "production" and not app_settings.DATABASE_URL.startswith(("postgresql://", "postgresql+psycopg2://")):
+        raise RuntimeError("Production deployments require a persistent PostgreSQL DATABASE_URL (use Neon).")
+    if app_settings.APP_ENV == "production" and not auth_is_configured():
+        raise RuntimeError("Production deployments require APP_LOGIN_PASSWORD, SESSION_SECRET (32+ chars), and FRONTEND_ORIGIN/CORS_ORIGINS.")
     init_db()
 
 
