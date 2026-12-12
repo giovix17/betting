@@ -22,6 +22,11 @@ type OddsItem = {
   last_update?: string;
   age_seconds?: number | null;
   is_stale?: boolean;
+  bookmaker?: string;
+  bookmaker_country?: string;
+  is_exchange?: boolean;
+  derived_from?: string | null;
+  playable_it?: boolean;
 };
 
 const Matches = () => {
@@ -88,8 +93,8 @@ const Matches = () => {
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-lg font-semibold">Quote Sisal IT</h2>
-            <p className="text-sm text-gray-400">Feed esterno con timestamp per ogni quota.</p>
+            <h2 className="text-lg font-semibold">Quote Sisal IT · Feed ODSS</h2>
+            <p className="text-sm text-gray-400">Quote aggregate: bookmaker dichiarato, fonte originaria e timestamp sono mostrati separatamente.</p>
           </div>
           <button onClick={loadOdds} disabled={loadingOdds} className="rounded bg-amber-500 px-4 py-2 text-sm font-semibold text-black disabled:opacity-50">
             {loadingOdds ? 'Caricamento…' : 'Aggiorna quote'}
@@ -99,7 +104,7 @@ const Matches = () => {
         <div className="overflow-x-auto rounded border border-gray-700">
           <table className="w-full text-left text-sm">
             <thead className="bg-gray-800 text-gray-300">
-              <tr><th className="p-3">Evento</th><th className="p-3">Mercato</th><th className="p-3">Esito</th><th className="p-3">Quota</th><th className="p-3">Aggiornamento</th><th className="p-3">Qualità</th></tr>
+              <tr><th className="p-3">Evento</th><th className="p-3">Mercato</th><th className="p-3">Esito</th><th className="p-3">Quota</th><th className="p-3">Bookmaker / origine</th><th className="p-3">Aggiornamento</th><th className="p-3">Qualità</th></tr>
             </thead>
             <tbody>
               {odds.map((odd, idx) => (
@@ -108,11 +113,17 @@ const Matches = () => {
                   <td className="p-3">{odd.market}{odd.line !== null && odd.line !== undefined ? ` ${odd.line}` : ''}</td>
                   <td className="p-3">{odd.selection}</td>
                   <td className="p-3 font-semibold">{odd.odds.toFixed(2)}</td>
+                  <td className="p-3 text-xs">
+                    <div>{odd.bookmaker?.toUpperCase() ?? '—'}{odd.bookmaker_country ? ` · ${odd.bookmaker_country}` : ''}</div>
+                    {odd.derived_from && <div className="text-amber-300">Origine dichiarata: {odd.derived_from}</div>}
+                    {odd.is_exchange && <div className="text-amber-300">Exchange</div>}
+                    {odd.playable_it === false && <div className="text-red-300">Non verificata come giocabile in Italia</div>}
+                  </td>
                   <td className="p-3 text-xs">{odd.last_update ? new Date(odd.last_update).toLocaleString() : '—'}</td>
                   <td className="p-3">{odd.is_stale ? <span className="text-red-300">Stale / non verificata</span> : <span className="text-emerald-300">Aggiornata</span>}</td>
                 </tr>
               ))}
-              {odds.length === 0 && <tr><td className="p-4 text-center text-gray-400" colSpan={6}>Carica il feed per visualizzare le quote Sisal disponibili.</td></tr>}
+              {odds.length === 0 && <tr><td className="p-4 text-center text-gray-400" colSpan={7}>Carica il feed per visualizzare le quote disponibili.</td></tr>}
             </tbody>
           </table>
         </div>
