@@ -33,6 +33,7 @@ type Analytics = {
   complete_1x2_markets?: number;
   markets?: MarketRow[];
   methodology?: string;
+  demo?: boolean;
 };
 
 const percent = (value: number) => (value * 100).toLocaleString('it-IT', { maximumFractionDigits: 2 }) + '%';
@@ -122,6 +123,7 @@ const MarketLab = () => {
       </div>
     </header>
 
+    {data.demo && <div role="status" className="rounded-xl border border-violet-800 bg-violet-950/40 p-3 text-sm text-violet-200"><strong>Modalità preview · dati sintetici.</strong> Quote, squadre e bookmaker sono esempi inventati per testare l'interfaccia. Non sono prezzi reali né giocabili.</div>}
     {error && <div role="alert" className="notice-warning">{error}</div>}
 
     <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">

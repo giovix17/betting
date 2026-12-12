@@ -1,4 +1,5 @@
 import React from 'react';
+import { isDemoMode } from '../services/api';
 import { Link, useLocation } from 'react-router-dom';
 
 type LayoutProps = { children: React.ReactNode; onLogout: () => void };
@@ -23,7 +24,7 @@ const Layout = ({ children, onLogout }: LayoutProps) => {
             <span><strong className="block text-sm tracking-wide">BETTING INTELLIGENCE</strong><small className="text-[10px] uppercase tracking-[.18em] text-slate-500">Research workspace</small></span>
           </Link>
           <div className="flex items-center gap-2">
-            <span className="hidden rounded-full border border-emerald-900/80 bg-emerald-950/40 px-3 py-1 text-xs text-emerald-300 sm:inline-flex">Sessione privata</span>
+            <span className={isDemoMode ? "hidden rounded-full border border-violet-800 bg-violet-950/40 px-3 py-1 text-xs text-violet-200 sm:inline-flex" : "hidden rounded-full border border-emerald-900/80 bg-emerald-950/40 px-3 py-1 text-xs text-emerald-300 sm:inline-flex"}>{isDemoMode ? "Preview demo · dati sintetici" : "Sessione privata"}</span>
             <button onClick={onLogout} className="rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300 transition hover:border-slate-500 hover:bg-slate-800">Esci</button>
           </div>
         </div>
