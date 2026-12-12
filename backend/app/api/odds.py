@@ -1,3 +1,4 @@
+from collections import defaultdict
 from datetime import datetime
 
 import httpx
@@ -35,13 +36,43 @@ def _observation_changed(previous: OddsSnapshot | None, item: dict) -> bool:
     )
 
 
+def _summarize_market_movement(rows):
+    """Summarize chronologically ordered snapshots without inferring missing prices."""
+    ordered = sorted(rows, key=lambda row: row.fetched_at)
+    first, latest = ordered[0], ordered[-1]
+    opening = float(first.odds)
+    current = float(latest.odds)
+    enough_data = len(ordered) >= 2
+    delta = current - opening if enough_data else None
+    percentage = ((current / opening) - 1.0) * 100.0 if enough_data and opening > 0 else None
+    direction = (
+        "shortening" if delta < -1e-9 else
+        "drifting" if delta > 1e-9 else
+        "unchanged"
+    ) if enough_data else "insufficient_history"
+    return {
+        "observations": len(ordered),
+        "opening_odds": opening,
+        "latest_odds": current,
+        "delta": round(delta, 6) if delta is not None else None,
+        "change_percent": round(percentage, 4) if percentage is not None else None,
+        "minimum_odds": min(float(row.odds) for row in ordered),
+        "maximum_odds": max(float(row.odds) for row in ordered),
+        "direction": direction,
+        "first_seen_at": first.fetched_at.isoformat() if first.fetched_at else None,
+        "last_seen_at": latest.fetched_at.isoformat() if latest.fetched_at else None,
+        "latest_source": latest.source,
+        "latest_bookmaker_country": latest.bookmaker_country,
+        "latest_derived_from": latest.derived_from,
+        "latest_playable_it": bool(latest.playable_it),
+        "latest_is_stale": bool(latest.is_stale),
+    }
+
+
 @router.get("/board")
 def get_sisal_odds_board(
     league: str | None = Query(default=None, max_length=100),
-    markets: str = Query(
-        default="1x2",
-        max_length=500,
-    ),
+    markets: str = Query(default="1x2", max_length=500),
     limit: int = Query(default=5000, ge=1, le=5000),
     db: Session = Depends(get_db),
 ):
@@ -71,9 +102,6 @@ def get_sisal_odds_board(
 
     fetched_at = datetime.utcnow()
     items = result["items"]
-
-    # Load the latest known observation for each market outcome in this response.
-    # Repeated polling of an unchanged feed must not manufacture fake history.
     event_ids = {str(item.get("event_id")) for item in items if item.get("event_id")}
     latest_by_key = {}
     if event_ids:
@@ -85,9 +113,7 @@ def get_sisal_odds_board(
             .all()
         )
         for row in existing:
-            key = _snapshot_key(
-                row.event_id, row.bookmaker, row.market, row.selection, row.line
-            )
+            key = _snapshot_key(row.event_id, row.bookmaker, row.market, row.selection, row.line)
             latest_by_key.setdefault(key, row)
 
     snapshots = []
@@ -96,7 +122,6 @@ def get_sisal_odds_board(
     for item in items:
         event_id = item.get("event_id")
         if not event_id:
-            # Without a stable event identifier, persistence could merge unrelated matches.
             unchanged += 1
             continue
         key = _snapshot_key(
@@ -109,7 +134,6 @@ def get_sisal_odds_board(
         if not _observation_changed(previous, item):
             unchanged += 1
             continue
-
         kickoff = None
         if item.get("commence_time"):
             try:
@@ -185,6 +209,49 @@ def get_odds_history(
             }
             for row in rows
         ],
+    }
+
+
+@router.get("/movement/{event_id}")
+def get_market_movement(
+    event_id: str,
+    market: str | None = Query(default=None, max_length=80),
+    selection: str | None = Query(default=None, max_length=80),
+    bookmaker: str | None = Query(default=None, max_length=80),
+    limit: int = Query(default=500, ge=1, le=5000),
+    db: Session = Depends(get_db),
+):
+    """Return observed opening/latest movements; no extrapolation from a single quote."""
+    query = db.query(OddsSnapshot).filter(OddsSnapshot.event_id == event_id)
+    if market:
+        query = query.filter(OddsSnapshot.market == market)
+    if selection:
+        query = query.filter(OddsSnapshot.selection == selection.upper())
+    if bookmaker:
+        query = query.filter(OddsSnapshot.bookmaker == bookmaker.lower())
+    rows = query.order_by(OddsSnapshot.fetched_at.desc()).limit(limit).all()
+    grouped = defaultdict(list)
+    for row in rows:
+        key = (row.bookmaker, row.market, row.line, row.selection)
+        grouped[key].append(row)
+
+    movements = []
+    for (book, market_name, line, outcome), observations in grouped.items():
+        latest = max(observations, key=lambda row: row.fetched_at)
+        movements.append({
+            "bookmaker": book,
+            "market": market_name,
+            "line": line,
+            "selection": outcome,
+            **_summarize_market_movement(observations),
+        })
+    movements.sort(key=lambda item: (item["market"], item["selection"], item["bookmaker"]))
+    return {
+        "event_id": event_id,
+        "count": len(movements),
+        "observations_returned": len(rows),
+        "items": movements,
+        "methodology": "Opening means the earliest stored observation, not necessarily the market opening price. Movement is calculated only from stored snapshots.",
     }
 
 
