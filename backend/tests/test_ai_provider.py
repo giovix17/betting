@@ -87,3 +87,12 @@ def test_ai_fallback_to_openrouter_only_in_auto_mode(monkeypatch):
 
     assert result["provider"] == "openrouter"
     assert result["fallback_used"] is True
+
+
+def test_only_free_models_are_allowed(monkeypatch):
+    monkeypatch.setattr(settings, "GEMINI_MODEL", "gemini-pro-paid")
+    monkeypatch.setattr(settings, "OPENROUTER_MODEL", "openai/gpt-paid")
+    assert ai_provider._model_is_free("gemini") is False
+    assert ai_provider._model_is_free("openrouter") is False
+    monkeypatch.setattr(settings, "OPENROUTER_MODEL", "meta-llama/llama-3.3-70b-instruct:free")
+    assert ai_provider._model_is_free("openrouter") is True
