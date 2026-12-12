@@ -35,7 +35,7 @@ Set these in Render → backend service → Environment. Never commit their valu
 | `APP_ENV` | `production` |
 | `DATA_MODE` | `DISABLED` |
 | `DATABASE_URL` | Neon pooled PostgreSQL connection URI (secret) |
-| `APP_LOGIN_PASSWORD` | A long, unique password for your private login (secret) |
+| `APP_LOGIN_PASSWORD` | A unique password of at least 16 characters for your private login (secret) |
 | `SESSION_SECRET` | Random secret of at least 32 characters (secret) |
 | `FRONTEND_ORIGIN` | Exact public HTTPS origin of the Render Static Site, no trailing slash |
 | `CORS_ORIGINS` | Same exact frontend origin, no trailing slash |
@@ -51,7 +51,7 @@ Generate `SESSION_SECRET` locally with a cryptographically secure generator, for
 python -c "import secrets; print(secrets.token_urlsafe(48))"
 ```
 
-The password and session secret are different values. Store both only in Render's secret environment settings.
+The password and session secret are different values. The login password must be at least 16 characters. Store both only in Render's secret environment settings.
 
 ## 2. Create the frontend Static Site
 
