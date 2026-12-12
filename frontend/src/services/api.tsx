@@ -16,6 +16,7 @@ const authApi = axios.create({
 export const login = (password: string) => authApi.post('/auth/login', { password });
 export const getSession = () => authApi.get('/auth/me');
 export const logout = () => authApi.post('/auth/logout');
+export const getHealth = () => authApi.get('/health');
 
 export const getTodayMatches = () => api.get('/matches/today');
 export const getMatchAnalysis = (id: number) => api.get(`/matches/${id}/analysis`);
