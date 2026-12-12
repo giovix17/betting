@@ -96,6 +96,17 @@ def startup():
     init_db()
 
 
+@app.get("/", tags=["system"])
+def root():
+    """Root probe used by hosting platforms and human operators."""
+    return {
+        "service": "Betting Intelligence API",
+        "status": "ok",
+        "health": "/health",
+        "readiness": "/ready",
+    }
+
+
 @app.get("/health", tags=["system"])
 def health():
     return {
