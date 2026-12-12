@@ -29,6 +29,15 @@ class Settings(BaseSettings):
     SISAL_API_KEY: Optional[str] = None
     SISAL_ENDPOINT: Optional[str] = None
 
+    # Optional AI providers. No provider is called unless its own key is configured.
+    GEMINI_API_KEY: Optional[str] = None
+    GEMINI_MODEL: str = "gemini-2.5-flash-lite"
+    OPENROUTER_API_KEY: Optional[str] = None
+    OPENROUTER_MODEL: str = "openrouter/free"
+    AI_PROVIDER: Literal["auto", "gemini", "openrouter"] = "auto"
+    AI_DAILY_REQUEST_LIMIT: int = Field(default=10, ge=1, le=100)
+    AI_MAX_CONTEXT_CHARS: int = Field(default=6000, ge=500, le=12000)
+
     MONTE_CARLO_SIMULATIONS: int = Field(default=50_000, ge=1_000, le=2_000_000)
     MONTE_CARLO_SEED: Optional[int] = None
     KELLY_FRACTION: float = Field(default=0.25, gt=0, le=1)
