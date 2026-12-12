@@ -3,14 +3,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
-from app.api import matches, odds, analysis, tickets, settings, historical, historical_walkforward, auth, operations, ai
+from app.api import matches, odds, analysis, tickets, settings, historical, historical_walkforward, auth, operations, ai, dossier
 from app.config import settings as app_settings
 from app.database.db import engine, init_db
 from app.security import COOKIE_NAME, auth_is_configured, verify_session_token
 
 app = FastAPI(
     title="Betting Intelligence API",
-    version="0.5.0",
+    version="0.6.0",
     description="Private quantitative football research API. Unverified betting outputs are disabled.",
     docs_url=None if app_settings.APP_ENV == "production" else "/docs",
     redoc_url=None if app_settings.APP_ENV == "production" else "/redoc",
@@ -29,8 +29,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=sorted(allowed_origins),
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Content-Type", "Accept"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"],
+    allow_headers=["Content-Type", "Accept", "X-Requested-With"],
 )
 
 
@@ -46,18 +46,15 @@ async def require_private_session(request: Request, call_next):
                 status_code=503,
                 content={"detail": "Server authentication is not configured."},
             )
-
-        # Protect every state-changing endpoint, including logout, against cross-site requests.
         if request.method not in {"GET", "HEAD"}:
             origin = request.headers.get("origin", "").rstrip("/")
             if not origin or origin not in allowed_origins:
                 return JSONResponse(status_code=403, content={"detail": "Origin not allowed."})
-
         token = request.cookies.get(COOKIE_NAME)
         if not verify_session_token(token):
             return JSONResponse(status_code=401, content={"detail": "Authentication required."})
-
     return await call_next(request)
+
 
 @app.middleware("http")
 async def add_security_headers(request: Request, call_next):
@@ -74,7 +71,6 @@ async def add_security_headers(request: Request, call_next):
     return response
 
 
-
 app.include_router(auth.router, prefix="/auth", tags=["authentication"])
 app.include_router(matches.router, prefix="/api/matches", tags=["matches"])
 app.include_router(odds.router, prefix="/api/odds", tags=["odds"])
@@ -85,6 +81,7 @@ app.include_router(historical.router, prefix="/api/historical", tags=["historica
 app.include_router(historical_walkforward.router, prefix="/api/historical", tags=["historical validation"])
 app.include_router(operations.router, prefix="/api/operations", tags=["operations"])
 app.include_router(ai.router, prefix="/api/ai", tags=["AI analysis"])
+app.include_router(dossier.router, prefix="/api/dossier", tags=["pre-match dossier"])
 
 
 @app.on_event("startup")
@@ -98,7 +95,6 @@ def startup():
 
 @app.api_route("/", methods=["GET", "HEAD"], tags=["system"])
 def root():
-    """Root probe used by hosting platforms and human operators."""
     return {
         "service": "Betting Intelligence API",
         "status": "ok",
@@ -113,9 +109,9 @@ def health():
         "status": "ok",
         "authentication_configured": auth_is_configured(),
         "data_mode": app_settings.DATA_MODE,
-        # These flags report configured credentials, not guaranteed upstream availability.
         "live_match_provider": bool(app_settings.DATA_MODE == "LIVE" and app_settings.FOOTBALL_DATA_API_KEY),
         "live_odds_provider": bool(app_settings.ODDS_API_KEY),
+        "api_football_configured": bool(app_settings.API_FOOTBALL_KEY),
         "value_scanner_enabled": False,
         "dixon_coles_fitted": False,
     }
@@ -123,7 +119,6 @@ def health():
 
 @app.get("/ready", tags=["system"])
 def readiness():
-    """Deployment readiness probe: verifies database connectivity without exposing details."""
     try:
         with engine.connect() as connection:
             connection.execute(text("SELECT 1"))

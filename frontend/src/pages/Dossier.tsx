@@ -1,0 +1,136 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { getCalendar, getSisalOddsBoard } from '../services/api';
+import { getPreMatchDossier } from '../services/dossierApi';
+
+type MatchItem = { id: number; competition?: string; kickoff?: string; home_team: string; away_team: string; status?: string };
+type Dossier = {
+  match?: MatchItem;
+  fixture?: { league?: string; season?: number; status?: string; referee?: string; venue?: string; city?: string };
+  lineups?: { status?: string; note?: string; teams?: Record<string, any> };
+  injuries?: { items?: any[]; count?: number };
+  head_to_head?: any[];
+  team_statistics?: Record<string, any>;
+  coverage?: Record<string, any>;
+  source?: string;
+  fetched_at?: string;
+  cache_hit?: boolean;
+  notice?: string;
+};
+
+const dateTime = (value?: string) => value ? new Date(value).toLocaleString('it-IT', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Rome' }) : 'Orario n/d';
+const normalize = (value?: string) => (value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+function bestQuotes(items: any[], match?: MatchItem) {
+  if (!match) return [];
+  const home = normalize(match.home_team), away = normalize(match.away_team);
+  const rows = items.filter(item => {
+    const event = normalize(item.event);
+    return event.includes(home) && event.includes(away) && item.is_stale !== true && Number(item.odds) > 1;
+  });
+  const selections = ['HOME', 'DRAW', 'AWAY'];
+  return selections.map(selection => {
+    const candidates = rows.filter(item => String(item.selection).toUpperCase() === selection).sort((a,b) => Number(b.odds)-Number(a.odds));
+    return { selection, item: candidates[0] };
+  });
+}
+
+function StatGrid({ title, data }: { title: string; data: any }) {
+  if (!data || typeof data !== 'object') return <div className="text-sm text-slate-500">Statistiche non disponibili per questa squadra.</div>;
+  const entries = Object.entries(data).filter(([key, value]) => !['team','league','country','form','fixtures','goals','biggest','clean_sheet','failed_to_score','penalty','lineups','cards'].includes(key) && (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')).slice(0, 18);
+  const summary = [
+    ['Partite', data.fixtures?.played?.total],
+    ['Vittorie', data.fixtures?.wins?.total],
+    ['Pareggi', data.fixtures?.draws?.total],
+    ['Sconfitte', data.fixtures?.loses?.total],
+    ['Gol fatti', data.goals?.for?.total?.total],
+    ['Gol subiti', data.goals?.against?.total?.total],
+    ['Clean sheet', data.clean_sheet?.total],
+    ['Senza segnare', data.failed_to_score?.total],
+    ['Forma recente', data.form],
+  ].filter(([, value]) => value !== undefined && value !== null);
+  return <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4"><h3 className="font-semibold text-white">{title}</h3><div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">{summary.map(([label,value]) => <div key={String(label)} className="rounded-lg bg-slate-900 p-3"><div className="text-xs text-slate-500">{label}</div><div className="mt-1 text-lg font-bold tabular-nums text-slate-100">{String(value)}</div></div>)}</div>{entries.length > 0 && <details className="mt-3"><summary className="cursor-pointer text-xs text-cyan-300">Altri indicatori grezzi</summary><div className="mt-2 grid grid-cols-2 gap-2 text-xs">{entries.map(([key,value]) => <div key={key} className="flex justify-between gap-2 border-b border-slate-800 py-1"><span className="text-slate-500">{key.replace(/_/g, ' ')}</span><span className="text-slate-300">{String(value)}</span></div>)}</div></details>}</div>;
+}
+
+const Dossier = () => {
+  const [matches, setMatches] = useState<MatchItem[]>([]);
+  const [selectedId, setSelectedId] = useState<number | ''>('');
+  const [data, setData] = useState<Dossier | null>(null);
+  const [quotes, setQuotes] = useState<any[]>([]);
+  const [loadingMatches, setLoadingMatches] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [quoteError, setQuoteError] = useState('');
+
+  useEffect(() => {
+    Promise.allSettled([getCalendar(14), getSisalOddsBoard(undefined, '1x2', 1000)]).then(([calendar, odds]) => {
+      if (calendar.status === 'fulfilled') {
+        const list = (calendar.value.data.items ?? []) as MatchItem[];
+        setMatches(list);
+        if (list.length) setSelectedId(list[0].id);
+      } else setError((calendar.reason as any)?.response?.data?.detail ?? 'Calendario non raggiungibile.');
+      if (odds.status === 'fulfilled') setQuotes(odds.value.data.items ?? []);
+      else setQuoteError((odds.reason as any)?.response?.data?.detail ?? 'Feed quote non disponibile.');
+    }).finally(() => setLoadingMatches(false));
+  }, []);
+
+  const selected = useMemo(() => matches.find(match => match.id === selectedId), [matches, selectedId]);
+  const quoteRows = useMemo(() => bestQuotes(quotes, selected), [quotes, selected]);
+
+  const loadDossier = async () => {
+    if (!selectedId) return;
+    setLoading(true); setError(''); setData(null);
+    try {
+      const response = await getPreMatchDossier(Number(selectedId));
+      setData(response.data);
+    } catch (e: any) {
+      setError(e?.response?.data?.detail ?? (e?.message === 'Network Error' ? 'Backend non raggiungibile dal browser: verifica URL API, CORS e deploy Render.' : e?.message) ?? 'Dossier non disponibile.');
+    } finally { setLoading(false); }
+  };
+
+  return <div className="space-y-5">
+    <header className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+      <div><p className="eyebrow">Match intelligence · on demand</p><h1 className="page-title">Dossier prepartita</h1><p className="mt-2 max-w-3xl text-sm text-slate-400">Un'unica scheda per precedenti, statistiche stagionali, indisponibili, formazioni pubblicate e confronto quote. I dati vengono richiesti solo quando premi il pulsante.</p></div>
+      <div className="rounded-xl border border-emerald-900/60 bg-emerald-950/20 px-4 py-3 text-xs text-emerald-200">Modalità gratuita · cache 6 ore · nessun aggiornamento automatico</div>
+    </header>
+
+    <section className="panel">
+      <div className="grid gap-3 md:grid-cols-[1fr_auto] md:items-end">
+        <label className="block text-sm text-slate-300">Seleziona partita<select className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-3 text-sm text-white" value={selectedId} onChange={e => { setSelectedId(Number(e.target.value)); setData(null); setError(''); }} disabled={loadingMatches}><option value="">{loadingMatches ? 'Caricamento calendario…' : 'Seleziona una partita'}</option>{matches.map(match => <option key={match.id} value={match.id}>{dateTime(match.kickoff)} · {match.home_team} – {match.away_team} · {match.competition ?? ''}</option>)}</select></label>
+        <button className="btn-primary" onClick={() => void loadDossier()} disabled={!selectedId || loading || loadingMatches}>{loading ? 'Costruisco il dossier…' : 'Genera dossier completo'}</button>
+      </div>
+      {selected && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-950/70 p-4"><div><div className="text-xs text-slate-500">{selected.competition ?? 'Competizione'} · {dateTime(selected.kickoff)}</div><div className="mt-1 text-lg font-bold text-white">{selected.home_team} <span className="text-slate-500">vs</span> {selected.away_team}</div></div><div className="text-xs text-slate-500">ID calendario: {selected.id}</div></div>}
+    </section>
+
+    {error && <div role="alert" className="rounded-xl border border-amber-800 bg-amber-950/30 p-4 text-sm text-amber-200">{error}</div>}
+    {quoteError && <div className="rounded-xl border border-slate-800 p-3 text-xs text-slate-400">Quote: {quoteError}</div>}
+
+    <section className="panel">
+      <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="section-title">Confronto quote 1X2</h2><span className="text-xs text-slate-500">Miglior prezzo ricevuto per esito · feed ODSS, non Sisal ufficiale</span></div>
+      <div className="mt-3 grid grid-cols-3 gap-2">{quoteRows.map(row => <div key={row.selection} className="rounded-xl border border-slate-800 bg-slate-950/70 p-3"><div className="text-xs text-slate-500">{row.selection === 'HOME' ? '1 · Casa' : row.selection === 'DRAW' ? 'X · Pareggio' : '2 · Trasferta'}</div><div className="mt-1 text-xl font-bold text-emerald-300">{row.item ? Number(row.item.odds).toFixed(2) : '—'}</div><div className="mt-1 truncate text-xs text-slate-400">{row.item?.bookmaker ?? 'Prezzo non disponibile'}</div></div>)}</div>
+      <p className="mt-2 text-xs text-slate-500">I prezzi sono mostrati solo se il feed li associa al testo della partita e li marca non obsoleti. Verifica sempre bookmaker, mercato e orario prima di considerarli utilizzabili.</p>
+    </section>
+
+    {!data && !loading && <section className="panel"><h2 className="section-title">Informazioni sportive</h2><p className="mt-2 text-sm text-slate-400">Scegli una partita e premi “Genera dossier completo”. Per proteggere il piano gratuito, il sistema non interroga API-Football all'apertura della pagina.</p></section>}
+    {loading && <section className="panel py-12 text-center"><div className="text-lg font-semibold text-white">Raccolta dati della partita…</div><p className="mt-2 text-sm text-slate-400">Ricerca fixture, precedenti, statistiche stagionali, indisponibili e formazioni pubblicate.</p></section>}
+    {data && <>
+      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="panel"><div className="text-xs text-slate-500">Competizione API-Football</div><div className="mt-2 font-semibold text-white">{data.fixture?.league ?? 'n/d'}</div><div className="text-xs text-slate-500">Stagione {data.fixture?.season ?? 'n/d'}</div></div>
+        <div className="panel"><div className="text-xs text-slate-500">Precedenti trovati</div><div className="mt-2 text-2xl font-bold text-white">{data.head_to_head?.length ?? 0}</div><div className="text-xs text-slate-500">Ultimi incontri diretti restituiti</div></div>
+        <div className="panel"><div className="text-xs text-slate-500">Indisponibili / dubbi</div><div className="mt-2 text-2xl font-bold text-white">{data.injuries?.count ?? 0}</div><div className="text-xs text-slate-500">Dati provider, non dedotti</div></div>
+        <div className="panel"><div className="text-xs text-slate-500">Formazioni pubblicate</div><div className="mt-2 text-2xl font-bold text-white">{data.lineups?.status === 'available' ? 'Sì' : 'Non ancora'}</div><div className="text-xs text-slate-500">Non sono probabili formazioni</div></div>
+      </section>
+
+      <section className="panel space-y-3"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="section-title">Statistiche stagionali</h2><span className="text-xs text-slate-500">Fonte: API-Football · {data.cache_hit ? 'cache' : 'richiesta live'}</span></div><div className="grid gap-3 lg:grid-cols-2"><StatGrid title={selected?.home_team ?? 'Casa'} data={data.team_statistics?.home}/><StatGrid title={selected?.away_team ?? 'Trasferta'} data={data.team_statistics?.away}/></div></section>
+
+      <section className="panel"><h2 className="section-title">Indisponibili e giocatori in dubbio</h2>{(data.injuries?.items ?? []).length ? <div className="mt-3 space-y-2">{data.injuries!.items!.map((item:any,index:number) => <div key={index} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 p-3"><div><div className="font-medium text-slate-200">{item.player ?? 'Giocatore n/d'}</div><div className="text-xs text-slate-500">{item.team ?? 'Squadra n/d'} · {item.reason ?? 'Motivazione non specificata'}</div></div><span className="text-xs text-amber-300">{item.status === 'questionable' ? 'In dubbio' : 'Indisponibile'}</span></div>)}</div> : <p className="mt-2 text-sm text-slate-500">Nessun indisponibile restituito dal provider. Non equivale a conferma che entrambe le rose siano al completo.</p>}</section>
+
+      <section className="panel"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="section-title">Formazioni e moduli</h2><span className="text-xs text-slate-500">{data.lineups?.status === 'available' ? 'Pubblicate dal provider' : 'Non ancora pubblicate'}</span></div><p className="mt-2 text-xs text-slate-500">{data.lineups?.note}</p><div className="mt-3 grid gap-3 lg:grid-cols-2">{Object.values(data.lineups?.teams ?? {}).map((team:any,index:number) => <div key={index} className="rounded-xl border border-slate-800 bg-slate-950/60 p-4"><div className="flex justify-between gap-2"><strong className="text-white">{team.team}</strong><span className="text-cyan-300">{team.formation ?? 'Modulo n/d'}</span></div><div className="mt-1 text-xs text-slate-500">Allenatore: {team.coach ?? 'n/d'}</div><div className="mt-3 grid grid-cols-2 gap-2">{(team.startXI ?? []).map((p:any,i:number) => <div key={i} className="rounded bg-slate-900 px-2 py-1 text-xs text-slate-300">{p.number ?? ''} {p.name ?? 'n/d'} <span className="text-slate-500">{p.position ?? ''}</span></div>)}</div></div>)}</div></section>
+
+      <section className="panel"><h2 className="section-title">Precedenti diretti</h2>{(data.head_to_head ?? []).length ? <div className="mt-3 overflow-x-auto"><table className="w-full text-sm"><thead className="text-xs text-slate-500"><tr><th className="py-2 text-left">Data</th><th className="py-2 text-left">Partita</th><th className="py-2 text-right">Risultato</th></tr></thead><tbody>{data.head_to_head!.map((item:any,index:number) => <tr key={index} className="border-t border-slate-800"><td className="py-2 text-slate-400">{item.date ? new Date(item.date).toLocaleDateString('it-IT') : '—'}</td><td className="py-2 text-slate-200">{item.home} – {item.away}</td><td className="py-2 text-right font-semibold text-white">{item.home_goals ?? '—'} – {item.away_goals ?? '—'}</td></tr>)}</tbody></table></div> : <p className="mt-2 text-sm text-slate-500">Precedenti non restituiti per questa partita.</p>}</section>
+
+      <section className="panel"><h2 className="section-title">Copertura e affidabilità</h2><div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{Object.entries(data.coverage ?? {}).filter(([key]) => key !== 'warnings').map(([key,value]) => <div key={key} className="flex justify-between gap-3 rounded-lg bg-slate-950/70 p-3 text-xs"><span className="text-slate-400">{key.replace(/_/g, ' ')}</span><strong className={value ? 'text-emerald-300' : 'text-amber-300'}>{value ? 'Disponibile' : 'Non disponibile'}</strong></div>)}</div>{(data.coverage?.warnings ?? []).map((warning:string,index:number) => <p key={index} className="mt-2 text-xs text-amber-300">{warning}</p>)}<p className="mt-3 text-xs text-slate-500">{data.notice}</p><p className="mt-2 text-xs text-slate-600">Fonte: {data.source} · aggiornato {data.fetched_at ? new Date(data.fetched_at).toLocaleString('it-IT') : 'n/d'}. xG non forniti da questo dossier.</p></section>
+    </>}
+  </div>;
+};
+
+export default Dossier;

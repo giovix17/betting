@@ -7,6 +7,7 @@ type Health = {
   data_mode?: string;
   live_match_provider?: boolean;
   live_odds_provider?: boolean;
+  api_football_configured?: boolean;
   value_scanner_enabled?: boolean;
   dixon_coles_fitted?: boolean;
 };
@@ -168,6 +169,7 @@ const Settings = () => {
       <p className="mt-1 text-xs text-slate-500">“Configurato · non verificato” significa che la credenziale esiste, non che il provider sia raggiungibile o abbia restituito dati.</p>
       <div className="mt-3">
         <StatusRow label="Backend API" value={health.status === 'ok' ? 'Raggiungibile' : 'Non confermata'} />
+        <StatusRow label="API-Football" value={health.api_football_configured ? 'Chiave configurata' : 'Chiave mancante'} detail="La presenza della chiave non certifica la copertura o la validità dei dati." />
         <StatusRow label={providers.fixtures_and_results?.provider ?? 'Football-data.org'} value={statusLabel(providers.fixtures_and_results?.status)} detail={providers.fixtures_and_results?.coverage} />
         <StatusRow label={providers.sisal_odds?.provider ?? 'Quote Sisal via aggregatore'} value={statusLabel(providers.sisal_odds?.status)} detail={(providers.sisal_odds?.bookmakers_requested ?? []).join(', ')} />
         <StatusRow label="Modalità dati" value={data.data_mode ?? health.data_mode ?? '—'} />
