@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { getHealth } from '../services/api';
+type Health = { status?:string; authentication_configured?:boolean; data_mode?:string; live_match_provider?:boolean; live_odds_provider?:boolean; value_scanner_enabled?:boolean; dixon_coles_fitted?:boolean };
 const Settings = () => {
-  return (
-    <div>
-      <h2 className="text-xl font-bold">Impostazioni</h2>
-      <p>Configura il sistema.</p>
-    </div>
-  );
+ const [health,setHealth]=useState<Health>({}); const [error,setError]=useState(''); const [checked,setChecked]=useState('');
+ const refresh=async()=>{setError('');try{const r=await getHealth();setHealth(r.data);setChecked(new Date().toLocaleString('it-IT'));}catch(e:any){setError(e?.message??'Health check non disponibile.');}};
+ useEffect(()=>{void refresh();},[]);
+ const rows=[['API backend',health.status==='ok'?'Raggiungibile':'Non confermata'],['Autenticazione',health.authentication_configured?'Configurata':'Non configurata'],['Modalità dati',health.data_mode??'n/d'],['Credenziale calendario',health.live_match_provider?'Configurata':'Assente'],['Credenziale quote',health.live_odds_provider?'Configurata':'Assente'],['Value Scanner',health.value_scanner_enabled?'Abilitato':'Disattivato'],['Modello Dixon-Coles',health.dixon_coles_fitted?'Fit disponibile':'Non calibrato']];
+ return <div className="space-y-5"><div><p className="eyebrow">System status</p><h1 className="page-title">Stato del sistema</h1><p className="mt-2 text-sm text-slate-400">Visualizzazione in sola lettura. Le chiavi segrete non vengono mai esposte nel frontend.</p></div><section className="panel"><div className="flex items-center justify-between gap-3"><h2 className="section-title">Controllo configurazione</h2><button className="btn-secondary" onClick={()=>void refresh()}>↻ Aggiorna</button></div>{error&&<p role="alert" className="mt-3 text-sm text-red-300">{error}</p>}<div className="mt-4 divide-y divide-slate-800">{rows.map(([k,v])=><div key={k} className="flex justify-between gap-4 py-3 text-sm"><span className="text-slate-400">{k}</span><strong>{v}</strong></div>)}</div><p className="mt-4 text-xs text-slate-500">Ultimo controllo: {checked||'—'}. Le credenziali configurate non garantiscono la disponibilità del provider remoto.</p></section><section className="panel"><h2 className="section-title">Gestione chiavi e sicurezza</h2><p className="mt-2 text-sm text-slate-400">Le API key devono restare nelle variabili d'ambiente del servizio backend Render. Non inserirle qui, nel repository o in richieste di supporto. Per ruotarle, aggiorna il secret nel provider e poi la variabile sul backend.</p></section></div>;
 };
 export default Settings;
