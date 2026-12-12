@@ -24,10 +24,10 @@ function bestQuotes(items: any[], match?: MatchItem) {
   if (!match?.kickoff) return [];
   const normalizeTeam = (value?: string) => (value ?? '')
     .normalize('NFD')
-    .replace(/[\\u0300-\\u036f]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
-    .replace(/^(fc|ac|as|afc|ssc|us)\\s+/, '')
-    .replace(/\\b(fc|cf|sc|calcio|club)\\b/g, '')
+    .replace(/^(fc|ac|as|afc|ssc|us)\s+/, '')
+    .replace(/\b(fc|cf|sc|calcio|club)\b/g, '')
     .replace(/[^a-z0-9]/g, '');
   const home = normalizeTeam(match.home_team);
   const away = normalizeTeam(match.away_team);
