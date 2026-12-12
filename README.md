@@ -9,6 +9,9 @@ Piattaforma di ricerca e analisi quantitativa calcistica, con backend FastAPI e 
 | Area | Stato |
 |---|---|
 | FastAPI / React | Presente |
+| Accesso privato | Password + cookie HttpOnly firmato; rate limit login per IP |
+| Protezioni HTTP | CORS allowlist, controllo Origin sulle richieste mutative, security headers e no-store API |
+| Readiness probe | `/ready` verifica la connessione al database |
 | Database SQLAlchemy | Presente; SQLite predefinito e configurabile |
 | Poisson indipendente | Baseline matematica disponibile |
 | Monte Carlo | Simulazione Poisson riproducibile con seed opzionale |

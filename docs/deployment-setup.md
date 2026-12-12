@@ -10,7 +10,7 @@ The backend is private at the application layer. Do not deploy it with missing a
 
 ## 1. Create the backend Web Service
 
-In Render, choose **New → Web Service**, connect `giovix17/betting`, and select branch `infra/render-deployment` while this pull request is being validated.
+In Render, choose **New → Web Service**, connect `giovix17/betting`, and select the validated `main` branch after merging the deployment configuration.
 
 Configure:
 
@@ -35,7 +35,7 @@ Set these in Render → backend service → Environment. Never commit their valu
 | `APP_ENV` | `production` |
 | `DATA_MODE` | `DISABLED` |
 | `DATABASE_URL` | Neon pooled PostgreSQL connection URI (secret) |
-| `APP_LOGIN_PASSWORD` | A long, unique password for your private login (secret) |
+| `APP_LOGIN_PASSWORD` | A unique password of at least 16 characters for your private login (secret) |
 | `SESSION_SECRET` | Random secret of at least 32 characters (secret) |
 | `FRONTEND_ORIGIN` | Exact public HTTPS origin of the Render Static Site, no trailing slash |
 | `CORS_ORIGINS` | Same exact frontend origin, no trailing slash |
@@ -51,7 +51,7 @@ Generate `SESSION_SECRET` locally with a cryptographically secure generator, for
 python -c "import secrets; print(secrets.token_urlsafe(48))"
 ```
 
-The password and session secret are different values. Store both only in Render's secret environment settings.
+The password and session secret are different values. The login password must be at least 16 characters. Store both only in Render's secret environment settings.
 
 ## 2. Create the frontend Static Site
 
@@ -77,6 +77,10 @@ After the Static Site is created, copy its exact HTTPS origin into both `FRONTEN
 - All `/api/*` endpoints require a signed, HTTP-only session cookie.
 - `POST /auth/login` checks the configured password and exact frontend Origin.
 - `POST /auth/logout` clears the cookie; `GET /auth/me` validates the session.
+- Login is throttled after five failed attempts per client IP in a rolling 15-minute window. This process-local limiter must be complemented by edge/WAF rate limiting if multiple backend instances are used.
+- State-changing requests, including logout, require the exact configured Origin.
+- Responses include clickjacking, MIME-sniffing, referrer and permissions protections; API/auth responses are not cacheable.
+- `/ready` checks database connectivity; `/health` remains a lightweight liveness check.
 - Production cookies are Secure, HttpOnly, SameSite=None, and expire after seven days.
 - State-changing API requests require the configured frontend Origin.
 - API documentation routes are disabled in production.

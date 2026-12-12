@@ -3,7 +3,15 @@ from pydantic import BaseModel, Field
 import hmac
 
 from app.config import settings
-from app.security import COOKIE_NAME, SESSION_MAX_AGE, auth_is_configured, create_session_token
+from app.security import (
+    COOKIE_NAME,
+    SESSION_MAX_AGE,
+    auth_is_configured,
+    clear_login_failures,
+    create_session_token,
+    login_retry_after,
+    record_login_failure,
+)
 
 router = APIRouter()
 
@@ -16,6 +24,16 @@ class LoginRequest(BaseModel):
 def login(payload: LoginRequest, request: Request, response: Response):
     if not auth_is_configured():
         raise HTTPException(status_code=503, detail="Authentication is not configured on the server.")
+
+    client_key = request.client.host if request.client else "unknown"
+    retry_after = login_retry_after(client_key)
+    if retry_after:
+        raise HTTPException(
+            status_code=429,
+            detail="Troppi tentativi di accesso. Riprova più tardi.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
     expected_origin = (settings.FRONTEND_ORIGIN or "").rstrip("/")
     allowed = {
         item.strip().rstrip("/")
@@ -26,8 +44,12 @@ def login(payload: LoginRequest, request: Request, response: Response):
         allowed.add(expected_origin)
     if request.headers.get("origin", "").rstrip("/") not in allowed:
         raise HTTPException(status_code=403, detail="Origin not allowed.")
+
     if not hmac.compare_digest(payload.password, settings.APP_LOGIN_PASSWORD or ""):
+        record_login_failure(client_key)
         raise HTTPException(status_code=401, detail="Password non corretta.")
+
+    clear_login_failures(client_key)
     response.set_cookie(
         key=COOKIE_NAME,
         value=create_session_token(),
