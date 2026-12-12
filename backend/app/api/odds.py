@@ -17,7 +17,7 @@ router = APIRouter()
 def get_sisal_odds_board(
     league: str | None = Query(default=None, max_length=100),
     markets: str = Query(
-        default="1x2,ou,btts,dc,ah,eh,corners_1x2,corners_ou,cards_ou,shots_ou,shots_on_target_ou,fouls_ou,offsides_ou",
+        default="1x2",
         max_length=500,
     ),
     limit: int = Query(default=5000, ge=1, le=5000),
