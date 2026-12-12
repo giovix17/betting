@@ -75,12 +75,11 @@ const Matches = () => {
   const visibleOdds = useMemo(() => odds.filter(o => {
     const text = `${o.event} ${o.league ?? ''} ${o.selection} ${o.bookmaker ?? ''}`.toLowerCase();
     return (!query || text.includes(query.toLowerCase()))
-      && (league === 'ALL' || o.league === league)
+      && (league === 'ALL' || league === o.league)
       && (!freshOnly || !o.is_stale)
       && (!italyOnly || o.playable_it === true);
   }).sort((a, b) => sort === 'price' ? b.odds - a.odds
     : sort === 'event' ? a.event.localeCompare(b.event)
-    : sort === 'change' ? (a.age_seconds ?? Number.POSITIVE_INFINITY) - (b.age_seconds ?? Number.POSITIVE_INFINITY)
     : (a.age_seconds ?? Number.POSITIVE_INFINITY) - (b.age_seconds ?? Number.POSITIVE_INFINITY)), [odds, query, league, freshOnly, italyOnly, sort]);
 
   const toggleHistory = async (odd: OddsItem, key: string) => {
@@ -97,10 +96,18 @@ const Matches = () => {
       getOddsHistory(odd.event_id, odd.market, odd.selection),
       getOddsMovement(odd.event_id, odd.market, odd.selection, odd.bookmaker ?? 'sisal'),
     ]);
-    if (results[0].status === 'fulfilled') setHistory(old => ({ ...old, [key]: results[0].value.data.items ?? [] }));
-    else setHistoryError(old => ({ ...old, [key]: (results[0] as PromiseRejectedResult).reason?.response?.data?.detail ?? 'Storico non disponibile.' }));
-    if (results[1].status === 'fulfilled') setMovements(old => ({ ...old, [key]: (results[1].value.data as MovementResponse).items ?? [] }));
-    else setHistoryError(old => ({ ...old, [key]: (results[1] as PromiseRejectedResult).reason?.response?.data?.detail ?? 'Analisi movimenti non disponibile.' }));
+    const historyResult = results[0];
+    const movementResult = results[1];
+    if (historyResult.status === 'fulfilled') {
+      setHistory(old => ({ ...old, [key]: historyResult.value.data.items ?? [] }));
+    } else {
+      setHistoryError(old => ({ ...old, [key]: historyResult.reason?.response?.data?.detail ?? 'Storico non disponibile.' }));
+    }
+    if (movementResult.status === 'fulfilled') {
+      setMovements(old => ({ ...old, [key]: (movementResult.value.data as MovementResponse).items ?? [] }));
+    } else {
+      setHistoryError(old => ({ ...old, [key]: movementResult.reason?.response?.data?.detail ?? 'Analisi movimenti non disponibile.' }));
+    }
     setMovementLoading(old => ({ ...old, [key]: false }));
   };
 
