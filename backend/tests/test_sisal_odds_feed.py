@@ -24,7 +24,10 @@ def test_sisal_feed_normalizes_only_requested_bookmaker_and_playable_prices(monk
             "bookmakers": [
                 {
                     "key": "sisal",
-                    "family": "sisal-platform",
+                    "family": "flutter",
+                    "country": "IT",
+                    "is_exchange": False,
+                    "derived_from": "pokerstars",
                     "playable_it": True,
                     "outcomes": {"HOME": 2.1, "DRAW": 3.2, "AWAY": 3.4},
                     "suspended": ["AWAY"],
@@ -58,6 +61,8 @@ def test_sisal_feed_normalizes_only_requested_bookmaker_and_playable_prices(monk
     assert {item["selection"] for item in result["items"]} == {"HOME", "DRAW"}
     assert all(item["bookmaker"] == "sisal" for item in result["items"])
     assert all(item["is_stale"] is False for item in result["items"])
+    assert all(item["bookmaker_country"] == "IT" for item in result["items"])
+    assert all(item["derived_from"] == "pokerstars" for item in result["items"])
     assert result["rate_limit_remaining"] == "42"
 
 

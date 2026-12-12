@@ -25,7 +25,7 @@ class SisalOddsFeed:
         self,
         sport: str = "calcio",
         league: str | None = None,
-        markets: str = "1x2,ou,btts,dc,ah,eh,corners_1x2,corners_ou,cards_ou,shots_ou,shots_on_target_ou,fouls_ou,offsides_ou",
+        markets: str = "1x2",
         limit: int = 5000,
     ):
         if not 1 <= limit <= 5000:
@@ -96,6 +96,9 @@ class SisalOddsFeed:
                         "odds": price,
                         "bookmaker": book_key,
                         "bookmaker_family": book.get("family"),
+                        "bookmaker_country": book.get("country"),
+                        "is_exchange": bool(book.get("is_exchange", False)),
+                        "derived_from": book.get("derived_from"),
                         "last_update": last_update,
                         "age_seconds": age_seconds,
                         "is_stale": is_stale,
