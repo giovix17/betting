@@ -1,216 +1,247 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { getTodayMatches, getSisalOddsBoard, getOddsHistory, getOddsMovement } from '../services/api';
+import { getCalendar, getSisalOddsBoard } from '../services/api';
 
-type MatchItem = { id: number; competition?: string; season?: string; kickoff?: string; home_team: string; away_team: string; status?: string };
-type CalendarDiagnostics = { requested_date?: string; competitions_requested?: string[]; upstream_match_count?: number; normalized_match_count?: number; records_skipped?: number };
-type OddsItem = { event_id?: string; event: string; league?: string; market: string; line?: number | null; selection: string; odds: number; last_update?: string; age_seconds?: number | null; is_stale?: boolean; bookmaker?: string; bookmaker_country?: string; is_exchange?: boolean; derived_from?: string | null; playable_it?: boolean };
-type HistoryItem = { odds: number; fetched_at?: string; last_update?: string; is_stale?: boolean };
-type MovementItem = { bookmaker: string; market: string; line?: number | null; selection: string; observations: number; opening_odds: number; latest_odds: number; delta: number | null; change_percent: number | null; minimum_odds: number; maximum_odds: number; direction: string; first_seen_at?: string; last_seen_at?: string; latest_derived_from?: string | null; latest_playable_it?: boolean; latest_is_stale?: boolean };
-type MovementResponse = { items?: MovementItem[]; methodology?: string; observations_returned?: number };
-
-const fmtDate = (value?: string) => value ? new Date(value).toLocaleString('it-IT', { dateStyle: 'medium', timeStyle: 'short' }) : 'Orario non disponibile';
-const fmtAge = (seconds?: number | null) => {
-  if (seconds == null || !Number.isFinite(seconds)) return 'Età n/d';
-  if (seconds < 60) return `${Math.max(0, Math.round(seconds))}s`;
-  if (seconds < 3600) return `${Math.floor(seconds / 60)} min`;
-  if (seconds < 86400) return `${Math.floor(seconds / 3600)} h`;
-  return `${Math.floor(seconds / 86400)} gg`;
+type MatchItem = {
+  id: number;
+  competition?: string;
+  competition_code?: string;
+  kickoff?: string;
+  home_team: string;
+  away_team: string;
+  status?: string;
+  home_score?: number | null;
+  away_score?: number | null;
+  matchday?: number | null;
 };
-const movementLabel = (direction: string) => direction === 'shortening' ? 'In calo' : direction === 'drifting' ? 'In aumento' : direction === 'unchanged' ? 'Invariata' : 'Storico insufficiente';
-const movementTone = (direction: string) => direction === 'shortening' ? 'text-amber-300' : direction === 'drifting' ? 'text-sky-300' : direction === 'unchanged' ? 'text-slate-300' : 'text-slate-500';
+type OddsItem = {
+  event_id?: string;
+  event?: string;
+  home_team?: string;
+  away_team?: string;
+  commence_time?: string;
+  league?: string;
+  market?: string;
+  selection: string;
+  odds: number;
+  bookmaker?: string;
+  last_update?: string;
+  age_seconds?: number | null;
+  is_stale?: boolean;
+  playable_it?: boolean;
+};
+type OutcomeQuote = { odds: number; bookmaker: string; updated?: string; age?: number | null };
+type MatchQuotes = Record<'HOME' | 'DRAW' | 'AWAY', OutcomeQuote | null>;
+
+const ITALY_TZ = 'Europe/Rome';
+const formatDay = (value?: string) => value
+  ? new Intl.DateTimeFormat('it-IT', { weekday: 'long', day: '2-digit', month: 'long', timeZone: ITALY_TZ }).format(new Date(value))
+  : 'Data non disponibile';
+const formatKickoff = (value?: string) => value
+  ? new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit', timeZone: ITALY_TZ }).format(new Date(value))
+  : 'Orario n/d';
+const formatUpdated = (value?: string) => value
+  ? new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit', timeZone: ITALY_TZ }).format(new Date(value))
+  : 'Aggiornamento n/d';
+const normalizeTeam = (value?: string) => (value ?? '')
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .toLowerCase()
+  .replace(/^(fc|ac|as|afc|ssc|us)\s+/, '')
+  .replace(/\b(fc|cf|sc|calcio|club)\b/g, '')
+  .replace(/[^a-z0-9]/g, '');
+const outcomeKey = (value: string): 'HOME' | 'DRAW' | 'AWAY' | null => {
+  const key = value.trim().toUpperCase();
+  if (['HOME', '1'].includes(key)) return 'HOME';
+  if (['DRAW', 'X'].includes(key)) return 'DRAW';
+  if (['AWAY', '2'].includes(key)) return 'AWAY';
+  return null;
+};
+const statusLabel = (status?: string) => {
+  const key = (status ?? '').toUpperCase();
+  if (['FINISHED', 'AWARDED'].includes(key)) return 'Terminata';
+  if (['IN_PLAY', 'PAUSED', 'LIVE'].includes(key)) return 'In corso';
+  if (['POSTPONED', 'SUSPENDED'].includes(key)) return 'Rinviata / sospesa';
+  if (['CANCELLED'].includes(key)) return 'Annullata';
+  return 'Programmata';
+};
+
+function findQuotes(match: MatchItem, odds: OddsItem[]): MatchQuotes {
+  const result: MatchQuotes = { HOME: null, DRAW: null, AWAY: null };
+  const home = normalizeTeam(match.home_team);
+  const away = normalizeTeam(match.away_team);
+  const kickoff = match.kickoff ? new Date(match.kickoff).getTime() : null;
+  for (const item of odds) {
+    if (!item.home_team || !item.away_team) continue;
+    if (normalizeTeam(item.home_team) !== home || normalizeTeam(item.away_team) !== away) continue;
+    if (kickoff !== null && item.commence_time) {
+      const quoteTime = new Date(item.commence_time).getTime();
+      if (!Number.isFinite(quoteTime) || Math.abs(quoteTime - kickoff) > 12 * 60 * 60 * 1000) continue;
+    } else {
+      continue;
+    }
+    const selection = outcomeKey(item.selection);
+    const price = Number(item.odds);
+    if (!selection || !Number.isFinite(price) || price <= 1 || item.is_stale === true) continue;
+    const previous = result[selection];
+    if (!previous || price > previous.odds) {
+      result[selection] = {
+        odds: price,
+        bookmaker: item.bookmaker ?? 'Bookmaker n/d',
+        updated: item.last_update,
+        age: item.age_seconds,
+      };
+    }
+  }
+  return result;
+}
+
+const QuoteCell = ({ label, quote }: { label: string; quote: OutcomeQuote | null }) => (
+  <div className="rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-3">
+    <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{label}</div>
+    {quote ? <>
+      <div className="mt-1 text-xl font-bold tabular-nums text-emerald-300">{quote.odds.toFixed(2)}</div>
+      <div className="mt-1 truncate text-[11px] text-slate-400">{quote.bookmaker}</div>
+    </> : <>
+      <div className="mt-1 text-lg font-semibold text-slate-600">—</div>
+      <div className="mt-1 text-[11px] text-slate-600">Non disponibile</div>
+    </>}
+  </div>
+);
 
 const Matches = () => {
   const [matches, setMatches] = useState<MatchItem[]>([]);
-  const [mode, setMode] = useState('—');
-  const [notice, setNotice] = useState('');
-  const [calendarDiagnostics, setCalendarDiagnostics] = useState<CalendarDiagnostics | null>(null);
   const [odds, setOdds] = useState<OddsItem[]>([]);
-  const [oddsNotice, setOddsNotice] = useState('');
-  const [snapshotStats, setSnapshotStats] = useState<{ saved: number; unchanged: number } | null>(null);
+  const [days, setDays] = useState(7);
+  const [search, setSearch] = useState('');
+  const [competition, setCompetition] = useState('ALL');
   const [loadingMatches, setLoadingMatches] = useState(false);
   const [loadingOdds, setLoadingOdds] = useState(false);
-  const [query, setQuery] = useState('');
-  const [league, setLeague] = useState('ALL');
-  const [market, setMarket] = useState('1x2');
-  const [freshOnly, setFreshOnly] = useState(false);
-  const [italyOnly, setItalyOnly] = useState(false);
-  const [sort, setSort] = useState('freshness');
-  const [bookmakerFilter, setBookmakerFilter] = useState('ALL');
-  const [minOdds, setMinOdds] = useState('');
-  const [maxOdds, setMaxOdds] = useState('');
-  const [unknownOriginOnly, setUnknownOriginOnly] = useState(false);
-  const [history, setHistory] = useState<Record<string, HistoryItem[]>>({});
-  const [movements, setMovements] = useState<Record<string, MovementItem[]>>({});
-  const [expanded, setExpanded] = useState<string | null>(null);
-  const [historyError, setHistoryError] = useState<Record<string, string>>({});
-  const [movementLoading, setMovementLoading] = useState<Record<string, boolean>>({});
+  const [calendarError, setCalendarError] = useState('');
+  const [oddsError, setOddsError] = useState('');
+  const [calendarMeta, setCalendarMeta] = useState<{ date_from?: string; date_to?: string; source?: string; coverage_note?: string; diagnostics?: any }>({});
+  const [lastRefresh, setLastRefresh] = useState('');
 
-  const loadMatches = useCallback(async () => {
-    setLoadingMatches(true); setNotice('');
+  const loadCalendar = useCallback(async () => {
+    setLoadingMatches(true);
+    setCalendarError('');
     try {
-      const res = await getTodayMatches();
-      setMatches(res.data.items ?? []);
-      setMode(res.data.data_mode ?? 'LIVE');
-      setNotice(res.data.warning ?? res.data.message ?? res.data.coverage_note ?? '');
-      setCalendarDiagnostics(res.data.diagnostics ?? null);
-    } catch (e: any) {
-      setMatches([]); setCalendarDiagnostics(null);
-      setNotice(e?.response?.data?.detail ?? 'Calendario non raggiungibile.');
-    } finally { setLoadingMatches(false); }
-  }, []);
+      const response = await getCalendar(days);
+      const items = (response.data.items ?? []) as MatchItem[];
+      setMatches(items);
+      setCalendarMeta(response.data);
+    } catch (error: any) {
+      setMatches([]);
+      setCalendarError(error?.response?.data?.detail ?? error?.message ?? 'Calendario non raggiungibile.');
+    } finally {
+      setLoadingMatches(false);
+      setLastRefresh(new Date().toLocaleTimeString('it-IT'));
+    }
+  }, [days]);
 
   const loadOdds = useCallback(async () => {
-    setLoadingOdds(true); setOddsNotice('');
+    setLoadingOdds(true);
+    setOddsError('');
     try {
-      const res = await getSisalOddsBoard(undefined, market, 5000);
-      setOdds(res.data.items ?? []);
-      setOddsNotice(res.data.license_notice ?? '');
-      setSnapshotStats({ saved: Number(res.data.snapshots_saved ?? 0), unchanged: Number(res.data.snapshots_skipped_unchanged ?? 0) });
-    } catch (e: any) {
-      setOdds([]); setSnapshotStats(null);
-      setOddsNotice(e?.response?.data?.detail ?? 'Feed quote non raggiungibile.');
-    } finally { setLoadingOdds(false); }
-  }, [market]);
+      const response = await getSisalOddsBoard(undefined, '1x2', 1000);
+      setOdds((response.data.items ?? []) as OddsItem[]);
+      if (response.data.mock) setOddsError('Feed sintetico: non usare queste quote.');
+    } catch (error: any) {
+      setOdds([]);
+      setOddsError(error?.response?.data?.detail ?? error?.message ?? 'Feed quote non raggiungibile.');
+    } finally {
+      setLoadingOdds(false);
+    }
+  }, []);
 
-  useEffect(() => { void loadMatches(); }, [loadMatches]);
+  useEffect(() => { void loadCalendar(); }, [loadCalendar]);
   useEffect(() => { void loadOdds(); }, [loadOdds]);
 
-  const leagues = useMemo(() => Array.from(new Set(odds.map(o => o.league).filter(Boolean) as string[])).sort(), [odds]);
-  const bookmakers = useMemo(() => Array.from(new Set(odds.map(o => o.bookmaker).filter(Boolean) as string[])).sort(), [odds]);
-  const resetFilters = () => { setQuery(''); setLeague('ALL'); setBookmakerFilter('ALL'); setFreshOnly(false); setItalyOnly(false); setUnknownOriginOnly(false); setMinOdds(''); setMaxOdds(''); setSort('freshness'); };
-  const exportVisibleOdds = () => {
-    const headers = ['evento','competizione','mercato','linea','selezione','quota','bookmaker','paese','origine','aggiornamento','eta_secondi','stale','giocabile_it_dichiarato'];
-    const rows = visibleOdds.map(o => [o.event,o.league ?? '',o.market,o.line ?? '',o.selection,o.odds,o.bookmaker ?? '',o.bookmaker_country ?? '',o.derived_from ?? '',o.last_update ?? '',o.age_seconds ?? '',Boolean(o.is_stale),o.playable_it === true]);
-    const csv = [headers, ...rows].map(row => row.map(value => {
-      const raw = String(value);
-      const safe = /^[=+@\t\r-]/.test(raw) ? "'" + raw : raw;
-      return '"' + safe.replace(/"/g, '""') + '"';
-    }).join(',')).join('\r\n');
-    const blob = new Blob(["\uFEFF" + csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob); const link = document.createElement('a');
-    link.href = url; link.download = `betting-match-center-${new Date().toISOString().slice(0,10)}.csv`;
-    document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url);
-  };
-  const visibleOdds = useMemo(() => odds.filter(o => {
-    const text = `${o.event} ${o.league ?? ''} ${o.selection} ${o.bookmaker ?? ''}`.toLowerCase();
-    const price = Number(o.odds);
-    const validPrice = Number.isFinite(price) && price > 1;
-    const min = minOdds.trim() === '' ? null : Number(minOdds);
-    const max = maxOdds.trim() === '' ? null : Number(maxOdds);
-    return validPrice
-      && (!query || text.includes(query.toLowerCase()))
-      && (league === 'ALL' || league === o.league)
-      && (bookmakerFilter === 'ALL' || bookmakerFilter === (o.bookmaker ?? ''))
-      && (!freshOnly || !o.is_stale)
-      && (!italyOnly || o.playable_it === true)
-      && (!unknownOriginOnly || !o.derived_from)
-      && (min === null || (Number.isFinite(min) && price >= min))
-      && (max === null || (Number.isFinite(max) && price <= max));
-  }).sort((a, b) => sort === 'price' ? b.odds - a.odds
-    : sort === 'price-asc' ? a.odds - b.odds
-    : sort === 'event' ? a.event.localeCompare(b.event)
-    : sort === 'oldest' ? (b.age_seconds ?? -1) - (a.age_seconds ?? -1)
-    : (a.age_seconds ?? Number.POSITIVE_INFINITY) - (b.age_seconds ?? Number.POSITIVE_INFINITY)), [odds, query, league, bookmakerFilter, freshOnly, italyOnly, unknownOriginOnly, minOdds, maxOdds, sort]);
+  const competitions = useMemo(
+    () => Array.from(new Set(matches.map(item => item.competition).filter(Boolean) as string[])).sort(),
+    [matches],
+  );
+  const visibleMatches = useMemo(() => matches
+    .filter(match => competition === 'ALL' || match.competition === competition)
+    .filter(match => !search || `${match.home_team} ${match.away_team} ${match.competition ?? ''}`.toLowerCase().includes(search.toLowerCase()))
+    .sort((a, b) => (a.kickoff ?? '').localeCompare(b.kickoff ?? '')),
+  [matches, competition, search]);
+  const matchedQuoteEvents = useMemo(() => {
+    let count = 0;
+    for (const match of visibleMatches) {
+      const q = findQuotes(match, odds);
+      if (q.HOME || q.DRAW || q.AWAY) count += 1;
+    }
+    return count;
+  }, [visibleMatches, odds]);
+  const freshOdds = odds.filter(item => item.is_stale !== true).length;
+  const staleOdds = odds.length - freshOdds;
 
-  const toggleHistory = async (odd: OddsItem, key: string) => {
-    if (expanded === key) { setExpanded(null); return; }
-    setExpanded(key);
-    if (history[key] || movements[key]) return;
-    if (!odd.event_id) {
-      setHistoryError(old => ({ ...old, [key]: 'Il feed non ha fornito un ID evento: storico non interrogabile.' }));
-      return;
-    }
-    setMovementLoading(old => ({ ...old, [key]: true }));
-    setHistoryError(old => ({ ...old, [key]: '' }));
-    const results = await Promise.allSettled([
-      getOddsHistory(odd.event_id, odd.market, odd.selection),
-      getOddsMovement(odd.event_id, odd.market, odd.selection, odd.bookmaker ?? 'sisal'),
-    ]);
-    const historyResult = results[0];
-    const movementResult = results[1];
-    if (historyResult.status === 'fulfilled') {
-      setHistory(old => ({ ...old, [key]: historyResult.value.data.items ?? [] }));
-    } else {
-      setHistoryError(old => ({ ...old, [key]: historyResult.reason?.response?.data?.detail ?? 'Storico non disponibile.' }));
-    }
-    if (movementResult.status === 'fulfilled') {
-      setMovements(old => ({ ...old, [key]: (movementResult.value.data as MovementResponse).items ?? [] }));
-    } else {
-      setHistoryError(old => ({ ...old, [key]: movementResult.reason?.response?.data?.detail ?? 'Analisi movimenti non disponibile.' }));
-    }
-    setMovementLoading(old => ({ ...old, [key]: false }));
-  };
+  return <div className="space-y-6">
+    <section className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
+      <div>
+        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-cyan-400">Live football workspace</p>
+        <h1 className="mt-2 text-3xl font-bold tracking-tight text-white">Centro Partite</h1>
+        <p className="mt-2 max-w-3xl text-sm text-slate-400">Calendario ordinato, orari italiani e migliori quote osservate per ogni incontro. Nessun dato viene inventato.</p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button className="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-200 hover:bg-slate-800" onClick={() => void loadCalendar()} disabled={loadingMatches}>{loadingMatches ? 'Carico calendario…' : 'Aggiorna partite'}</button>
+        <button className="rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-500" onClick={() => void loadOdds()} disabled={loadingOdds}>{loadingOdds ? 'Carico quote…' : 'Aggiorna quote'}</button>
+      </div>
+    </section>
 
-  const groupedMatches = [...matches].sort((a, b) => (a.kickoff ?? '').localeCompare(b.kickoff ?? ''));
-  const staleCount = odds.filter(o => o.is_stale).length;
-  const invalidOddsCount = odds.filter(o => !Number.isFinite(Number(o.odds)) || Number(o.odds) <= 1).length;
-  const italyCount = odds.filter(o => o.playable_it === true).length;
-  const unknownOriginCount = odds.filter(o => !o.derived_from).length;
-  const eventCount = new Set(odds.map(o => o.event_id).filter(Boolean)).size;
-  return <div className="space-y-7">
-    <section className="flex flex-wrap items-end justify-between gap-3">
-      <div><p className="eyebrow">Live data workspace</p><h1 className="page-title">Match Center</h1><p className="mt-2 text-sm text-slate-400">Calendario, mercato e movimenti osservati con controlli di qualità e provenienza.</p></div>
-      <div className="flex gap-2"><button onClick={() => void loadMatches()} disabled={loadingMatches} className="btn-secondary">{loadingMatches ? 'Aggiornamento…' : '↻ Calendario'}</button><button onClick={() => void loadOdds()} disabled={loadingOdds} className="btn-primary">{loadingOdds ? 'Aggiornamento…' : '↻ Quote'}</button></div>
+    <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4"><div className="text-xs text-slate-500">Partite nel periodo</div><div className="mt-2 text-3xl font-bold tabular-nums">{matches.length}</div><div className="mt-1 text-xs text-slate-500">{calendarMeta.date_from ?? '—'} → {calendarMeta.date_to ?? '—'}</div></div>
+      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4"><div className="text-xs text-slate-500">Incontri con quote abbinate</div><div className="mt-2 text-3xl font-bold tabular-nums">{matchedQuoteEvents}</div><div className="mt-1 text-xs text-slate-500">Abbinamento squadre + orario</div></div>
+      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4"><div className="text-xs text-slate-500">Quote ricevute</div><div className="mt-2 text-3xl font-bold tabular-nums">{odds.length}</div><div className="mt-1 text-xs text-slate-500">{freshOdds} recenti · {staleOdds} obsolete / non verificate</div></div>
+      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4"><div className="text-xs text-slate-500">Ultimo aggiornamento</div><div className="mt-2 text-2xl font-bold tabular-nums">{lastRefresh || '—'}</div><div className="mt-1 text-xs text-slate-500">Ora locale del browser</div></div>
     </section>
-    <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-      <div className="metric-card"><span>Partite calendario</span><strong>{matches.length}</strong><small>Risposta provider</small></div>
-      <div className="metric-card"><span>Eventi nel feed</span><strong>{eventCount}</strong><small>ID evento distinti</small></div>
-      <div className="metric-card"><span>Selezioni quote</span><strong>{odds.length}</strong><small>Righe ricevute</small></div>
-      <div className="metric-card"><span>Quote stale</span><strong className={staleCount ? 'text-amber-300' : 'text-emerald-300'}>{staleCount}</strong><small>Timestamp oltre soglia o assente</small></div>
-      <div className="metric-card"><span>Giocabilità IT dichiarata</span><strong>{italyCount}</strong><small>Non equivale a verifica indipendente</small></div>
-    </section>
-    {notice && <div role="status" className="notice-warning">{notice}</div>}
-    <section className="panel space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="section-title">Calendario partite</h2><p className="text-xs text-slate-500">Orari visualizzati nel fuso locale del browser.</p></div><span className="pill-neutral">{groupedMatches.length} eventi</span></div>
-      {groupedMatches.length ? <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">{groupedMatches.map(m => <article key={m.id} className="rounded-xl border border-slate-800 bg-slate-950/50 p-4"><div className="flex justify-between gap-2 text-xs text-slate-500"><span>{m.competition ?? 'Competizione n/d'}</span><span>{m.status ?? 'Status n/d'}</span></div><div className="my-3 font-semibold">{m.home_team}<span className="mx-2 text-slate-600">vs</span>{m.away_team}</div><div className="text-xs text-slate-400">{fmtDate(m.kickoff)}</div></article>)}</div> : <div className="empty-state">{loadingMatches ? 'Caricamento calendario…' : calendarDiagnostics ? `La fonte ha restituito zero partite per il ${calendarDiagnostics.requested_date ?? 'giorno richiesto'}. Eventi upstream: ${calendarDiagnostics.upstream_match_count ?? 0}; record validi normalizzati: ${calendarDiagnostics.normalized_match_count ?? 0}; record scartati: ${calendarDiagnostics.records_skipped ?? 0}. Competizioni: ${(calendarDiagnostics.competitions_requested ?? []).join(', ') || 'tutte'}.` : 'Nessuna partita restituita dalla fonte. Non vengono inseriti eventi fittizi.'}</div>}
-    </section>
-    <section className="panel space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="section-title">Quote · feed ODSS</h2><p className="mt-1 text-xs text-slate-500">Bookmaker dichiarato, origine e giocabilità sono campi distinti del feed.</p></div><span className="pill-neutral">{visibleOdds.length} / {odds.length} righe</span></div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        <label className="field-label lg:col-span-2">Cerca evento / squadra<input className="field-input" value={query} onChange={e => setQuery(e.target.value)} placeholder="Es. Inter, Premier League…" /></label>
-        <label className="field-label">Competizione<select className="field-input" value={league} onChange={e => setLeague(e.target.value)}><option value="ALL">Tutte</option>{leagues.map(l => <option key={l}>{l}</option>)}</select></label>
-        <label className="field-label">Mercato<select className="field-input" value={market} onChange={e => setMarket(e.target.value)}><option value="1x2">1X2</option><option value="over_under">Over / Under</option><option value="btts">Goal / No Goal</option><option value="double_chance">Doppia chance</option></select></label>
-        <label className="field-label">Bookmaker<select className="field-input" value={bookmakerFilter} onChange={e => setBookmakerFilter(e.target.value)}><option value="ALL">Tutti</option>{bookmakers.map(b => <option key={b} value={b}>{b}</option>)}</select></label>
-        <label className="field-label">Quota minima<input className="field-input" type="number" min="1.01" step="0.01" value={minOdds} onChange={e => setMinOdds(e.target.value)} placeholder="Es. 1.50" /></label>
-        <label className="field-label">Quota massima<input className="field-input" type="number" min="1.01" step="0.01" value={maxOdds} onChange={e => setMaxOdds(e.target.value)} placeholder="Es. 3.00" /></label>
-        <label className="field-label">Ordina<select className="field-input" value={sort} onChange={e => setSort(e.target.value)}><option value="freshness">Più recenti</option><option value="oldest">Meno recenti</option><option value="price">Quota più alta</option><option value="price-asc">Quota più bassa</option><option value="event">Evento A-Z</option></select></label>
+
+    {(calendarError || oddsError) && <div role="alert" className="space-y-1 rounded-xl border border-amber-800/70 bg-amber-950/30 p-4 text-sm text-amber-200">{calendarError && <p><strong>Calendario:</strong> {calendarError}</p>}{oddsError && <p><strong>Quote:</strong> {oddsError}</p>}</div>}
+
+    <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-4 sm:p-5">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+        <div><h2 className="text-lg font-semibold text-white">Programma delle partite</h2><p className="mt-1 text-xs text-slate-500">Fuso orario: Europe/Rome · ordinamento per calcio d'inizio</p></div>
+        <div className="grid gap-2 sm:grid-cols-3">
+          <label className="text-xs text-slate-400">Orizzonte<select className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" value={days} onChange={event => setDays(Number(event.target.value))}><option value={3}>Prossimi 3 giorni</option><option value={7}>Prossimi 7 giorni</option><option value={14}>Prossimi 14 giorni</option></select></label>
+          <label className="text-xs text-slate-400">Competizione<select className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" value={competition} onChange={event => setCompetition(event.target.value)}><option value="ALL">Tutte</option>{competitions.map(value => <option key={value} value={value}>{value}</option>)}</select></label>
+          <label className="text-xs text-slate-400">Cerca squadra<input className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-600" value={search} onChange={event => setSearch(event.target.value)} placeholder="Es. Inter, Roma…" /></label>
+        </div>
       </div>
-      <div className="flex flex-wrap gap-4 text-sm text-slate-300">
-        <label className="flex items-center gap-2"><input type="checkbox" checked={freshOnly} onChange={e => setFreshOnly(e.target.checked)} className="accent-blue-500" />Solo quote non stale</label>
-        <label className="flex items-center gap-2"><input type="checkbox" checked={italyOnly} onChange={e => setItalyOnly(e.target.checked)} className="accent-blue-500" />Solo giocabilità IT dichiarata</label>
-        <label className="flex items-center gap-2"><input type="checkbox" checked={unknownOriginOnly} onChange={e => setUnknownOriginOnly(e.target.checked)} className="accent-blue-500" />Solo origine non dichiarata</label>
-        <button type="button" className="btn-secondary" onClick={resetFilters}>Azzera filtri</button>
-        <button type="button" className="btn-secondary" onClick={exportVisibleOdds} disabled={!visibleOdds.length}>Esporta CSV ({visibleOdds.length})</button>
-      </div>
-      <div className="flex flex-wrap gap-3 text-xs text-slate-500">
-        <span>{staleCount} stale</span><span>{italyCount} dichiarate giocabili IT</span><span>{unknownOriginCount} senza origine dichiarata</span><span>{invalidOddsCount} quote non valide escluse</span>
-        {snapshotStats && <span>{snapshotStats.saved} nuove osservazioni salvate · {snapshotStats.unchanged} invariati ignorati</span>}
-      </div>
-      {oddsNotice && <p className="text-xs text-slate-400">{oddsNotice}</p>}
-      <div className="overflow-x-auto"><table className="data-table min-w-[1080px]"><thead><tr><th>Evento</th><th>Mercato</th><th>Esito</th><th>Quota</th><th>Bookmaker / origine</th><th>Aggiornata</th><th>Età</th><th>Qualità</th><th>Analisi</th></tr></thead><tbody>
-        {visibleOdds.map((o, i) => {
-          const key = `${o.event_id ?? o.event}-${o.market}-${o.selection}-${i}`;
-          const provenanceWarning = Boolean(o.derived_from && o.bookmaker && o.derived_from.toLowerCase() !== o.bookmaker.toLowerCase());
-          return <React.Fragment key={key}>
-            <tr><td className="font-medium">{o.event}<small className="block text-slate-500">{o.league ?? 'Competizione n/d'}</small></td><td>{o.market}{o.line != null ? ` ${o.line}` : ''}</td><td>{o.selection}</td><td className="font-mono font-semibold text-blue-200">{Number(o.odds).toFixed(2)}</td>
-              <td><div>{o.bookmaker?.toUpperCase() ?? 'n/d'} · {o.bookmaker_country ?? 'paese n/d'}</div><small className="text-slate-500">{o.derived_from ? `Origine: ${o.derived_from}` : 'Origine non dichiarata'}{o.is_exchange ? ' · Exchange' : ''}</small>{provenanceWarning && <small className="block text-amber-300">Bookmaker e origine differiscono</small>}<small className={o.playable_it === true ? 'block text-emerald-300' : 'block text-slate-500'}>{o.playable_it === true ? 'Giocabilità IT dichiarata dal feed' : 'Giocabilità IT non verificata'}</small></td>
-              <td className="text-xs">{fmtDate(o.last_update)}</td><td className="text-xs">{fmtAge(o.age_seconds)}</td><td><span className={o.is_stale || o.age_seconds == null ? 'pill-warning' : 'pill-success'}>{o.is_stale ? 'STALE' : o.age_seconds == null ? 'ETÀ N/D' : 'RECENTE'}</span></td>
-              <td><button className="btn-compact" onClick={() => void toggleHistory(o, key)}>{expanded === key ? 'Chiudi' : 'Movimenti'}</button></td></tr>
-            {expanded === key && <tr><td colSpan={9} className="bg-slate-950/70 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2"><div className="text-sm font-semibold">Analisi storica osservata · {o.event} · {o.selection}</div><span className="text-xs text-slate-500">Evento ID: {o.event_id ?? 'non disponibile'}</span></div>
-              <p className="mt-1 text-xs text-slate-500">La prima osservazione salvata non è necessariamente l'apertura del mercato. Nessuna variazione viene stimata senza almeno due rilevazioni.</p>
-              {movementLoading[key] && <p className="mt-3 text-sm text-slate-400">Caricamento storico e movimenti…</p>}
-              {historyError[key] && <p role="alert" className="mt-2 text-xs text-amber-300">{historyError[key]}</p>}
-              {(movements[key] ?? []).length > 0 && <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{movements[key].map((m, j) => <div key={j} className="rounded-xl border border-slate-800 bg-slate-900/70 p-3"><div className="text-xs text-slate-500">{m.bookmaker.toUpperCase()} · {m.market} · {m.selection}</div><div className={`mt-2 text-sm font-semibold ${movementTone(m.direction)}`}>{movementLabel(m.direction)}</div><div className="mt-1 font-mono text-lg">{Number(m.latest_odds).toFixed(2)}{m.change_percent != null && <span className="ml-2 text-xs">({m.change_percent > 0 ? '+' : ''}{m.change_percent.toFixed(2)}%)</span>}</div><div className="mt-2 grid grid-cols-2 gap-2 text-xs text-slate-400"><span>Prima vista: {Number(m.opening_odds).toFixed(2)}</span><span>Ultima: {m.latest_odds.toFixed(2)}</span><span>Min / max: {Number(m.minimum_odds).toFixed(2)} / {Number(m.maximum_odds).toFixed(2)}</span><span>Osservazioni: {m.observations}</span></div><div className="mt-2 text-[11px] text-slate-500">{fmtDate(m.first_seen_at)} → {fmtDate(m.last_seen_at)}</div>{m.latest_is_stale && <div className="mt-2 text-xs text-amber-300">Ultima osservazione stale</div>}</div>)}</div>}
-              {!movementLoading[key] && !(movements[key] ?? []).length && !historyError[key] && <p className="mt-3 text-sm text-slate-500">Nessun movimento calcolabile per questa selezione: servono almeno due osservazioni salvate.</p>}
-              {(history[key] ?? []).length > 0 && <div className="mt-4"><div className="text-xs font-semibold text-slate-400">Osservazioni recenti</div><div className="mt-2 flex flex-wrap gap-2">{history[key].slice().reverse().map((h, j) => <span key={j} className="rounded-lg border border-slate-700 px-3 py-2 text-xs">{h.odds.toFixed(2)} · {fmtDate(h.fetched_at)}{h.is_stale ? ' · stale' : ''}</span>)}</div></div>}
-            </td></tr>}
-          </React.Fragment>;
+
+      <div className="mt-4 space-y-3">
+        {loadingMatches && !matches.length && <div className="rounded-xl border border-slate-800 p-8 text-center text-sm text-slate-400">Caricamento calendario reale…</div>}
+        {!loadingMatches && !calendarError && !visibleMatches.length && <div className="rounded-xl border border-dashed border-slate-700 p-8 text-center"><div className="text-base font-semibold text-white">Nessuna partita trovata nel periodo</div><p className="mt-2 text-sm text-slate-400">La fonte gratuita potrebbe non coprire tutte le competizioni o non avere ancora il calendario aggiornato. Prova ad ampliare il periodo o controlla la copertura della chiave.</p>{calendarMeta.diagnostics && <p className="mt-3 text-xs text-slate-500">Richiesti {calendarMeta.diagnostics.competitions_requested?.join(', ')} · ricevuti {calendarMeta.diagnostics.upstream_match_count ?? 0} · validi {calendarMeta.diagnostics.normalized_match_count ?? 0}</p>}</div>}
+        {visibleMatches.map(match => {
+          const quotes = findQuotes(match, odds);
+          const kickoff = match.kickoff ? new Date(match.kickoff) : null;
+          return <article key={match.id} className="rounded-2xl border border-slate-800 bg-[#0b1220] p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+              <div className="flex flex-wrap items-center gap-2"><span className="rounded-md bg-slate-800 px-2 py-1 text-xs font-medium text-slate-300">{match.competition ?? 'Competizione n/d'}</span>{match.matchday ? <span className="text-xs text-slate-500">Giornata {match.matchday}</span> : null}<span className="text-xs text-slate-500">{statusLabel(match.status)}</span></div>
+              <div className="text-right"><div className="text-sm font-bold text-cyan-300">{formatKickoff(match.kickoff)}</div><div className="text-xs capitalize text-slate-500">{formatDay(match.kickoff)}</div></div>
+            </div>
+            <div className="grid items-center gap-3 py-4 md:grid-cols-[1fr_auto_1fr]">
+              <div className="text-lg font-semibold text-white md:text-right">{match.home_team}</div>
+              <div className="text-center text-xs font-semibold uppercase tracking-widest text-slate-600">{match.status?.toLowerCase() === 'finished' && match.home_score != null ? <span className="text-xl tabular-nums text-white">{match.home_score} – {match.away_score ?? '—'}</span> : 'VS'}</div>
+              <div className="text-lg font-semibold text-white">{match.away_team}</div>
+            </div>
+            <div className="mb-2 flex items-center justify-between gap-2"><h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">Migliori quote 1X2 ricevute</h3><span className="text-[11px] text-slate-600">Solo prezzi recenti · {quotes.HOME || quotes.DRAW || quotes.AWAY ? 'confronto disponibile' : 'nessun prezzo abbinato'}</span></div>
+            <div className="grid grid-cols-3 gap-2"><QuoteCell label="1 · Casa" quote={quotes.HOME}/><QuoteCell label="X · Pareggio" quote={quotes.DRAW}/><QuoteCell label="2 · Trasferta" quote={quotes.AWAY}/></div>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500"><span>Fonte calendario: football-data.org</span><span>{quotes.HOME || quotes.DRAW || quotes.AWAY ? 'Fonte quote: ODSS · bookmaker indicato per ciascun esito' : 'Quote non disponibili o non abbinabili con certezza'}</span></div>
+          </article>;
         })}
-        {!visibleOdds.length && <tr><td colSpan={9} className="p-8 text-center text-slate-500">{loadingOdds ? 'Caricamento quote…' : 'Nessuna quota corrisponde ai filtri selezionati.'}</td></tr>}
-      </tbody></table></div>
-      <p className="text-xs text-slate-600">Le informazioni sono descrittive. L'origine dichiarata dal feed non certifica l'accessibilità della quota presso un operatore italiano.</p>
+      </div>
+    </section>
+
+    <section className="rounded-2xl border border-slate-800 bg-slate-900/40 p-4 sm:p-5">
+      <h2 className="font-semibold text-white">Copertura informativa: cosa sappiamo davvero</h2>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="rounded-xl bg-slate-950/70 p-3"><div className="text-xs text-emerald-300">Disponibile</div><div className="mt-1 text-sm font-medium">Calendario, orario, competizione e risultati</div><p className="mt-1 text-xs text-slate-500">football-data.org · piano gratuito, dati talvolta ritardati.</p></div>
+        <div className="rounded-xl bg-slate-950/70 p-3"><div className="text-xs text-emerald-300">Se il feed restituisce dati</div><div className="mt-1 text-sm font-medium">Quote 1X2 e bookmaker</div><p className="mt-1 text-xs text-slate-500">ODSS è un aggregatore indipendente, non API ufficiale Sisal.</p></div>
+        <div className="rounded-xl bg-slate-950/70 p-3"><div className="text-xs text-amber-300">Non coperto dalla fonte attuale</div><div className="mt-1 text-sm font-medium">Formazioni, indisponibili e xG</div><p className="mt-1 text-xs text-slate-500">Non verranno mostrati valori inventati o ricostruiti.</p></div>
+        <div className="rounded-xl bg-slate-950/70 p-3"><div className="text-xs text-amber-300">Da integrare</div><div className="mt-1 text-sm font-medium">Forma recente e statistiche squadra</div><p className="mt-1 text-xs text-slate-500">Richiede endpoint aggiuntivi o dataset pubblici con licenza compatibile.</p></div>
+      </div>
     </section>
   </div>;
 };
+
 export default Matches;
