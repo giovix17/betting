@@ -41,3 +41,25 @@ def test_provider_network_errors_return_safe_message():
         "status": "error",
         "message": "Provider temporaneamente irraggiungibile.",
     }
+
+
+
+def test_data_status_reports_dossier_provider_configuration_and_budget(monkeypatch):
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.database.models import Base
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    monkeypatch.setattr(operations.settings, "API_FOOTBALL_KEY", "configured-test-key")
+    with Session(engine) as db:
+        result = operations.get_data_status(db)
+
+    dossier = result["providers"]["pre_match_dossier"]
+    assert dossier["provider"] == "API-Football v3"
+    assert dossier["status"] == "configured_not_probed"
+    assert dossier["quota_policy"]["estimated_provider_calls_per_dossier"] == 7
+    assert dossier["quota_policy"]["maximum_dossiers_per_process_day"] == 10
+    assert dossier["quota_policy"]["automatic_polling"] is False
+    assert result["capabilities"]["value_scanner_enabled"] is False
+    engine.dispose()

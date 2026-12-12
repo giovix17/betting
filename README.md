@@ -18,6 +18,7 @@ Piattaforma di ricerca e analisi quantitativa calcistica, con backend FastAPI e 
 | Dixon-Coles MLE | Implementato come funzione di fit/predizione; richiede storico verificato e non è ancora collegato allo scanner |
 | Ensemble calibrato | Non disponibile |
 | Feed partite LIVE | Adapter football-data.org v4 pronto; richiede API key |
+| Dossier prepartita | API-Football v3 on-demand: formazioni, indisponibili, precedenti, classifiche e statistiche quando coperti dal piano; richiede `API_FOOTBALL_KEY` |
 | Quote Sisal LIVE | Adapter odss-api.com pronto; richiede ODDS_API_KEY; snapshot e storico locale |
 | Value Scanner | Fail-closed fino a dati reali e probabilità validate |
 | Bet Builder | Disabilitato finché non esistono selezioni verificate e correlazioni modellate |
@@ -38,6 +39,7 @@ Le impostazioni sono caricate tramite Pydantic Settings. Conserva i segreti escl
 - DATA_MODE=DISABLED (predefinito): nessun dato sintetico e nessuna integrazione live non implementata.
 - DATA_MODE=MOCK: abilita dati sintetici esclusivamente per sviluppo/demo. Le risposte sono etichettate come MOCK.
 - DATA_MODE=LIVE: usa football-data.org v4 per fixtures e risultati quando FOOTBALL_DATA_API_KEY è configurata. Il provider non fornisce quote, xG, infortuni o formazioni.
+- API_FOOTBALL_KEY: abilita il dossier prepartita `/api/dossier/{match_id}`. Il client richiede una corrispondenza esatta delle squadre e dell’evento prima di associare i dati; non inventa formazioni, indisponibili o statistiche mancanti. La raccolta è solo su richiesta, cache 6 ore, budget prudenziale di 7 chiamate per dossier e massimo 10 dossier completi al giorno per processo. Il piano gratuito API-Football dichiara 100 richieste/giorno: la quota effettiva e la copertura vanno verificate nel dashboard del provider.
 - ODDS_API_KEY: abilita /api/odds/board con quote Sisal IT tramite l’aggregatore indipendente odss-api.com. Il provider non è affiliato a Sisal; il piano Free consente 500 richieste/mese per uso interno personale, senza redistribuzione. Verifica la licenza prima di esporre dati o segnali a terzi.
 - GEMINI_API_KEY: non utilizzata dall'applicazione. Gemini è disabilitato intenzionalmente perché non è possibile verificare dal backend se il progetto Google abbia la fatturazione attiva.
 - OPENROUTER_API_KEY (opzionale): unico provider AI utilizzato. Sono ammessi esclusivamente `openrouter/free` e modelli con suffisso `:free`; i modelli a pagamento sono bloccati. OpenRouter dichiara il router `openrouter/free` a costo zero, con limiti e disponibilità variabili.
@@ -96,4 +98,4 @@ Il backend usa SQLite in locale. Per un ambiente persistente serve PostgreSQL e 
 
 ### Free match intelligence coverage
 
-The Match Center can retrieve upcoming fixtures for a 1–15 day window and, on explicit user action, league standings and the provider-supplied recent-form string from football-data.org. The free plan includes fixtures, delayed schedules/results and league tables for its supported competitions; it does not include xG, injuries or confirmed lineups. These remain unavailable until a separate compatible free source is configured. Standings are cached in-process for six hours to reduce API usage.
+The Match Center can retrieve upcoming fixtures for a 1–15 day window and, on explicit user action, league standings and the provider-supplied recent-form string from football-data.org. The pre-match dossier optionally uses API-Football v3 through `API_FOOTBALL_KEY` for fixture matching, team statistics, head-to-head, standings, injuries and published lineups when the selected competition and fixture are covered. API-Football requests are made only when the user explicitly generates a dossier; the current client estimates seven provider calls per complete dossier, applies a six-hour in-process cache and caps itself at ten complete dossiers per process day. The free API-Football plan advertises 100 requests/day, so actual use must remain within the account quota. No xG is synthesized. The operations panel reports credential configuration separately from verified provider reachability.

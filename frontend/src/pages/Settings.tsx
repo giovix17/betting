@@ -18,6 +18,7 @@ type DataStatus = {
   providers?: {
     fixtures_and_results?: { provider?: string; status?: string; coverage?: string; competitions_requested?: string[] };
     sisal_odds?: { provider?: string; status?: string; bookmakers_requested?: string[]; license_note?: string };
+    pre_match_dossier?: { provider?: string; status?: string; coverage_note?: string; quota_policy?: { estimated_provider_calls_per_dossier?: number; maximum_dossiers_per_process_day?: number; cache_ttl_seconds?: number; automatic_polling?: boolean } };
   };
   stored_data?: {
     matches?: number;
@@ -169,7 +170,7 @@ const Settings = () => {
       <p className="mt-1 text-xs text-slate-500">“Configurato · non verificato” significa che la credenziale esiste, non che il provider sia raggiungibile o abbia restituito dati.</p>
       <div className="mt-3">
         <StatusRow label="Backend API" value={health.status === 'ok' ? 'Raggiungibile' : 'Non confermata'} />
-        <StatusRow label="API-Football" value={health.api_football_configured ? 'Chiave configurata' : 'Chiave mancante'} detail="La presenza della chiave non certifica la copertura o la validità dei dati." />
+        <StatusRow label={providers.pre_match_dossier?.provider ?? "API-Football"} value={statusLabel(providers.pre_match_dossier?.status ?? (health.api_football_configured ? "configured_not_probed" : "missing_credentials"))} detail={(providers.pre_match_dossier?.coverage_note ?? "Dossier prepartita: dati disponibili solo se restituiti dal provider.") + " · Budget: " + (providers.pre_match_dossier?.quota_policy?.estimated_provider_calls_per_dossier ?? 7) + " chiamate/dossier; massimo " + (providers.pre_match_dossier?.quota_policy?.maximum_dossiers_per_process_day ?? 10) + " dossier/istanza/giorno; cache 6h; nessun polling."} />
         <StatusRow label={providers.fixtures_and_results?.provider ?? 'Football-data.org'} value={statusLabel(providers.fixtures_and_results?.status)} detail={providers.fixtures_and_results?.coverage} />
         <StatusRow label={providers.sisal_odds?.provider ?? 'Quote Sisal via aggregatore'} value={statusLabel(providers.sisal_odds?.status)} detail={(providers.sisal_odds?.bookmakers_requested ?? []).join(', ')} />
         <StatusRow label="Modalità dati" value={data.data_mode ?? health.data_mode ?? '—'} />
