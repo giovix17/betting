@@ -1,72 +1,103 @@
-# Private deployment setup
+# Render deployment setup (private personal instance)
 
-This project is intended to run as a private, personal research tool. Do not expose the backend publicly until authentication and access controls have been configured and tested.
+The deployment is split into two Render services and one managed database:
 
-## Architecture
+- **Render Static Site**: React/Vite frontend, root directory `frontend`.
+- **Render Web Service**: FastAPI backend, Docker root directory `backend`, health check `/health`.
+- **Neon**: PostgreSQL database. Keep Neon; do not use Render's temporary free PostgreSQL for persistent project data.
 
-- Netlify: Vite/React frontend (repository root uses `netlify.toml`).
-- Azure Container Apps: containerized FastAPI backend (build context: `backend/`, Dockerfile: `backend/Dockerfile`).
-- Neon: managed PostgreSQL database in the EU region.
-- Provider credentials: backend-only environment secrets.
+The backend is private at the application layer. Do not deploy it with missing authentication secrets or expose provider credentials in frontend variables.
 
-## 1. Neon connection string
+## 1. Create the backend Web Service
 
-In Neon Console, open the project and choose **Connect**. Select the application database and enable the pooled connection option. Copy the PostgreSQL connection URI.
+In Render, choose **New → Web Service**, connect `giovix17/betting`, and select branch `infra/render-deployment` while this pull request is being validated.
 
-Store it as the Azure Container App secret/environment variable named `DATABASE_URL`. Never add it to Git, Netlify, frontend variables, issue comments, or chat messages.
+Configure:
 
-The application currently uses SQLAlchemy with psycopg2. Use a standard PostgreSQL URI beginning with `postgresql://` and retain `?sslmode=require` when supplied by Neon.
-
-## 2. Azure Container Apps
-
-Create a Container Apps environment in a region close to the Neon region (prefer West Europe if available in the subscription). Deploy from the GitHub repository using:
-
-- Source repository: `giovix17/betting`
-- Branch: `main` after this deployment preparation is merged
-- Build context / app location: `backend`
-- Dockerfile: `backend/Dockerfile`
-- Ingress: external only if needed for Netlify connectivity; restrict ingress with authentication before using the app with real data.
-- Target port: `8000`
-- Minimum replicas: `0` for low-cost personal usage where supported.
-
-Configure these backend environment variables/secrets:
-
-| Name | Initial value |
+| Setting | Value |
 |---|---|
-| `DATABASE_URL` | Neon pooled PostgreSQL URI (secret) |
-| `CORS_ORIGINS` | Exact Netlify site origin, without trailing slash |
-| `DATA_MODE` | `DISABLED` initially |
-| `FOOTBALL_DATA_API_KEY` | Football-data token (secret) |
-| `ODDS_API_KEY` | ODSS token (secret) |
+| Name | `betting-api` |
+| Runtime | Docker |
+| Root Directory | `backend` |
+| Dockerfile Path | `Dockerfile` |
+| Region | Frankfurt (or the closest available EU region) |
+| Instance | Free for initial personal testing |
+| Health Check Path | `/health` |
+
+The container binds to `0.0.0.0` and uses Render's injected `PORT`. The service must use Neon PostgreSQL in production; Render's local filesystem is ephemeral.
+
+### Backend environment variables
+
+Set these in Render → backend service → Environment. Never commit their values or send them in chat.
+
+| Variable | Value |
+|---|---|
+| `APP_ENV` | `production` |
+| `DATA_MODE` | `DISABLED` |
+| `DATABASE_URL` | Neon pooled PostgreSQL connection URI (secret) |
+| `APP_LOGIN_PASSWORD` | A long, unique password for your private login (secret) |
+| `SESSION_SECRET` | Random secret of at least 32 characters (secret) |
+| `FRONTEND_ORIGIN` | Exact public HTTPS origin of the Render Static Site, no trailing slash |
+| `CORS_ORIGINS` | Same exact frontend origin, no trailing slash |
+| `FOOTBALL_DATA_API_KEY` | Optional provider token (secret; leave unset initially) |
+| `ODDS_API_KEY` | Optional ODSS provider token (secret; leave unset initially) |
 | `ODDS_API_BOOKMAKERS` | `sisal` |
 | `ODDS_API_BASE_URL` | `https://odss-api.com` |
 | `FOOTBALL_DATA_COMPETITIONS` | `SA,PL,BL1,PD,FL1,CL` |
 
-Do not switch `DATA_MODE=LIVE` until database connectivity, provider access, quota and response freshness have been tested. Do not enable frequent scheduled odds polling on the limited ODSS plan.
+Generate `SESSION_SECRET` locally with a cryptographically secure generator, for example:
 
-## 3. Netlify frontend
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
 
-Connect the same GitHub repository to Netlify. The root `netlify.toml` sets the frontend base directory, build command, publish directory, and SPA fallback.
+The password and session secret are different values. Store both only in Render's secret environment settings.
 
-After the backend is deployed, set this Netlify environment variable:
+## 2. Create the frontend Static Site
 
-- `VITE_API_BASE_URL` = `https://YOUR-BACKEND-HOST/api`
+Choose **New → Static Site**, connect the same repository and branch.
 
-Use the actual HTTPS origin assigned to the Container App. Trigger a new Netlify deploy after changing environment variables.
+| Setting | Value |
+|---|---|
+| Name | `betting-dashboard` |
+| Root Directory | `frontend` |
+| Build Command | `npm ci && npm run build` |
+| Publish Directory | `dist` |
+
+Add the frontend environment variable:
+
+- `VITE_API_BASE_URL` = `https://YOUR-BACKEND.onrender.com/api`
+
+Use the actual backend URL assigned by Render. Redeploy the Static Site after changing this variable.
+
+After the Static Site is created, copy its exact HTTPS origin into both `FRONTEND_ORIGIN` and `CORS_ORIGINS` on the backend, then redeploy the backend.
+
+## 3. Authentication and security behaviour
+
+- All `/api/*` endpoints require a signed, HTTP-only session cookie.
+- `POST /auth/login` checks the configured password and exact frontend Origin.
+- `POST /auth/logout` clears the cookie; `GET /auth/me` validates the session.
+- Production cookies are Secure, HttpOnly, SameSite=None, and expire after seven days.
+- State-changing API requests require the configured frontend Origin.
+- API documentation routes are disabled in production.
+- Production startup refuses SQLite, because Render's container filesystem is ephemeral.
+
+This is single-user application authentication, not a substitute for a full identity provider or multi-user account system. Use a unique password and do not share the backend URL as a public API.
 
 ## 4. Validation sequence
 
-1. Confirm backend startup and `/health`.
-2. Confirm Neon tables are created and persistent across backend restarts.
-3. Confirm CORS permits only the exact Netlify origin.
-4. Verify the football-data provider separately.
-5. Verify the ODSS feed with a single manual request and confirm Sisal is the returned bookmaker.
-6. Confirm timestamps, stale flags, and snapshot persistence.
-7. Keep scanner/ticket generation disabled until the historical evaluation and data coverage justify enabling research outputs.
+1. Confirm backend deployment succeeds and `/health` reports `authentication_configured: true`.
+2. Confirm `GET /api/historical/summary` returns 401 without a session.
+3. Open the Static Site and sign in with the password configured on the backend.
+4. Confirm the dashboard loads and the historical summary request is authenticated.
+5. Confirm an incorrect password is rejected.
+6. Confirm `DATA_MODE=DISABLED` remains in effect until providers, quota, freshness and database persistence have been tested.
+7. Only then add provider tokens as backend-only secrets and test each provider with a single manual request.
 
-## Important security and licensing notes
+## 5. Cost and operational notes
 
-- Never commit secrets or put them in `VITE_*` variables.
-- CORS is not authentication. Do not treat a CORS allowlist as protection for a public API.
-- ODSS is a third-party aggregator, not an official Sisal API. Check the current plan terms; this deployment is for personal use only and must not redistribute quote data.
-- No deployment is considered production-ready until authentication, rate limiting, database backup/recovery, and provider error handling have been checked.
+- Render Free Web Services sleep after inactivity and can take time to wake. They are suitable for initial personal testing, not guaranteed always-on availability.
+- Keep the database on Neon. Do not store user data or SQLite files on the Render service filesystem.
+- Check current Render and Neon free-tier limits before relying on them. A free plan can have usage limits and service interruptions.
+- ODSS is a third-party odds aggregator, not an official Sisal API. Check the current plan terms and quota; do not redistribute odds data.
+- Keep the scanner and ticket generation disabled until data quality and out-of-sample validation justify enabling research outputs.
