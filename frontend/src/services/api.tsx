@@ -38,9 +38,11 @@ const demoMarkets = [
 const demoResponse = (data: any) => Promise.resolve({ data } as any);
 const demoUnavailable = () => Promise.reject({ response: { status: 403, data: { detail: 'Operazione disabilitata nella preview dimostrativa: nessun dato viene scritto.' } } });
 
-const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api';
+const configuredApiUrl = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').trim().replace(/\/+$/, '');
+const apiOrigin = configuredApiUrl.replace(/\/api$/i, '');
+const apiBaseUrl = `${apiOrigin}/api`;
 const api = axios.create({ baseURL: apiBaseUrl, timeout: 20000, withCredentials: true });
-const authApi = axios.create({ baseURL: apiBaseUrl.replace(/\/api\/?$/, ''), timeout: 15000, withCredentials: true });
+const authApi = axios.create({ baseURL: apiOrigin, timeout: 15000, withCredentials: true });
 
 export const login = (password: string) => isDemoMode ? demoResponse({ authenticated: true }) : authApi.post('/auth/login', { password });
 export const getSession = () => isDemoMode ? demoResponse({ authenticated: true }) : authApi.get('/auth/me');
