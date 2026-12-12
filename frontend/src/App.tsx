@@ -8,7 +8,7 @@ import MatchDetail from './pages/MatchDetail';
 import TicketBuilder from './pages/TicketBuilder';
 import Settings from './pages/Settings';
 import Historical from './pages/Historical';
-import { getSession, login } from './services/api';
+import { getSession, login, logout } from './services/api';
 
 function LoginScreen({ onLogin }: { onLogin: (password: string) => Promise<void> }) {
   const [password, setPassword] = useState('');
@@ -80,6 +80,14 @@ function App() {
     setAuthenticated(true);
   }
 
+  async function handleLogout() {
+    try {
+      await logout();
+    } finally {
+      setAuthenticated(false);
+    }
+  }
+
   if (checking) {
     return <main className="min-h-screen flex items-center justify-center bg-[#0d1117] text-sm text-gray-400">Verifica della sessione…</main>;
   }
@@ -88,7 +96,7 @@ function App() {
 
   return (
     <BrowserRouter>
-      <Layout>
+      <Layout onLogout={handleLogout}>
         <Routes>
           <Route path="/" element={<Dashboard />} />
           <Route path="/matches" element={<Matches />} />
