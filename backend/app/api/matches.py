@@ -1,8 +1,8 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -14,60 +14,82 @@ from app.collectors.football_data_provider import FootballDataProvider
 router = APIRouter()
 
 
+def _persist_matches(db: Session, items: list[dict]) -> None:
+    for match_data in items:
+        db_values = {key: value for key, value in match_data.items() if key in {
+            "id", "competition", "season", "date", "kickoff", "home_team", "away_team", "status"
+        }}
+        if db_values.get("kickoff") and db_values["kickoff"].tzinfo:
+            db_values["kickoff"] = db_values["kickoff"].replace(tzinfo=None)
+        db.merge(Match(**db_values))
+    db.commit()
+
+
+def _live_calendar(date_from, date_to, db: Session):
+    if not settings.FOOTBALL_DATA_API_KEY:
+        raise HTTPException(
+            status_code=503,
+            detail="FOOTBALL_DATA_API_KEY non configurata nel backend Render.",
+        )
+    try:
+        result = FootballDataProvider(
+            api_key=settings.FOOTBALL_DATA_API_KEY,
+            competitions=settings.FOOTBALL_DATA_COMPETITIONS,
+        ).get_matches(date_from, date_to)
+    except httpx.HTTPStatusError as exc:
+        upstream_status = exc.response.status_code
+        safe_status = 503 if upstream_status in {401, 403, 429} else 502
+        message = {
+            401: "football-data.org: chiave API non valida.",
+            403: "football-data.org: competizione o endpoint non inclusi nel piano della chiave.",
+            429: "football-data.org: limite gratuito di richieste raggiunto. Attendi il reset.",
+        }.get(upstream_status, f"football-data.org ha restituito HTTP {upstream_status}.")
+        raise HTTPException(status_code=safe_status, detail=message) from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="football-data.org temporaneamente irraggiungibile.") from exc
+    _persist_matches(db, result["items"])
+    return result
+
+
 @router.get("/today")
 def get_today_matches(db: Session = Depends(get_db)):
+    target_date = datetime.now(ZoneInfo("Europe/Rome")).date()
+    if settings.DATA_MODE == "DISABLED":
+        return {"items": [], "data_mode": "DISABLED", "message": "Calendario live disabilitato. Imposta DATA_MODE=LIVE."}
+    if settings.DATA_MODE == "LIVE":
+        return _live_calendar(target_date, target_date, db)
+    matches = MockDataProvider().get_matches()
+    return {"items": matches, "data_mode": "MOCK", "warning": "Dati sintetici demo: non usarli per analisi o decisioni."}
+
+
+@router.get("/calendar")
+def get_calendar(
+    days: int = Query(default=7, ge=1, le=15),
+    db: Session = Depends(get_db),
+):
+    """Upcoming fixtures window, ordered by kickoff in the provider and UI."""
+    target_date = datetime.now(ZoneInfo("Europe/Rome")).date()
+    date_to = target_date + timedelta(days=days - 1)
     if settings.DATA_MODE == "DISABLED":
         return {
             "items": [],
             "data_mode": "DISABLED",
-            "message": "No live football data provider is configured. Mock data is disabled by default.",
+            "date_from": target_date.isoformat(),
+            "date_to": date_to.isoformat(),
+            "message": "Calendario live disabilitato. Imposta DATA_MODE=LIVE.",
         }
-
     if settings.DATA_MODE == "LIVE":
-        if not settings.FOOTBALL_DATA_API_KEY:
-            raise HTTPException(
-                status_code=503,
-                detail="LIVE mode requires FOOTBALL_DATA_API_KEY. Register for a football-data.org API token and configure it as an environment variable.",
-            )
-        # The calendar is intended for Italian users: use the local civil date,
-        # not UTC's date, which can differ around midnight in Europe/Rome.
-        target_date = datetime.now(ZoneInfo("Europe/Rome")).date()
-        provider = FootballDataProvider(
-            api_key=settings.FOOTBALL_DATA_API_KEY,
-            competitions=settings.FOOTBALL_DATA_COMPETITIONS,
-        )
-        try:
-            result = provider.get_matches(target_date)
-        except httpx.HTTPStatusError as exc:
-            upstream_status = exc.response.status_code
-            safe_status = 503 if upstream_status in {401, 403, 429} else 502
-            raise HTTPException(
-                status_code=safe_status,
-                detail=f"football-data.org request failed (HTTP {upstream_status}). Check API access, plan and rate limits.",
-            ) from exc
-        except httpx.HTTPError as exc:
-            raise HTTPException(status_code=502, detail="football-data.org is temporarily unreachable.") from exc
-
-        for match_data in result["items"]:
-            db_values = {key: value for key, value in match_data.items() if key in {
-                "id", "competition", "season", "date", "kickoff", "home_team", "away_team", "status"
-            }}
-            # The SQL model stores naive UTC datetimes; the API payload keeps its explicit UTC offset.
-            if db_values.get("kickoff") and db_values["kickoff"].tzinfo:
-                db_values["kickoff"] = db_values["kickoff"].replace(tzinfo=None)
-            db.merge(Match(**db_values))
-        db.commit()
+        result = _live_calendar(target_date, date_to, db)
+        result["date_from"] = target_date.isoformat()
+        result["date_to"] = date_to.isoformat()
         return result
-
-    # MOCK mode is an explicit development/demo choice; these records are never live facts.
     matches = MockDataProvider().get_matches()
-    for match in matches:
-        db.merge(Match(**match))
-    db.commit()
     return {
         "items": matches,
         "data_mode": "MOCK",
-        "warning": "Synthetic demo data only. Do not use for betting decisions.",
+        "date_from": target_date.isoformat(),
+        "date_to": date_to.isoformat(),
+        "warning": "Dati sintetici demo: non usare per analisi o decisioni.",
     }
 
 
@@ -75,8 +97,8 @@ def get_today_matches(db: Session = Depends(get_db)):
 def get_match_analysis(match_id: int, db: Session = Depends(get_db)):
     match = db.query(Match).filter(Match.id == match_id).first()
     if match is None:
-        raise HTTPException(status_code=404, detail="Match not found")
+        raise HTTPException(status_code=404, detail="Partita non trovata.")
     raise HTTPException(
         status_code=501,
-        detail="Match analysis is unavailable until verified historical data and a fitted model are connected.",
+        detail="Statistiche avanzate, infortuni e formazioni non sono ancora fornite dalla fonte collegata.",
     )
