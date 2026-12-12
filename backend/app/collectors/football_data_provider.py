@@ -36,9 +36,10 @@ class FootballDataProvider:
         response.raise_for_status()
         payload = response.json()
         fetched_at = datetime.now(timezone.utc).isoformat()
+        source_matches = payload.get("matches") or []
         normalized = []
 
-        for item in payload.get("matches", []):
+        for item in source_matches:
             home = item.get("homeTeam") or {}
             away = item.get("awayTeam") or {}
             competition = item.get("competition") or {}
@@ -46,13 +47,20 @@ class FootballDataProvider:
             kickoff_raw = item.get("utcDate")
             if not item.get("id") or not home.get("name") or not away.get("name") or not kickoff_raw:
                 continue
-            kickoff = datetime.fromisoformat(kickoff_raw.replace("Z", "+00:00"))
+            try:
+                kickoff = datetime.fromisoformat(kickoff_raw.replace("Z", "+00:00"))
+            except (TypeError, ValueError):
+                continue
+            if kickoff.tzinfo is None:
+                kickoff = kickoff.replace(tzinfo=timezone.utc)
+
             normalized.append({
                 "id": int(item["id"]),
                 "competition": competition.get("name", "Unknown"),
                 "season": (season.get("startDate") or "")[:4] or None,
-                "date": kickoff.replace(hour=0, minute=0, second=0, microsecond=0, tzinfo=None),
-                "kickoff": kickoff.astimezone(timezone.utc).replace(tzinfo=None),
+                "date": kickoff.astimezone(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0, tzinfo=None),
+                # Keep the UTC offset in the API response so browsers do not interpret UTC as local time.
+                "kickoff": kickoff.astimezone(timezone.utc),
                 "home_team": home["name"],
                 "away_team": away["name"],
                 "status": str(item.get("status", "UNKNOWN")).lower(),
@@ -60,11 +68,19 @@ class FootballDataProvider:
                 "source_updated_at": fetched_at,
             })
 
+        upstream_count = payload.get("resultSet", {}).get("count", len(source_matches))
         return {
             "items": normalized,
             "source": "football-data.org",
             "fetched_at": fetched_at,
             "data_mode": "LIVE",
             "coverage_note": "Fixtures and results only; no bookmaker odds, xG, injury or lineup feed.",
-            "request_count": payload.get("resultSet", {}).get("count", len(normalized)),
+            "request_count": upstream_count,
+            "diagnostics": {
+                "requested_date": target_date.isoformat(),
+                "competitions_requested": self.competitions.split(",") if self.competitions else [],
+                "upstream_match_count": len(source_matches),
+                "normalized_match_count": len(normalized),
+                "records_skipped": len(source_matches) - len(normalized),
+            },
         }

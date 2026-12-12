@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { getTodayMatches, getSisalOddsBoard, getOddsHistory } from '../services/api';
 
 type MatchItem = { id: number; competition?: string; season?: string; kickoff?: string; home_team: string; away_team: string; status?: string };
+type CalendarDiagnostics = { requested_date?: string; competitions_requested?: string[]; upstream_match_count?: number; normalized_match_count?: number; records_skipped?: number };
 type OddsItem = { event_id?: string; event: string; league?: string; market: string; line?: number | null; selection: string; odds: number; last_update?: string; age_seconds?: number | null; is_stale?: boolean; bookmaker?: string; bookmaker_country?: string; is_exchange?: boolean; derived_from?: string | null; playable_it?: boolean };
 type HistoryItem = { odds: number; fetched_at?: string; last_update?: string; is_stale?: boolean };
 
@@ -10,6 +11,7 @@ const Matches = () => {
   const [matches, setMatches] = useState<MatchItem[]>([]);
   const [mode, setMode] = useState('—');
   const [notice, setNotice] = useState('');
+  const [calendarDiagnostics, setCalendarDiagnostics] = useState<CalendarDiagnostics | null>(null);
   const [odds, setOdds] = useState<OddsItem[]>([]);
   const [oddsNotice, setOddsNotice] = useState('');
   const [snapshotStats, setSnapshotStats] = useState<{ saved: number; unchanged: number } | null>(null);
@@ -26,8 +28,14 @@ const Matches = () => {
 
   const loadMatches = useCallback(async () => {
     setLoadingMatches(true); setNotice('');
-    try { const res = await getTodayMatches(); setMatches(res.data.items ?? []); setMode(res.data.data_mode ?? 'LIVE'); setNotice(res.data.warning ?? res.data.message ?? res.data.coverage_note ?? ''); }
-    catch (e: any) { setNotice(e?.response?.data?.detail ?? 'Calendario non raggiungibile.'); }
+    try {
+      const res = await getTodayMatches();
+      setMatches(res.data.items ?? []);
+      setMode(res.data.data_mode ?? 'LIVE');
+      setNotice(res.data.warning ?? res.data.message ?? res.data.coverage_note ?? '');
+      setCalendarDiagnostics(res.data.diagnostics ?? null);
+    }
+    catch (e: any) { setMatches([]); setCalendarDiagnostics(null); setNotice(e?.response?.data?.detail ?? 'Calendario non raggiungibile.'); }
     finally { setLoadingMatches(false); }
   }, []);
   const loadOdds = useCallback(async () => {
@@ -69,7 +77,7 @@ const Matches = () => {
     {notice && <div className="notice-warning">{notice}</div>}
     <section className="panel space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="section-title">Calendario partite</h2><p className="text-xs text-slate-500">Orari visualizzati nel fuso locale del browser.</p></div><span className="pill-neutral">{groupedMatches.length} eventi</span></div>
-      {groupedMatches.length ? <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">{groupedMatches.map(m => <article key={m.id} className="rounded-xl border border-slate-800 bg-slate-950/50 p-4"><div className="flex justify-between gap-2 text-xs text-slate-500"><span>{m.competition ?? 'Competizione n/d'}</span><span>{m.status ?? 'Status n/d'}</span></div><div className="my-3 font-semibold">{m.home_team}<span className="mx-2 text-slate-600">vs</span>{m.away_team}</div><div className="text-xs text-slate-400">{fmtDate(m.kickoff)}</div></article>)}</div> : <div className="empty-state">{loadingMatches ? 'Caricamento calendario…' : 'Nessuna partita restituita dalla fonte. Non vengono inseriti eventi fittizi.'}</div>}
+      {groupedMatches.length ? <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">{groupedMatches.map(m => <article key={m.id} className="rounded-xl border border-slate-800 bg-slate-950/50 p-4"><div className="flex justify-between gap-2 text-xs text-slate-500"><span>{m.competition ?? 'Competizione n/d'}</span><span>{m.status ?? 'Status n/d'}</span></div><div className="my-3 font-semibold">{m.home_team}<span className="mx-2 text-slate-600">vs</span>{m.away_team}</div><div className="text-xs text-slate-400">{fmtDate(m.kickoff)}</div></article>)}</div> : <div className="empty-state">{loadingMatches ? 'Caricamento calendario…' : calendarDiagnostics ? `La fonte ha restituito zero partite per il ${calendarDiagnostics.requested_date ?? 'giorno richiesto'}. Eventi upstream: ${calendarDiagnostics.upstream_match_count ?? 0}; record validi normalizzati: ${calendarDiagnostics.normalized_match_count ?? 0}; record scartati: ${calendarDiagnostics.records_skipped ?? 0}. Competizioni: ${(calendarDiagnostics.competitions_requested ?? []).join(', ') || 'tutte'}.` : 'Nessuna partita restituita dalla fonte. Non vengono inseriti eventi fittizi.'}</div>}
     </section>
     <section className="panel space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="section-title">Quote · feed ODSS</h2><p className="mt-1 text-xs text-slate-500">Il bookmaker dichiarato non coincide necessariamente con la fonte originaria.</p></div><span className="pill-neutral">{visibleOdds.length} / {odds.length} righe</span></div>
