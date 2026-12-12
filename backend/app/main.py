@@ -1,28 +1,64 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
-from app.api import matches, odds, analysis, tickets, settings, historical, historical_walkforward
+from app.api import matches, odds, analysis, tickets, settings, historical, historical_walkforward, auth
 from app.config import settings as app_settings
 from app.database.db import init_db
+from app.security import COOKIE_NAME, auth_is_configured, verify_session_token
 
 app = FastAPI(
     title="Betting Intelligence API",
-    version="0.3.0",
-    description="Quantitative football analysis API. Unverified betting outputs are disabled.",
+    version="0.4.0",
+    description="Private quantitative football research API. Unverified betting outputs are disabled.",
+    docs_url=None if app_settings.APP_ENV == "production" else "/docs",
+    redoc_url=None if app_settings.APP_ENV == "production" else "/redoc",
+    openapi_url=None if app_settings.APP_ENV == "production" else "/openapi.json",
 )
 
-allowed_origins = [
-    origin.strip()
+allowed_origins = {
+    origin.strip().rstrip("/")
     for origin in app_settings.CORS_ORIGINS.split(",")
     if origin.strip()
-]
+}
+if app_settings.FRONTEND_ORIGIN:
+    allowed_origins.add(app_settings.FRONTEND_ORIGIN.rstrip("/"))
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=allowed_origins,
-    allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["*"],
+    allow_origins=sorted(allowed_origins),
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "Accept"],
 )
 
+
+@app.middleware("http")
+async def require_private_session(request: Request, call_next):
+    path = request.url.path
+    if path == "/health" or path == "/auth/login" or request.method == "OPTIONS":
+        return await call_next(request)
+
+    if path.startswith("/api/") or path in {"/auth/me", "/auth/logout"}:
+        if not auth_is_configured():
+            return JSONResponse(
+                status_code=503,
+                content={"detail": "Server authentication is not configured."},
+            )
+
+        if request.method not in {"GET", "HEAD"}:
+            origin = request.headers.get("origin", "").rstrip("/")
+            if not origin or origin not in allowed_origins:
+                return JSONResponse(status_code=403, content={"detail": "Origin not allowed."})
+
+        token = request.cookies.get(COOKIE_NAME)
+        if not verify_session_token(token):
+            return JSONResponse(status_code=401, content={"detail": "Authentication required."})
+
+    return await call_next(request)
+
+
+app.include_router(auth.router, prefix="/auth", tags=["authentication"])
 app.include_router(matches.router, prefix="/api/matches", tags=["matches"])
 app.include_router(odds.router, prefix="/api/odds", tags=["odds"])
 app.include_router(analysis.router, prefix="/api/analysis", tags=["analysis"])
@@ -41,6 +77,7 @@ def startup():
 def health():
     return {
         "status": "ok",
+        "authentication_configured": auth_is_configured(),
         "data_mode": app_settings.DATA_MODE,
         "live_match_provider": False,
         "live_odds_provider": False,
