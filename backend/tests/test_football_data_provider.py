@@ -80,3 +80,36 @@ def test_provider_rejects_ranges_over_fifteen_days():
     import pytest
     with pytest.raises(ValueError):
         FootballDataProvider("token").get_matches(date(2026, 12, 1), date(2026, 12, 17))
+
+
+
+def test_provider_normalizes_standings_and_form(monkeypatch):
+    payload = {
+        "competition": {"name": "Serie A", "code": "SA"},
+        "season": {"startDate": "2026-08-01", "currentMatchday": 15},
+        "standings": [{
+            "type": "TOTAL",
+            "table": [{
+                "position": 1,
+                "team": {"id": 100, "name": "Inter"},
+                "playedGames": 15,
+                "won": 12,
+                "draw": 2,
+                "lost": 1,
+                "points": 38,
+                "goalsFor": 34,
+                "goalsAgainst": 10,
+                "goalDifference": 24,
+                "form": "W,W,D,W,W",
+            }],
+        }],
+    }
+    monkeypatch.setattr(
+        "app.collectors.football_data_provider.httpx.get",
+        lambda *args, **kwargs: FakeResponse(payload),
+    )
+    result = FootballDataProvider("token").get_standings("SA")
+    assert result["competition"] == "Serie A"
+    assert result["table"][0]["team"] == "Inter"
+    assert result["table"][0]["form"] == "W,W,D,W,W"
+    assert result["table"][0]["points"] == 38

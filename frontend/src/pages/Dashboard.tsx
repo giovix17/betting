@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { getHealth, getTodayMatches, getValueScanner } from '../services/api';
+import { getHealth, getCalendar, getValueScanner } from '../services/api';
 
 type MatchResponse = {
   items?: unknown[];
@@ -49,7 +49,7 @@ const Dashboard = () => {
     setErrors([]);
     const [healthResult, matchesResult, scannerResult] = await Promise.allSettled([
       getHealth(),
-      getTodayMatches(),
+      getCalendar(7),
       getValueScanner(),
     ]);
     const nextErrors: string[] = [];
@@ -104,7 +104,7 @@ const Dashboard = () => {
 
       <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-xl border border-gray-800 bg-gray-900/70 p-4">
-          <div className="text-xs uppercase tracking-wide text-gray-500">Partite nel feed</div>
+          <div className="text-xs uppercase tracking-wide text-gray-500">Partite nei prossimi 7 giorni</div>
           <div className="mt-2 text-3xl font-semibold tabular-nums">{matchCount}</div>
           <div className="mt-1 text-xs text-gray-500">Calendario restituito dalla fonte live</div>
         </div>
