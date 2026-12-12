@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import sessionmaker
 
 from app.config import settings
@@ -29,5 +29,24 @@ def get_db():
         db.close()
 
 
+def _migrate_odds_snapshot_provenance():
+    """Add provenance columns to existing databases without destructive migration."""
+    inspector = inspect(engine)
+    if "odds_snapshots" not in inspector.get_table_names():
+        return
+    existing = {column["name"] for column in inspector.get_columns("odds_snapshots")}
+    additions = {
+        "bookmaker_country": "VARCHAR(16)",
+        "is_exchange": "BOOLEAN NOT NULL DEFAULT FALSE",
+        "derived_from": "VARCHAR(120)",
+        "playable_it": "BOOLEAN NOT NULL DEFAULT FALSE",
+    }
+    with engine.begin() as connection:
+        for name, sql_type in additions.items():
+            if name not in existing:
+                connection.execute(text(f"ALTER TABLE odds_snapshots ADD COLUMN {name} {sql_type}"))
+
+
 def init_db():
     Base.metadata.create_all(bind=engine)
+    _migrate_odds_snapshot_provenance()
