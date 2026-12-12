@@ -1,20 +1,30 @@
-"""Operational visibility for real-data readiness.
+"""Operational visibility and explicit, quota-conscious live data probes.
 
-This endpoint reports configuration and persisted observations only. It never
-claims that a provider is reachable unless an actual provider request succeeds.
-Secret values are never returned.
+Secret values are never returned. Provider reachability is only marked after a
+real upstream response succeeds; demo/mock data never enters this endpoint.
 """
 from datetime import datetime, timedelta
+from threading import Lock
+from time import monotonic
+from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends
+import httpx
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.collectors.football_data_provider import FootballDataProvider
+from app.collectors.sisal_odds_feed import SisalOddsFeed
 from app.config import settings
 from app.database.db import get_db
 from app.database.models import HistoricalMatch, Match, OddsSnapshot
 
 router = APIRouter()
+
+_PROBE_COOLDOWN_SECONDS = 900
+_LAST_PROBE_AT = 0.0
+_PROBE_LOCK = Lock()
+_LAST_PROBE_SUMMARY: dict | None = None
 
 
 def _provider_state(enabled: bool, credential_present: bool, *, mode_enabled: bool = True) -> str:
@@ -23,6 +33,103 @@ def _provider_state(enabled: bool, credential_present: bool, *, mode_enabled: bo
     if not credential_present:
         return "missing_credentials"
     return "configured_not_probed" if mode_enabled else "configured_but_mode_disabled"
+
+
+def _claim_probe_slot(now: float | None = None) -> int:
+    """Atomically enforce a 15-minute per-process cooldown to protect API quotas."""
+    global _LAST_PROBE_AT
+    current = monotonic() if now is None else now
+    with _PROBE_LOCK:
+        remaining = _PROBE_COOLDOWN_SECONDS - (current - _LAST_PROBE_AT)
+        if _LAST_PROBE_AT and remaining > 0:
+            return int(remaining) + 1
+        _LAST_PROBE_AT = current
+        return 0
+
+
+def _save_odds_observations(db: Session, items: list[dict], fetched_at: datetime) -> tuple[int, int]:
+    """Append changed observations only; never manufacture missing selections."""
+    from app.api.odds import _observation_changed, _snapshot_key
+
+    event_ids = {str(item.get("event_id")) for item in items if item.get("event_id")}
+    latest_by_key = {}
+    if event_ids:
+        existing = (
+            db.query(OddsSnapshot)
+            .filter(OddsSnapshot.event_id.in_(event_ids))
+            .order_by(OddsSnapshot.fetched_at.desc())
+            .limit(25000)
+            .all()
+        )
+        for row in existing:
+            latest_by_key.setdefault(
+                _snapshot_key(row.event_id, row.bookmaker, row.market, row.selection, row.line),
+                row,
+            )
+
+    pending = []
+    seen = set()
+    skipped = 0
+    for item in items:
+        event_id = item.get("event_id")
+        if not event_id:
+            skipped += 1
+            continue
+        key = _snapshot_key(
+            str(event_id), item["bookmaker"], item["market"], item["selection"], item.get("line")
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        if not _observation_changed(latest_by_key.get(key), item):
+            skipped += 1
+            continue
+        kickoff = None
+        if item.get("commence_time"):
+            try:
+                kickoff = datetime.fromisoformat(item["commence_time"].replace("Z", "+00:00")).replace(tzinfo=None)
+            except (TypeError, ValueError):
+                kickoff = None
+        pending.append(OddsSnapshot(
+            event_id=str(event_id),
+            event=item.get("event") or "Unknown event",
+            league=item.get("league"),
+            commence_time=kickoff,
+            market=item["market"],
+            line=item.get("line"),
+            scope=item.get("scope", "match"),
+            period=item.get("period", "full_time"),
+            selection=item["selection"],
+            bookmaker=item["bookmaker"],
+            bookmaker_family=item.get("bookmaker_family"),
+            bookmaker_country=item.get("bookmaker_country"),
+            is_exchange=bool(item.get("is_exchange", False)),
+            derived_from=item.get("derived_from"),
+            playable_it=bool(item.get("playable_it", False)),
+            odds=item["odds"],
+            last_update=item.get("last_update"),
+            age_seconds=item.get("age_seconds"),
+            is_stale=item.get("is_stale", True),
+            source=item.get("source") or "odss-api.com",
+            fetched_at=fetched_at,
+        ))
+    if pending:
+        db.add_all(pending)
+    return len(pending), skipped
+
+
+def _safe_provider_error(exc: Exception) -> dict:
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = exc.response.status_code
+        message = (
+            "Credenziali o permessi non validi." if status in {401, 403}
+            else "Limite richieste raggiunto." if status == 429
+            else f"Il provider ha restituito HTTP {status}."
+        )
+        return {"status": "error", "http_status": status, "message": message}
+    if isinstance(exc, httpx.HTTPError):
+        return {"status": "error", "message": "Provider temporaneamente irraggiungibile."}
+    return {"status": "error", "message": "Risposta del provider non valida o non elaborabile."}
 
 
 @router.get("/data-status")
@@ -64,6 +171,7 @@ def get_data_status(db: Session = Depends(get_db)):
         mode_enabled=settings.DATA_MODE == "LIVE",
     )
     odds_provider = _provider_state(True, bool(settings.ODDS_API_KEY))
+    last_probe = _LAST_PROBE_SUMMARY
 
     warnings = []
     if settings.DATA_MODE == "MOCK":
@@ -110,12 +218,94 @@ def get_data_status(db: Session = Depends(get_db)):
             "latest_match_kickoff_at": latest_match.isoformat() + "Z" if latest_match else None,
             "odds_sources": odds_sources,
         },
+        "last_probe": last_probe,
         "capabilities": {
-            "provider_reachability_verified": False,
+            "provider_reachability_verified": bool(last_probe and (
+                last_probe.get("fixtures_and_results", {}).get("status") == "reachable"
+                or last_probe.get("sisal_odds", {}).get("status") == "reachable"
+            )),
             "value_scanner_enabled": False,
             "bet_builder_enabled": False,
             "model_predictions_validated": False,
-            "note": "configured_not_probed means credentials exist; it does not mean the upstream service is reachable or returning usable data.",
+            "note": "La verifica provider riguarda l'ultima prova esplicita in questo processo; dopo un riavvio è necessario ripetere il controllo. Credenziali configurate non equivalgono a provider raggiungibili.",
         },
         "warnings": warnings,
     }
+
+
+@router.post("/probe")
+def probe_live_data(db: Session = Depends(get_db)):
+    """Explicitly test configured providers and persist valid live observations.
+
+    At most one probe every 15 minutes per process. One odds request (1X2,
+    capped at 1,000 records) and one fixtures request for the Rome local date.
+    """
+    global _LAST_PROBE_SUMMARY
+    retry_after = _claim_probe_slot()
+    if retry_after:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Controllo già eseguito di recente. Riprova tra circa {retry_after} secondi.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+    report = {
+        "checked_at": datetime.utcnow().isoformat() + "Z",
+        "cooldown_seconds": _PROBE_COOLDOWN_SECONDS,
+        "fixtures_and_results": {"status": "skipped", "message": "Modalità LIVE o credenziale non configurata."},
+        "sisal_odds": {"status": "skipped", "message": "Credenziale non configurata."},
+    }
+
+    if settings.DATA_MODE == "LIVE" and settings.FOOTBALL_DATA_API_KEY:
+        try:
+            target_date = datetime.now(ZoneInfo("Europe/Rome")).date()
+            result = FootballDataProvider(
+                api_key=settings.FOOTBALL_DATA_API_KEY,
+                competitions=settings.FOOTBALL_DATA_COMPETITIONS,
+            ).get_matches(target_date)
+            for item in result["items"]:
+                values = {
+                    key: value for key, value in item.items()
+                    if key in {"id", "competition", "season", "date", "kickoff", "home_team", "away_team", "status"}
+                }
+                if values.get("kickoff") and values["kickoff"].tzinfo:
+                    values["kickoff"] = values["kickoff"].replace(tzinfo=None)
+                db.merge(Match(**values))
+            db.commit()
+            report["fixtures_and_results"] = {
+                "status": "reachable",
+                "matches_received": len(result["items"]),
+                "matches_persisted": len(result["items"]),
+                "source": "football-data.org",
+                "requested_date": target_date.isoformat(),
+                "coverage_note": result["coverage_note"],
+            }
+        except Exception as exc:
+            db.rollback()
+            report["fixtures_and_results"] = _safe_provider_error(exc)
+
+    if settings.ODDS_API_KEY:
+        try:
+            result = SisalOddsFeed(
+                api_key=settings.ODDS_API_KEY,
+                bookmakers=settings.ODDS_API_BOOKMAKERS,
+                base_url=settings.ODDS_API_BASE_URL,
+            ).get_odds(markets="1x2", limit=1000)
+            saved, skipped = _save_odds_observations(db, result["items"], datetime.utcnow())
+            db.commit()
+            report["sisal_odds"] = {
+                "status": "reachable",
+                "quotes_received": len(result["items"]),
+                "snapshots_saved": saved,
+                "unchanged_or_invalid_skipped": skipped,
+                "source": "odss-api.com",
+                "rate_limit_remaining": result.get("rate_limit_remaining"),
+                "rate_limit_reset": result.get("rate_limit_reset"),
+                "license_notice": result.get("license_notice"),
+            }
+        except Exception as exc:
+            db.rollback()
+            report["sisal_odds"] = _safe_provider_error(exc)
+
+    _LAST_PROBE_SUMMARY = report
+    return report

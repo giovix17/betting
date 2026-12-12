@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { getDataStatus, getHealth } from '../services/api';
+import { getDataStatus, getHealth, probeLiveData } from '../services/api';
 
 type Health = {
   status?: string;
@@ -30,6 +30,7 @@ type DataStatus = {
   };
   capabilities?: { provider_reachability_verified?: boolean; value_scanner_enabled?: boolean; bet_builder_enabled?: boolean; model_predictions_validated?: boolean; note?: string };
   warnings?: string[];
+  last_probe?: any;
 };
 
 const statusLabel = (status?: string) => ({
@@ -37,6 +38,7 @@ const statusLabel = (status?: string) => ({
   missing_credentials: 'Credenziali mancanti',
   configured_not_probed: 'Configurato · non verificato',
   configured_but_mode_disabled: 'Configurato · modalità disattivata',
+  reachable: 'Raggiungibile · verificato',
 }[status ?? ''] ?? 'Non disponibile');
 
 const StatusRow = ({ label, value, detail }: { label: string; value: string; detail?: string }) => (
@@ -62,6 +64,8 @@ const Settings = () => {
   const [error, setError] = useState('');
   const [checked, setChecked] = useState('');
   const [loading, setLoading] = useState(false);
+  const [probing, setProbing] = useState(false);
+  const [probeResult, setProbeResult] = useState<any>(null);
 
   const refresh = async () => {
     setError('');
@@ -78,6 +82,21 @@ const Settings = () => {
     }
   };
 
+  const runProbe = async () => {
+    setError('');
+    setProbeResult(null);
+    setProbing(true);
+    try {
+      const result = await probeLiveData();
+      setProbeResult(result.data);
+      await refresh();
+    } catch (e: any) {
+      setError(e?.response?.data?.detail ?? e?.message ?? 'Verifica live non riuscita.');
+    } finally {
+      setProbing(false);
+    }
+  };
+
   useEffect(() => { void refresh(); }, []);
 
   const stored = data.stored_data ?? {};
@@ -87,10 +106,15 @@ const Settings = () => {
   return <div className="space-y-5">
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div><p className="eyebrow">System status</p><h1 className="page-title">Stato del sistema</h1><p className="mt-2 text-sm text-slate-400">Controllo configurazione, copertura e freschezza dei dati realmente salvati. Nessuna chiave segreta viene esposta.</p></div>
-      <button className="btn-secondary" onClick={() => void refresh()} disabled={loading}>{loading ? 'Controllo…' : '↻ Aggiorna stato'}</button>
+      <div className="flex flex-wrap gap-2">
+        <button className="btn-secondary" onClick={() => void refresh()} disabled={loading || probing}>{loading ? 'Controllo…' : '↻ Aggiorna stato'}</button>
+        <button className="btn-primary" onClick={() => void runProbe()} disabled={probing || loading}>{probing ? 'Verifica provider…' : '▶ Verifica e acquisisci dati live'}</button>
+      </div>
     </div>
 
     {error && <p role="alert" className="rounded-xl border border-red-900 bg-red-950/30 p-3 text-sm text-red-300">{error}</p>}
+    <p className="text-xs text-slate-500">La verifica esegue al massimo una richiesta per provider configurato e impone 15 minuti di pausa tra le prove, per proteggere le quote API. Le quote vengono salvate solo se nuove o modificate.</p>
+    {probeResult && <section className="panel space-y-3"><h2 className="section-title">Esito ultima acquisizione</h2><div className="grid gap-3 sm:grid-cols-2">{(['fixtures_and_results', 'sisal_odds'] as const).map(key => { const item = probeResult[key] ?? {}; return <div key={key} className="rounded-lg border border-slate-800 p-3"><div className="text-sm font-semibold text-slate-200">{key === 'fixtures_and_results' ? 'Partite e risultati' : 'Quote Sisal (aggregatore)'}</div><div className={item.status === 'reachable' ? 'mt-1 text-sm text-emerald-300' : 'mt-1 text-sm text-amber-300'}>{item.status ?? '—'}</div><div className="mt-2 text-xs text-slate-400">{item.matches_received !== undefined ? item.matches_received + ' partite ricevute · ' + item.matches_persisted + ' salvate' : item.quotes_received !== undefined ? item.quotes_received + ' quote ricevute · ' + item.snapshots_saved + ' snapshot nuovi · ' + item.unchanged_or_invalid_skipped + ' invariati/non validi ignorati' : item.message ?? ''}</div>{item.http_status && <div className="mt-1 text-xs text-rose-300">HTTP {item.http_status}</div>}</div>; })}</div><p className="text-xs text-slate-500">Verifica eseguita: {probeResult.checked_at ? new Date(probeResult.checked_at).toLocaleString('it-IT') : '—'}. I provider possono rispondere correttamente anche con zero eventi disponibili nella data richiesta.</p></section>}
 
     <section className="grid grid-cols-2 gap-3 xl:grid-cols-4">
       <Metric label="Partite archiviate" value={stored.matches ?? '—'} detail="Record calendario nel database" />
