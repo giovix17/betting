@@ -1,26 +1,64 @@
 import axios from 'axios';
 
+
+export const isDemoMode = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('demo') === '1';
+
+const demoNow = new Date();
+const demoStamp = (minutesAgo: number) => new Date(demoNow.getTime() - minutesAgo * 60_000).toISOString();
+const demoMatches = [
+  { id: 90001, competition: 'DEMO LEAGUE', kickoff: demoStamp(-180), home_team: 'Demo FC', away_team: 'Sample United', status: 'SCHEDULED' },
+  { id: 90002, competition: 'DEMO LEAGUE', kickoff: demoStamp(-300), home_team: 'North City', away_team: 'South Athletic', status: 'SCHEDULED' },
+];
+const demoOdds = [
+  { event_id: 'demo-evt-1', event: 'Demo FC vs Sample United', league: 'DEMO LEAGUE', market: '1x2', selection: 'HOME', odds: 1.95, bookmaker: 'sisal', bookmaker_country: 'IT', derived_from: 'synthetic-demo', playable_it: false, age_seconds: 35, is_stale: false, last_update: demoStamp(1) },
+  { event_id: 'demo-evt-1', event: 'Demo FC vs Sample United', league: 'DEMO LEAGUE', market: '1x2', selection: 'DRAW', odds: 3.40, bookmaker: 'sisal', bookmaker_country: 'IT', derived_from: 'synthetic-demo', playable_it: false, age_seconds: 35, is_stale: false, last_update: demoStamp(1) },
+  { event_id: 'demo-evt-1', event: 'Demo FC vs Sample United', league: 'DEMO LEAGUE', market: '1x2', selection: 'AWAY', odds: 4.20, bookmaker: 'sisal', bookmaker_country: 'IT', derived_from: 'synthetic-demo', playable_it: false, age_seconds: 35, is_stale: false, last_update: demoStamp(1) },
+  { event_id: 'demo-evt-1', event: 'Demo FC vs Sample United', league: 'DEMO LEAGUE', market: '1x2', selection: 'HOME', odds: 2.00, bookmaker: 'bet365', bookmaker_country: 'GB', derived_from: 'synthetic-demo', playable_it: false, age_seconds: 50, is_stale: false, last_update: demoStamp(2) },
+  { event_id: 'demo-evt-1', event: 'Demo FC vs Sample United', league: '1x2', selection: 'DRAW', odds: 3.35, bookmaker: 'bet365', bookmaker_country: 'GB', derived_from: 'synthetic-demo', playable_it: false, age_seconds: 50, is_stale: false, last_update: demoStamp(2) },
+  { event_id: 'demo-evt-1', event: 'Demo FC vs Sample United', league: 'DEMO LEAGUE', market: '1x2', selection: 'AWAY', odds: 4.00, bookmaker: 'bet365', bookmaker_country: 'GB', derived_from: 'synthetic-demo', playable_it: false, age_seconds: 50, is_stale: false, last_update: demoStamp(2) },
+  { event_id: 'demo-evt-2', event: 'North City vs South Athletic', league: 'DEMO LEAGUE', market: '1x2', selection: 'HOME', odds: 2.45, bookmaker: 'sisal', bookmaker_country: 'IT', derived_from: 'synthetic-demo', playable_it: false, age_seconds: 70, is_stale: false, last_update: demoStamp(2) },
+  { event_id: 'demo-evt-2', event: 'North City vs South Athletic', league: 'DEMO LEAGUE', market: '1x2', selection: 'DRAW', odds: 3.10, bookmaker: 'sisal', bookmaker_country: 'IT', derived_from: 'synthetic-demo', playable_it: false, age_seconds: 70, is_stale: false, last_update: demoStamp(2) },
+  { event_id: 'demo-evt-2', event: 'North City vs South Athletic', league: 'DEMO LEAGUE', market: '1x2', selection: 'AWAY', odds: 2.95, bookmaker: 'sisal', bookmaker_country: 'IT', derived_from: 'synthetic-demo', playable_it: false, age_seconds: 70, is_stale: false, last_update: demoStamp(2) },
+  { event_id: 'demo-evt-2', event: 'North City vs South Athletic', league: 'DEMO LEAGUE', market: '1x2', selection: 'HOME', odds: 2.50, bookmaker: 'bet365', bookmaker_country: 'GB', derived_from: 'synthetic-demo', playable_it: false, age_seconds: 85, is_stale: false, last_update: demoStamp(3) },
+  { event_id: 'demo-evt-2', event: 'North City vs South Athletic', market: '1x2', selection: 'DRAW', odds: 3.00, bookmaker: 'bet365', bookmaker_country: 'GB', derived_from: 'synthetic-demo', playable_it: false, age_seconds: 85, is_stale: false, last_update: demoStamp(3) },
+  { event_id: 'demo-evt-2', event: 'North City vs South Athletic', league: 'DEMO LEAGUE', market: '1x2', selection: 'AWAY', odds: 2.90, bookmaker: 'bet365', bookmaker_country: 'GB', derived_from: 'synthetic-demo', playable_it: false, age_seconds: 85, is_stale: false, last_update: demoStamp(3) },
+];
+const demoMarkets = [
+  { event_id: 'demo-evt-1', event: 'Demo FC vs Sample United', league: 'DEMO LEAGUE', market: '1x2', line: null, complete_bookmakers: 2, average_overround: 0.0468, minimum_overround: 0.0450, maximum_overround: 0.0485, selections: {
+    HOME: { best_odds: 2.00, best_bookmaker: 'bet365', mean_fair_probability: 0.4838, minimum_odds: 1.95, maximum_odds: 2.00, bookmakers_compared: 2 },
+    DRAW: { best_odds: 3.40, best_bookmaker: 'sisal', mean_fair_probability: 0.2831, minimum_odds: 3.35, maximum_odds: 3.40, bookmakers_compared: 2 },
+    AWAY: { best_odds: 4.20, best_bookmaker: 'sisal', mean_fair_probability: 0.2331, minimum_odds: 4.00, maximum_odds: 4.20, bookmakers_compared: 2 },
+  } },
+  { event_id: 'demo-evt-2', event: 'North City vs South Athletic', league: 'DEMO LEAGUE', market: '1x2', line: null, complete_bookmakers: 2, average_overround: 0.0512, minimum_overround: 0.0495, maximum_overround: 0.0529, selections: {
+    HOME: { best_odds: 2.50, best_bookmaker: 'bet365', mean_fair_probability: 0.3850, minimum_odds: 2.45, maximum_odds: 2.50, bookmakers_compared: 2 },
+    DRAW: { best_odds: 3.10, best_bookmaker: 'sisal', mean_fair_probability: 0.3045, minimum_odds: 3.00, maximum_odds: 3.10, bookmakers_compared: 2 },
+    AWAY: { best_odds: 2.95, best_bookmaker: 'sisal', mean_fair_probability: 0.3105, minimum_odds: 2.90, maximum_odds: 2.95, bookmakers_compared: 2 },
+  } },
+];
+const demoResponse = (data: any) => Promise.resolve({ data } as any);
+const demoUnavailable = () => Promise.reject({ response: { status: 403, data: { detail: 'Operazione disabilitata nella preview dimostrativa: nessun dato viene scritto.' } } });
+
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api';
 const api = axios.create({ baseURL: apiBaseUrl, timeout: 20000, withCredentials: true });
 const authApi = axios.create({ baseURL: apiBaseUrl.replace(/\/api\/?$/, ''), timeout: 15000, withCredentials: true });
 
-export const login = (password: string) => authApi.post('/auth/login', { password });
-export const getSession = () => authApi.get('/auth/me');
-export const logout = () => authApi.post('/auth/logout');
-export const getHealth = () => authApi.get('/health');
-export const getTodayMatches = () => api.get('/matches/today');
-export const getMatchAnalysis = (id: number) => api.get(`/matches/${id}/analysis`);
-export const getOdds = (matchId: number) => api.get(`/odds/${matchId}`);
-export const getValueScanner = () => api.get('/analysis/value-scanner');
-export const getSisalOddsBoard = (league?: string, markets = '1x2', limit = 5000) => api.get('/odds/board', { params: { league: league || undefined, markets, limit } });
-export const getOddsHistory = (eventId: string, market?: string, selection?: string) => api.get(`/odds/history/${encodeURIComponent(eventId)}`, { params: { market, selection } });
-export const getOddsMovement = (eventId: string, market?: string, selection?: string, bookmaker = 'sisal') => api.get(`/odds/movement/${encodeURIComponent(eventId)}`, { params: { market, selection, bookmaker } });
-export const buildTicket = (mode: string) => api.post('/tickets/build', null, { params: { mode } });
-export const getHistoricalSummary = () => api.get('/historical/summary');
-export const importHistoricalCsv = (csv: string, competition: string, season: string) => api.post('/historical/import', csv, { params: { competition, season }, headers: { 'Content-Type': 'text/csv' }, timeout: 60000 });
-export const runHistoricalBacktest = (competition: string, season: string, testFraction = 0.2) => api.post('/historical/backtest', null, { params: { competition, season, test_fraction: testFraction }, timeout: 120000 });
-export const importOpenFootballJson = (json: string, competition: string, season: string) => api.post('/historical/import-openfootball', json, { params: { competition, season }, headers: { 'Content-Type': 'application/json' }, timeout: 60000 });
-export const syncOpenFootballSerieA = (season: string) => api.post('/historical/import-openfootball-serie-a', null, { params: { season }, timeout: 60000 });
-export const syncOpenFootballSerieAArchive = () => api.post('/historical/import-openfootball-serie-a-archive', null, { timeout: 120000 });
+export const login = (password: string) => isDemoMode ? demoResponse({ authenticated: true }) : authApi.post('/auth/login', { password });
+export const getSession = () => isDemoMode ? demoResponse({ authenticated: true }) : authApi.get('/auth/me');
+export const logout = () => isDemoMode ? demoResponse({ authenticated: false }) : authApi.post('/auth/logout');
+export const getHealth = () => isDemoMode ? demoResponse({ status: 'ok', authentication_configured: true, data_mode: 'DEMO', live_match_provider: false, live_odds_provider: false, value_scanner_enabled: false, dixon_coles_fitted: false }) : authApi.get('/health');
+export const getTodayMatches = () => isDemoMode ? demoResponse({ items: demoMatches, data_mode: 'DEMO', warning: 'PREVIEW: calendario e squadre sintetici, non sono eventi reali.' }) : api.get('/matches/today');
+export const getMatchAnalysis = (id: number) => isDemoMode ? demoUnavailable() : api.get(`/matches/${id}/analysis`);
+export const getOdds = (matchId: number) => isDemoMode ? demoResponse({ items: [], data_mode: 'DEMO', warning: 'Nessuna quota di una partita reale è disponibile in demo.' }) : api.get(`/odds/${matchId}`);
+export const getValueScanner = () => isDemoMode ? demoResponse({ items: [], status: 'DEMO_DISABLED', message: 'Value Scanner disattivato nella preview: nessun segnale o consiglio viene generato.' }) : api.get('/analysis/value-scanner');
+export const getSisalOddsBoard = (league?: string, markets = '1x2', limit = 5000) => isDemoMode ? demoResponse({ items: demoOdds.filter(item => !league || item.league === league), count: demoOdds.length, returned: demoOdds.length, source: 'synthetic-demo', snapshots_saved: 0, snapshots_skipped_unchanged: 0, license_notice: 'PREVIEW: prezzi e bookmaker sono esempi sintetici, non quote reali e non giocabili.' }) : api.get('/odds/board', { params: { league: league || undefined, markets, limit } });
+export const getOddsHistory = (eventId: string, market?: string, selection?: string) => isDemoMode ? demoResponse({ event_id: eventId, count: 2, items: [{ odds: 2.05, fetched_at: demoStamp(25), is_stale: false }, { odds: 2.00, fetched_at: demoStamp(2), is_stale: false }] }) : api.get(`/odds/history/${encodeURIComponent(eventId)}`, { params: { market, selection } });
+export const getOddsMovement = (eventId: string, market?: string, selection?: string, bookmaker = 'sisal') => isDemoMode ? demoResponse({ event_id: eventId, count: 1, items: [{ bookmaker, market: market || '1x2', selection: selection || 'HOME', observations: 2, opening_odds: 2.05, latest_odds: 2.00, delta: -0.05, change_percent: -2.439, minimum_odds: 2.00, maximum_odds: 2.05, direction: 'shortening', first_seen_at: demoStamp(25), last_seen_at: demoStamp(2), latest_is_stale: false }] }) : api.get(`/odds/movement/${encodeURIComponent(eventId)}`, { params: { market, selection, bookmaker } });
+export const buildTicket = (mode: string) => isDemoMode ? demoUnavailable() : api.post('/tickets/build', null, { params: { mode } });
+export const getHistoricalSummary = () => isDemoMode ? demoResponse({ datasets: [], total_matches: 0 }) : api.get('/historical/summary');
+export const importHistoricalCsv = (csv: string, competition: string, season: string) => isDemoMode ? demoUnavailable() : api.post('/historical/import', csv, { params: { competition, season }, headers: { 'Content-Type': 'text/csv' }, timeout: 60000 });
+export const runHistoricalBacktest = (competition: string, season: string, testFraction = 0.2) => isDemoMode ? demoUnavailable() : api.post('/historical/backtest', null, { params: { competition, season, test_fraction: testFraction }, timeout: 120000 });
+export const importOpenFootballJson = (json: string, competition: string, season: string) => isDemoMode ? demoUnavailable() : api.post('/historical/import-openfootball', json, { params: { competition, season }, headers: { 'Content-Type': 'application/json' }, timeout: 60000 });
+export const syncOpenFootballSerieA = (season: string) => isDemoMode ? demoUnavailable() : api.post('/historical/import-openfootball-serie-a', null, { params: { season }, timeout: 60000 });
+export const syncOpenFootballSerieAArchive = () => isDemoMode ? demoUnavailable() : api.post('/historical/import-openfootball-serie-a-archive', null, { timeout: 120000 });
 
-export const getOddsAnalytics = (hours = 24) => api.get('/odds/analytics/overview', { params: { hours } });
+export const getOddsAnalytics = (hours = 24) => isDemoMode ? demoResponse({ demo: true, window_hours: hours, generated_at: demoNow.toISOString(), latest_observation_at: demoStamp(1), quotes_observed: demoOdds.length, events_observed: 2, bookmakers_observed: 2, stale_quotes: 0, fresh_quotes: demoOdds.length, complete_1x2_markets: 2, markets: demoMarkets, methodology: 'PREVIEW DEMO: dati interamente sintetici, creati per provare filtri e componenti. Nessun evento, bookmaker o prezzo rappresenta il mercato reale.' }) : api.get('/odds/analytics/overview', { params: { hours } });
