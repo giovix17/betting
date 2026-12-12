@@ -1,9 +1,21 @@
 import axios from 'axios';
 
+const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api';
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api',
+  baseURL: apiBaseUrl,
   timeout: 15000,
+  withCredentials: true,
 });
+
+const authApi = axios.create({
+  baseURL: apiBaseUrl.replace(/\/api\/?$/, ''),
+  timeout: 15000,
+  withCredentials: true,
+});
+
+export const login = (password: string) => authApi.post('/auth/login', { password });
+export const getSession = () => authApi.get('/auth/me');
+export const logout = () => authApi.post('/auth/logout');
 
 export const getTodayMatches = () => api.get('/matches/today');
 export const getMatchAnalysis = (id: number) => api.get(`/matches/${id}/analysis`);
