@@ -18,6 +18,7 @@ Piattaforma di ricerca e analisi quantitativa calcistica, con backend FastAPI e 
 | Dixon-Coles MLE | Implementato come funzione di fit/predizione; richiede storico verificato e non è ancora collegato allo scanner |
 | Ensemble calibrato | Non disponibile |
 | Feed partite LIVE | Adapter football-data.org v4 pronto; richiede API key |
+| Dossier prepartita | API-Football v3 on-demand: formazioni, indisponibili, precedenti, classifiche e statistiche quando coperti dal piano; richiede `API_FOOTBALL_KEY` |
 | Quote Sisal LIVE | Adapter odss-api.com pronto; richiede ODDS_API_KEY; snapshot e storico locale |
 | Value Scanner | Fail-closed fino a dati reali e probabilità validate |
 | Bet Builder | Disabilitato finché non esistono selezioni verificate e correlazioni modellate |
@@ -96,4 +97,4 @@ Il backend usa SQLite in locale. Per un ambiente persistente serve PostgreSQL e 
 
 ### Free match intelligence coverage
 
-The Match Center can retrieve upcoming fixtures for a 1–15 day window and, on explicit user action, league standings and the provider-supplied recent-form string from football-data.org. The free plan includes fixtures, delayed schedules/results and league tables for its supported competitions; it does not include xG, injuries or confirmed lineups. These remain unavailable until a separate compatible free source is configured. Standings are cached in-process for six hours to reduce API usage.
+The Match Center can retrieve upcoming fixtures for a 1–15 day window and, on explicit user action, league standings and the provider-supplied recent-form string from football-data.org. The pre-match dossier optionally uses API-Football v3 through `API_FOOTBALL_KEY` for fixture matching, team statistics, head-to-head, standings, injuries and published lineups when the selected competition and fixture are covered. API-Football requests are made only when the user explicitly generates a dossier; the current client estimates seven provider calls per complete dossier, applies a six-hour in-process cache and caps itself at ten complete dossiers per process day. The free API-Football plan advertises 100 requests/day, so actual use must remain within the account quota. No xG is synthesized. The operations panel reports credential configuration separately from verified provider reachability.
