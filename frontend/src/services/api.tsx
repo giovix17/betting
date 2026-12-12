@@ -64,3 +64,6 @@ export const syncOpenFootballSerieA = (season: string) => isDemoMode ? demoUnava
 export const syncOpenFootballSerieAArchive = () => isDemoMode ? demoUnavailable() : api.post('/historical/import-openfootball-serie-a-archive', null, { timeout: 120000 });
 
 export const getOddsAnalytics = (hours = 24) => isDemoMode ? demoResponse({ demo: true, window_hours: hours, generated_at: demoNow.toISOString(), latest_observation_at: demoStamp(1), quotes_observed: demoOdds.length, events_observed: 2, bookmakers_observed: 2, stale_quotes: 0, fresh_quotes: demoOdds.length, complete_1x2_markets: 2, markets: demoMarkets, methodology: 'PREVIEW DEMO: dati interamente sintetici, creati per provare filtri e componenti. Nessun evento, bookmaker o prezzo rappresenta il mercato reale.' }) : api.get('/odds/analytics/overview', { params: { hours } });
+
+export const getAiStatus = () => isDemoMode ? demoResponse({ enabled: false, active_provider: null, providers: {}, daily_requests_used: 0, daily_request_limit: 0, notice: 'AI disabilitata nella preview dimostrativa.' }) : api.get('/ai/status');
+export const analyzeWithAi = (question: string, context: string) => isDemoMode ? demoUnavailable() : api.post('/ai/analyze', { question, context }, { timeout: 45000 });
