@@ -1,4 +1,5 @@
-from datetime import datetime, timezone
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
@@ -28,12 +29,15 @@ def get_today_matches(db: Session = Depends(get_db)):
                 status_code=503,
                 detail="LIVE mode requires FOOTBALL_DATA_API_KEY. Register for a football-data.org API token and configure it as an environment variable.",
             )
+        # The calendar is intended for Italian users: use the local civil date,
+        # not UTC's date, which can differ around midnight in Europe/Rome.
+        target_date = datetime.now(ZoneInfo("Europe/Rome")).date()
         provider = FootballDataProvider(
             api_key=settings.FOOTBALL_DATA_API_KEY,
             competitions=settings.FOOTBALL_DATA_COMPETITIONS,
         )
         try:
-            result = provider.get_matches(datetime.now(timezone.utc).date())
+            result = provider.get_matches(target_date)
         except httpx.HTTPStatusError as exc:
             upstream_status = exc.response.status_code
             safe_status = 503 if upstream_status in {401, 403, 429} else 502
@@ -45,9 +49,13 @@ def get_today_matches(db: Session = Depends(get_db)):
             raise HTTPException(status_code=502, detail="football-data.org is temporarily unreachable.") from exc
 
         for match_data in result["items"]:
-            db.merge(Match(**{key: value for key, value in match_data.items() if key in {
+            db_values = {key: value for key, value in match_data.items() if key in {
                 "id", "competition", "season", "date", "kickoff", "home_team", "away_team", "status"
-            }}))
+            }}
+            # The SQL model stores naive UTC datetimes; the API payload keeps its explicit UTC offset.
+            if db_values.get("kickoff") and db_values["kickoff"].tzinfo:
+                db_values["kickoff"] = db_values["kickoff"].replace(tzinfo=None)
+            db.merge(Match(**db_values))
         db.commit()
         return result
 
