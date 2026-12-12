@@ -55,7 +55,12 @@ const Dashboard = () => {
     const nextErrors: string[] = [];
 
     if (healthResult.status === 'fulfilled') setHealth(healthResult.value.data);
-    else nextErrors.push('Health check non raggiungibile.');
+    else {
+      const reason = healthResult.reason;
+      const status = reason?.response?.status;
+      const detail = reason?.response?.data?.detail ?? reason?.message ?? 'errore di rete o CORS';
+      nextErrors.push(`Health check non raggiungibile${status ? ' (HTTP ' + status + ')' : ''}: ${detail}`);
+    }
 
     if (matchesResult.status === 'fulfilled') setMatchData(matchesResult.value.data);
     else nextErrors.push(matchesResult.reason?.response?.data?.detail ?? 'Impossibile recuperare il calendario.');
