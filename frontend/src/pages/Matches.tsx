@@ -81,7 +81,7 @@ const Matches = () => {
   const exportVisibleOdds = () => {
     const headers = ['evento','competizione','mercato','linea','selezione','quota','bookmaker','paese','origine','aggiornamento','eta_secondi','stale','giocabile_it_dichiarato'];
     const rows = visibleOdds.map(o => [o.event,o.league ?? '',o.market,o.line ?? '',o.selection,o.odds,o.bookmaker ?? '',o.bookmaker_country ?? '',o.derived_from ?? '',o.last_update ?? '',o.age_seconds ?? '',Boolean(o.is_stale),o.playable_it === true]);
-    const csv = [headers, ...rows].map(row => row.map(value => `\"${String(value).replace(/\"/g, '\"\"')}\"`).join(',')).join('\\r\\n');
+    const csv = [headers, ...rows].map(row => row.map(value => {\n      const raw = String(value);\n      const safe = /^[=+@\\t\\r-]/.test(raw) ? `'${raw}` : raw;\n      return `\"${safe.replace(/\"/g, '\"\"')}\"`;\n    }).join(',')).join('\\r\\n');
     const blob = new Blob([`\\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob); const link = document.createElement('a');
     link.href = url; link.download = `betting-match-center-${new Date().toISOString().slice(0,10)}.csv`;
