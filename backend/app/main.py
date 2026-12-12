@@ -82,7 +82,8 @@ app.include_router(analysis.router, prefix="/api/analysis", tags=["analysis"])
 app.include_router(tickets.router, prefix="/api/tickets", tags=["tickets"])
 app.include_router(settings.router, prefix="/api/settings", tags=["settings"])
 app.include_router(historical.router, prefix="/api/historical", tags=["historical data"])
-app.include_router(historical_walkforward.router, prefix="/api/historical", tags=["historical validation"])\napp.include_router(operations.router, prefix="/api/operations", tags=["operations"])
+app.include_router(historical_walkforward.router, prefix="/api/historical", tags=["historical validation"])
+app.include_router(operations.router, prefix="/api/operations", tags=["operations"])
 
 
 @app.on_event("startup")
