@@ -41,3 +41,9 @@ def test_provider_network_errors_return_safe_message():
         "status": "error",
         "message": "Provider temporaneamente irraggiungibile.",
     }
+
+
+def test_api_football_dossier_status_is_reported_without_claiming_reachability(monkeypatch):
+    monkeypatch.setattr(operations.settings, "API_FOOTBALL_KEY", "configured-test-key")
+    assert operations._provider_state(True, bool(operations.settings.API_FOOTBALL_KEY)) == "configured_not_probed"
+
