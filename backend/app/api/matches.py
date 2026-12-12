@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+from time import monotonic
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -12,6 +13,8 @@ from app.collectors.mock_provider import MockDataProvider
 from app.collectors.football_data_provider import FootballDataProvider
 
 router = APIRouter()
+_STANDINGS_CACHE: dict[str, tuple[float, dict]] = {}
+_STANDINGS_TTL_SECONDS = 6 * 60 * 60
 
 
 def _persist_matches(db: Session, items: list[dict]) -> None:
@@ -91,6 +94,32 @@ def get_calendar(
         "date_to": date_to.isoformat(),
         "warning": "Dati sintetici demo: non usare per analisi o decisioni.",
     }
+
+
+@router.get("/standings/{competition_code}")
+def get_competition_standings(competition_code: str, db: Session = Depends(get_db)):
+    """Fetch free-tier league table only on demand; cache for six hours."""
+    if settings.DATA_MODE != "LIVE" or not settings.FOOTBALL_DATA_API_KEY:
+        raise HTTPException(status_code=503, detail="Classifiche live non disponibili: configura la fonte football-data.org in modalità LIVE.")
+    code = competition_code.strip().upper()
+    cached = _STANDINGS_CACHE.get(code)
+    now = monotonic()
+    if cached and now - cached[0] < _STANDINGS_TTL_SECONDS:
+        return {**cached[1], "cache_hit": True}
+    try:
+        result = FootballDataProvider(
+            api_key=settings.FOOTBALL_DATA_API_KEY,
+            competitions=settings.FOOTBALL_DATA_COMPETITIONS,
+        ).get_standings(code)
+    except httpx.HTTPStatusError as exc:
+        status = exc.response.status_code
+        safe_status = 503 if status in {401, 403, 429} else 502
+        message = "Chiave o permessi non validi per le classifiche." if status in {401, 403} else "Limite gratuito del provider raggiunto." if status == 429 else f"Provider classifiche HTTP {status}."
+        raise HTTPException(status_code=safe_status, detail=message) from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="Fonte classifiche temporaneamente irraggiungibile.") from exc
+    _STANDINGS_CACHE[code] = (now, result)
+    return {**result, "cache_hit": False}
 
 
 @router.get("/{match_id}/analysis")
