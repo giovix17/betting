@@ -17,6 +17,24 @@ def _snapshot_key(event_id: str, bookmaker: str, market: str, selection: str, li
     return (event_id, bookmaker, market, selection, line)
 
 
+def _observation_changed(previous: OddsSnapshot | None, item: dict) -> bool:
+    if previous is None:
+        return True
+    if abs(float(previous.odds) - float(item["odds"])) > 1e-9:
+        return True
+    return (
+        previous.bookmaker_country,
+        bool(previous.is_exchange),
+        previous.derived_from,
+        bool(previous.playable_it),
+    ) != (
+        item.get("bookmaker_country"),
+        bool(item.get("is_exchange", False)),
+        item.get("derived_from"),
+        bool(item.get("playable_it", False)),
+    )
+
+
 @router.get("/board")
 def get_sisal_odds_board(
     league: str | None = Query(default=None, max_length=100),
@@ -88,21 +106,7 @@ def get_sisal_odds_board(
             continue
         seen_in_response.add(key)
         previous = latest_by_key.get(key)
-        current_provenance = (
-            item.get("bookmaker_country"),
-            bool(item.get("is_exchange", False)),
-            item.get("derived_from"),
-            bool(item.get("playable_it", False)),
-        )
-        previous_provenance = (
-            previous.bookmaker_country,
-            bool(previous.is_exchange),
-            previous.derived_from,
-            bool(previous.playable_it),
-        ) if previous else None
-        price_changed = previous is None or abs(float(previous.odds) - float(item["odds"])) > 1e-9
-        provenance_changed = previous is not None and current_provenance != previous_provenance
-        if not price_changed and not provenance_changed:
+        if not _observation_changed(previous, item):
             unchanged += 1
             continue
 
