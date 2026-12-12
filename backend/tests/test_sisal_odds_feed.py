@@ -77,3 +77,31 @@ def test_sisal_feed_rejects_synthetic_response(monkeypatch):
     monkeypatch.setattr("app.collectors.sisal_odds_feed.httpx.get", fake_get)
     with pytest.raises(ValueError, match="Synthetic odds response rejected"):
         SisalOddsFeed(api_key="test-key").get_odds(markets="1x2", limit=10)
+
+
+def test_legacy_odds_snapshot_table_gets_provenance_columns(monkeypatch, tmp_path):
+    from sqlalchemy import create_engine, inspect, text
+    import app.database.db as database
+
+    legacy_engine = create_engine(f"sqlite:///{tmp_path / 'legacy.sqlite'}")
+    with legacy_engine.begin() as connection:
+        connection.execute(text("""
+            CREATE TABLE odds_snapshots (
+                id INTEGER PRIMARY KEY,
+                event_id VARCHAR NOT NULL,
+                event VARCHAR NOT NULL,
+                market VARCHAR NOT NULL,
+                selection VARCHAR NOT NULL,
+                bookmaker VARCHAR NOT NULL,
+                odds FLOAT NOT NULL,
+                source VARCHAR NOT NULL,
+                fetched_at DATETIME NOT NULL
+            )
+        """))
+
+    monkeypatch.setattr(database, "engine", legacy_engine)
+    database._migrate_odds_snapshot_provenance()
+
+    columns = {column["name"] for column in inspect(legacy_engine).get_columns("odds_snapshots")}
+    assert {"bookmaker_country", "is_exchange", "derived_from", "playable_it"} <= columns
+    legacy_engine.dispose()
