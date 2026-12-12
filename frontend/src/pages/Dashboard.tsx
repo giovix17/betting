@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { getTodayMatches, getValueScanner } from '../services/api';
+import React, { useCallback, useEffect, useState } from 'react';
+import { getHealth, getTodayMatches, getValueScanner } from '../services/api';
 
 type MatchResponse = {
   items?: unknown[];
@@ -14,52 +14,138 @@ type ScannerResponse = {
   message?: string;
 };
 
+type HealthResponse = {
+  status?: string;
+  authentication_configured?: boolean;
+  data_mode?: string;
+  live_match_provider?: boolean;
+  live_odds_provider?: boolean;
+  value_scanner_enabled?: boolean;
+  dixon_coles_fitted?: boolean;
+};
+
+const Status = ({ ok, label, detail }: { ok: boolean; label: string; detail: string }) => (
+  <div className="flex items-start justify-between gap-3 border-b border-gray-800 py-3 last:border-0">
+    <div>
+      <div className="text-sm font-medium text-gray-200">{label}</div>
+      <div className="mt-1 text-xs text-gray-500">{detail}</div>
+    </div>
+    <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${ok ? 'bg-emerald-950 text-emerald-300' : 'bg-amber-950 text-amber-300'}`}>
+      {ok ? 'Configurato' : 'Non attivo'}
+    </span>
+  </div>
+);
+
 const Dashboard = () => {
   const [matchData, setMatchData] = useState<MatchResponse>({});
   const [scannerData, setScannerData] = useState<ScannerResponse>({});
-  const [error, setError] = useState('');
+  const [health, setHealth] = useState<HealthResponse>({});
+  const [errors, setErrors] = useState<string[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [lastChecked, setLastChecked] = useState<Date | null>(null);
 
-  useEffect(() => {
-    Promise.all([getTodayMatches(), getValueScanner()])
-      .then(([matches, scanner]) => {
-        setMatchData(matches.data);
-        setScannerData(scanner.data);
-      })
-      .catch(() => setError('Backend non raggiungibile. Verifica che il servizio API sia avviato.'));
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setErrors([]);
+    const [healthResult, matchesResult, scannerResult] = await Promise.allSettled([
+      getHealth(),
+      getTodayMatches(),
+      getValueScanner(),
+    ]);
+    const nextErrors: string[] = [];
+
+    if (healthResult.status === 'fulfilled') setHealth(healthResult.value.data);
+    else nextErrors.push('Health check non raggiungibile.');
+
+    if (matchesResult.status === 'fulfilled') setMatchData(matchesResult.value.data);
+    else nextErrors.push(matchesResult.reason?.response?.data?.detail ?? 'Impossibile recuperare il calendario.');
+
+    if (scannerResult.status === 'fulfilled') setScannerData(scannerResult.value.data);
+    else nextErrors.push('Stato del Value Scanner non disponibile.');
+
+    setErrors(nextErrors);
+    setLastChecked(new Date());
+    setLoading(false);
   }, []);
 
+  useEffect(() => { void refresh(); }, [refresh]);
+
   const matchCount = matchData.items?.length ?? 0;
-  const opportunityCount = scannerData.items?.length ?? 0;
+  const scannerReady = health.value_scanner_enabled === true && scannerData.status === 'READY';
+  const providerConfigured = health.live_match_provider === true;
+  const oddsConfigured = health.live_odds_provider === true;
 
   return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold">Betting Intelligence</h1>
-        <p className="mt-1 text-sm text-gray-400">Stato operativo e qualità dei dati</p>
-      </div>
-      {error && <div role="alert" className="rounded border border-red-800 bg-red-950/40 p-3 text-sm text-red-300">{error}</div>}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        <div className="rounded border border-gray-700 bg-gray-800 p-4">
-          <div className="text-sm text-gray-400">Partite disponibili</div>
-          <div className="mt-2 text-2xl font-semibold">{matchCount}</div>
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-blue-400">Control room</p>
+          <h1 className="mt-2 text-2xl font-bold">Betting Intelligence</h1>
+          <p className="mt-1 text-sm text-gray-400">Monitoraggio fonti, copertura e affidabilità operativa.</p>
         </div>
-        <div className="rounded border border-gray-700 bg-gray-800 p-4">
-          <div className="text-sm text-gray-400">Opportunità verificate</div>
-          <div className="mt-2 text-2xl font-semibold">{opportunityCount}</div>
-        </div>
-        <div className="rounded border border-gray-700 bg-gray-800 p-4">
-          <div className="text-sm text-gray-400">Modalità dati</div>
-          <div className="mt-2 text-2xl font-semibold">{matchData.data_mode ?? '—'}</div>
+        <div className="flex items-center gap-3">
+          {lastChecked && <span className="text-xs text-gray-500">Ultimo controllo: {lastChecked.toLocaleTimeString('it-IT')}</span>}
+          <button onClick={() => void refresh()} disabled={loading} className="rounded-lg border border-gray-700 px-3 py-2 text-sm font-medium text-gray-200 hover:bg-gray-800 disabled:opacity-50">
+            {loading ? 'Controllo…' : 'Aggiorna stato'}
+          </button>
         </div>
       </div>
-      {(matchData.warning || matchData.message || scannerData.message) && (
-        <section className="space-y-2 rounded border border-amber-800 bg-amber-950/20 p-4 text-sm text-amber-200">
-          <h2 className="font-semibold">Stato delle fonti</h2>
-          {matchData.warning && <p>{matchData.warning}</p>}
-          {matchData.message && <p>{matchData.message}</p>}
-          {scannerData.message && <p>{scannerData.message}</p>}
-        </section>
+
+      {errors.length > 0 && (
+        <div role="alert" className="rounded-xl border border-red-900 bg-red-950/30 p-4 text-sm text-red-300">
+          {errors.map(error => <p key={error}>{error}</p>)}
+        </div>
       )}
+
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="rounded-xl border border-gray-800 bg-gray-900/70 p-4">
+          <div className="text-xs uppercase tracking-wide text-gray-500">Partite nel feed</div>
+          <div className="mt-2 text-3xl font-semibold tabular-nums">{matchCount}</div>
+          <div className="mt-1 text-xs text-gray-500">Calendario restituito dalla fonte live</div>
+        </div>
+        <div className="rounded-xl border border-gray-800 bg-gray-900/70 p-4">
+          <div className="text-xs uppercase tracking-wide text-gray-500">Modalità dati</div>
+          <div className="mt-2 text-3xl font-semibold">{matchData.data_mode ?? health.data_mode ?? '—'}</div>
+          <div className="mt-1 text-xs text-gray-500">Modalità dichiarata dal backend</div>
+        </div>
+        <div className="rounded-xl border border-gray-800 bg-gray-900/70 p-4">
+          <div className="text-xs uppercase tracking-wide text-gray-500">Value Scanner</div>
+          <div className="mt-2 text-2xl font-semibold">{scannerReady ? 'Pronto' : 'Disattivato'}</div>
+          <div className="mt-1 text-xs text-gray-500">Nessuna opportunità mostrata come verificata senza validazione</div>
+        </div>
+        <div className="rounded-xl border border-gray-800 bg-gray-900/70 p-4">
+          <div className="text-xs uppercase tracking-wide text-gray-500">Modello statistico</div>
+          <div className="mt-2 text-2xl font-semibold">{health.dixon_coles_fitted ? 'Calibrato' : 'Non validato'}</div>
+          <div className="mt-1 text-xs text-gray-500">Stato di addestramento dichiarato dal backend</div>
+        </div>
+      </section>
+
+      <section className="grid gap-4 lg:grid-cols-2">
+        <div className="rounded-xl border border-gray-800 bg-gray-900/50 p-5">
+          <h2 className="text-base font-semibold">Stato delle integrazioni</h2>
+          <p className="mt-1 text-xs text-gray-500">La presenza delle credenziali non garantisce che il servizio esterno risponda.</p>
+          <div className="mt-3">
+            <Status ok={health.status === 'ok'} label="Backend API" detail={health.status === 'ok' ? 'Health endpoint raggiungibile' : 'Health endpoint non confermato'} />
+            <Status ok={health.authentication_configured === true} label="Autenticazione" detail="Protezione della sessione applicativa" />
+            <Status ok={providerConfigured} label="Football-data.org" detail="Credenziale configurata per il calendario live" />
+            <Status ok={oddsConfigured} label="ODSS odds feed" detail="Credenziale configurata per il recupero quote" />
+            <Status ok={health.value_scanner_enabled === true} label="Value Scanner" detail="Abilitazione subordinata a dati e modello verificati" />
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-gray-800 bg-gray-900/50 p-5">
+          <h2 className="text-base font-semibold">Qualità e limiti attuali</h2>
+          <div className="mt-3 space-y-3 text-sm text-gray-300">
+            {(matchData.warning || matchData.message) && <p className="rounded-lg bg-amber-950/30 p-3 text-amber-200">{matchData.warning ?? matchData.message}</p>}
+            {scannerData.message && <p className="rounded-lg bg-gray-800 p-3 text-gray-300">{scannerData.message}</p>}
+            <ul className="list-disc space-y-2 pl-5 text-gray-400">
+              <li>Le quote ODSS sono un feed aggregato: origine e bookmaker vanno letti separatamente.</li>
+              <li>Le quote storiche vengono salvate per supportare analisi dei movimenti, non per certificare da sole un vantaggio.</li>
+              <li>Le previsioni restano disattivate finché mapping, dati storici e calibrazione non superano test fuori campione.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
     </div>
   );
 };
