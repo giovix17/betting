@@ -18,6 +18,46 @@ class FootballDataProvider:
         self.competitions = competitions.strip()
         self.timeout = timeout
 
+    def get_standings(self, competition_code: str):
+        code = competition_code.strip().upper()
+        if not code or len(code) > 10 or not code.replace("_", "").isalnum():
+            raise ValueError("Invalid competition code")
+        response = httpx.get(
+            f"{self.BASE_URL}/competitions/{code}/standings",
+            headers={"X-Auth-Token": self.api_key},
+            timeout=self.timeout,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        standings = payload.get("standings") or []
+        total = next((item for item in standings if item.get("type") == "TOTAL"), None)
+        table = (total or (standings[0] if standings else {})).get("table") or []
+        rows = []
+        for item in table:
+            team = item.get("team") or {}
+            rows.append({
+                "position": item.get("position"),
+                "team": team.get("name"),
+                "played": item.get("playedGames"),
+                "won": item.get("won"),
+                "drawn": item.get("draw"),
+                "lost": item.get("lost"),
+                "goals_for": item.get("goalsFor"),
+                "goals_against": item.get("goalsAgainst"),
+                "goal_difference": item.get("goalDifference"),
+                "points": item.get("points"),
+                "form": item.get("form"),
+            })
+        return {
+            "competition": (payload.get("competition") or {}).get("name", code),
+            "competition_code": code,
+            "season": (payload.get("season") or {}).get("startDate"),
+            "matchday": (payload.get("season") or {}).get("currentMatchday"),
+            "table": rows,
+            "source": "football-data.org",
+            "fetched_at": datetime.now(timezone.utc).isoformat(),
+        }
+
     def get_matches(self, match_date: date | None = None, date_to: date | None = None):
         date_from = match_date or datetime.now(timezone.utc).date()
         end_date = date_to or date_from
