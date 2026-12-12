@@ -1,5 +1,6 @@
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timedelta
+import math
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -66,6 +67,124 @@ def _summarize_market_movement(rows):
         "latest_derived_from": latest.derived_from,
         "latest_playable_it": bool(latest.playable_it),
         "latest_is_stale": bool(latest.is_stale),
+    }
+
+
+
+def _normalize_1x2_selection(selection: str) -> str | None:
+    normalized = str(selection or "").strip().upper()
+    aliases = {"HOME": "HOME", "1": "HOME", "DRAW": "DRAW", "X": "DRAW", "AWAY": "AWAY", "2": "AWAY"}
+    return aliases.get(normalized)
+
+
+def _build_market_analytics(rows):
+    """Compare only complete 1X2 books; never infer missing outcomes or prices."""
+    latest_by_key = {}
+    for row in sorted(rows, key=lambda item: item.fetched_at or datetime.min, reverse=True):
+        selection = _normalize_1x2_selection(row.selection)
+        market = str(row.market or "").strip().lower()
+        if selection is None or market not in {"1x2", "h2h", "match_winner"}:
+            continue
+        key = (row.event_id, row.league, row.market, row.line, row.bookmaker, selection)
+        latest_by_key.setdefault(key, row)
+
+    books_by_market = defaultdict(list)
+    for key, row in latest_by_key.items():
+        event_id, league, market, line, bookmaker, selection = key
+        books_by_market[(event_id, row.event, league, market, line)].append((bookmaker, selection, row))
+
+    market_results = []
+    for (event_id, event, league, market, line), quotes in books_by_market.items():
+        by_book = defaultdict(dict)
+        for bookmaker, selection, row in quotes:
+            by_book[bookmaker][selection] = row
+
+        complete_books = []
+        for bookmaker, outcomes in by_book.items():
+            if set(outcomes) != {"HOME", "DRAW", "AWAY"}:
+                continue
+            raw_probabilities = {key: 1.0 / float(outcomes[key].odds) for key in outcomes}
+            overround = sum(raw_probabilities.values()) - 1.0
+            if not math.isfinite(overround) or overround < -0.02 or overround > 0.50:
+                continue
+            total = sum(raw_probabilities.values())
+            fair = {key: raw_probabilities[key] / total for key in raw_probabilities}
+            complete_books.append({
+                "bookmaker": bookmaker,
+                "overround": overround,
+                "fair": fair,
+                "outcomes": outcomes,
+            })
+
+        if not complete_books:
+            continue
+
+        selections = {}
+        for selection in ("HOME", "DRAW", "AWAY"):
+            candidates = [
+                (float(book["outcomes"][selection].odds), book["bookmaker"], book["fair"][selection])
+                for book in complete_books
+            ]
+            best_odds, best_bookmaker, _ = max(candidates, key=lambda item: item[0])
+            prices = [item[0] for item in candidates]
+            selections[selection] = {
+                "best_odds": round(best_odds, 3),
+                "best_bookmaker": best_bookmaker,
+                "mean_fair_probability": round(sum(item[2] for item in candidates) / len(candidates), 6),
+                "minimum_odds": round(min(prices), 3),
+                "maximum_odds": round(max(prices), 3),
+                "bookmakers_compared": len(candidates),
+            }
+
+        margins = [book["overround"] for book in complete_books]
+        market_results.append({
+            "event_id": event_id,
+            "event": event,
+            "league": league,
+            "market": market,
+            "line": line,
+            "complete_bookmakers": len(complete_books),
+            "average_overround": round(sum(margins) / len(margins), 6),
+            "minimum_overround": round(min(margins), 6),
+            "maximum_overround": round(max(margins), 6),
+            "selections": selections,
+        })
+
+    market_results.sort(key=lambda item: (item["event"] or "", item["league"] or ""))
+    return market_results
+
+
+@router.get("/analytics/overview")
+def get_odds_analytics_overview(
+    hours: int = Query(default=24, ge=1, le=168),
+    db: Session = Depends(get_db),
+):
+    """Summarize stored observations and complete 1X2 books over a bounded window."""
+    since = datetime.utcnow() - timedelta(hours=hours)
+    rows = (
+        db.query(OddsSnapshot)
+        .filter(OddsSnapshot.fetched_at >= since)
+        .order_by(OddsSnapshot.fetched_at.desc())
+        .limit(10000)
+        .all()
+    )
+    markets = _build_market_analytics(rows)
+    event_ids = {row.event_id for row in rows}
+    bookmakers = {row.bookmaker for row in rows}
+    stale = sum(1 for row in rows if row.is_stale or row.age_seconds is None)
+    latest = max((row.fetched_at for row in rows if row.fetched_at), default=None)
+    return {
+        "window_hours": hours,
+        "generated_at": datetime.utcnow().isoformat() + "Z",
+        "latest_observation_at": latest.isoformat() if latest else None,
+        "quotes_observed": len(rows),
+        "events_observed": len(event_ids),
+        "bookmakers_observed": len(bookmakers),
+        "stale_quotes": stale,
+        "fresh_quotes": len(rows) - stale,
+        "complete_1x2_markets": len(markets),
+        "markets": markets,
+        "methodology": "Overround and no-vig probabilities are calculated only for complete HOME/DRAW/AWAY triples from the same bookmaker and market snapshot window. No missing price is inferred. Best prices are compared only among complete books. Stored snapshots are observations, not guaranteed currently executable prices.",
     }
 
 

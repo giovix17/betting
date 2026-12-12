@@ -22,3 +22,5 @@ export const runHistoricalBacktest = (competition: string, season: string, testF
 export const importOpenFootballJson = (json: string, competition: string, season: string) => api.post('/historical/import-openfootball', json, { params: { competition, season }, headers: { 'Content-Type': 'application/json' }, timeout: 60000 });
 export const syncOpenFootballSerieA = (season: string) => api.post('/historical/import-openfootball-serie-a', null, { params: { season }, timeout: 60000 });
 export const syncOpenFootballSerieAArchive = () => api.post('/historical/import-openfootball-serie-a-archive', null, { timeout: 120000 });
+
+export const getOddsAnalytics = (hours = 24) => api.get('/odds/analytics/overview', { params: { hours } });

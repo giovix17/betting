@@ -54,3 +54,47 @@ def test_market_movement_reports_drifting_and_unchanged_prices():
     assert drifting["change_percent"] == 11.1111
     assert unchanged["direction"] == "unchanged"
     assert unchanged["delta"] == 0.0
+
+
+def test_market_analytics_compares_only_complete_1x2_bookmakers():
+    from app.api.odds import _build_market_analytics
+
+    now = datetime(2026, 12, 12, 12, 0)
+    rows = []
+    for book, prices in {
+        "sisal": {"HOME": 2.0, "DRAW": 3.2, "AWAY": 4.0},
+        "bet365": {"HOME": 2.1, "DRAW": 3.1, "AWAY": 3.8},
+        "partial": {"HOME": 2.2, "DRAW": 3.0},
+    }.items():
+        for selection, price in prices.items():
+            rows.append(SimpleNamespace(
+                event_id="evt-1", event="Roma vs Milan", league="Serie A",
+                market="1x2", line=None, bookmaker=book, selection=selection,
+                odds=price, fetched_at=now,
+            ))
+
+    result = _build_market_analytics(rows)
+    assert len(result) == 1
+    market = result[0]
+    assert market["complete_bookmakers"] == 2
+    assert market["selections"]["HOME"]["best_odds"] == 2.1
+    assert market["selections"]["HOME"]["best_bookmaker"] == "bet365"
+    assert market["selections"]["HOME"]["bookmakers_compared"] == 2
+    assert market["average_overround"] > 0
+
+
+def test_market_analytics_ignores_unknown_outcomes_and_non_1x2_markets():
+    from app.api.odds import _build_market_analytics
+
+    now = datetime(2026, 12, 12, 12, 0)
+    rows = [
+        SimpleNamespace(event_id="evt-2", event="Test", league="L", market="1x2",
+            line=None, bookmaker="book", selection=selection, odds=price, fetched_at=now)
+        for selection, price in [("HOME", 2.0), ("DRAW", 3.0), ("UNKNOWN", 4.0)]
+    ]
+    rows += [
+        SimpleNamespace(event_id="evt-3", event="Test 2", league="L", market="over_under",
+            line=2.5, bookmaker="book", selection=selection, odds=price, fetched_at=now)
+        for selection, price in [("OVER", 2.0), ("UNDER", 2.0)]
+    ]
+    assert _build_market_analytics(rows) == []
