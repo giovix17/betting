@@ -55,3 +55,10 @@ def test_successful_login_can_clear_rate_limit():
     assert security.login_retry_after(key, now=1_800_000_001.0) > 0
     security.clear_login_failures(key)
     assert security.login_retry_after(key, now=1_800_000_001.0) == 0
+
+
+def test_auth_configuration_rejects_short_login_password(monkeypatch):
+    monkeypatch.setattr(security.settings, "APP_LOGIN_PASSWORD", "short")
+    monkeypatch.setattr(security.settings, "SESSION_SECRET", "s" * 48)
+    monkeypatch.setattr(security.settings, "FRONTEND_ORIGIN", "https://example.onrender.com")
+    assert not security.auth_is_configured()
