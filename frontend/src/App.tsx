@@ -23,8 +23,12 @@ function LoginScreen({ onLogin }: { onLogin: (password: string) => Promise<void>
       await onLogin(password);
     } catch (err: any) {
       const status = err?.response?.status;
-      setError(status === 401 ? 'Password non corretta.' : status === 503
+      setError(status === 401 ? 'Password non corretta.' : status === 429
+        ? 'Troppi tentativi di accesso. Attendi qualche minuto prima di riprovare.'
+        : status === 503
         ? 'Autenticazione non ancora configurata sul server.'
+        : status === 403
+        ? 'Origine della richiesta non autorizzata. Verifica il dominio configurato.'
         : 'Server non raggiungibile. Riprova tra poco.');
     } finally {
       setSubmitting(false);
