@@ -12,6 +12,7 @@ const Matches = () => {
   const [notice, setNotice] = useState('');
   const [odds, setOdds] = useState<OddsItem[]>([]);
   const [oddsNotice, setOddsNotice] = useState('');
+  const [snapshotStats, setSnapshotStats] = useState<{ saved: number; unchanged: number } | null>(null);
   const [loadingMatches, setLoadingMatches] = useState(false);
   const [loadingOdds, setLoadingOdds] = useState(false);
   const [query, setQuery] = useState('');
@@ -31,7 +32,7 @@ const Matches = () => {
   }, []);
   const loadOdds = useCallback(async () => {
     setLoadingOdds(true); setOddsNotice('');
-    try { const res = await getSisalOddsBoard(undefined, market, 5000); setOdds(res.data.items ?? []); setOddsNotice(res.data.license_notice ?? ''); }
+    try { const res = await getSisalOddsBoard(undefined, market, 5000); setOdds(res.data.items ?? []); setOddsNotice(res.data.license_notice ?? ''); setSnapshotStats({ saved: Number(res.data.snapshots_saved ?? 0), unchanged: Number(res.data.snapshots_skipped_unchanged ?? 0) }); }
     catch (e: any) { setOdds([]); setOddsNotice(e?.response?.data?.detail ?? 'Feed quote non raggiungibile.'); }
     finally { setLoadingOdds(false); }
   }, [market]);
@@ -42,7 +43,7 @@ const Matches = () => {
   const visibleOdds = useMemo(() => odds.filter(o => {
     const text = `${o.event} ${o.league ?? ''} ${o.selection}`.toLowerCase();
     return (!query || text.includes(query.toLowerCase())) && (league === 'ALL' || o.league === league) && (!freshOnly || !o.is_stale);
-  }).sort((a,b) => sort === 'price' ? b.odds-a.odds : sort === 'event' ? a.event.localeCompare(b.event) : (b.last_update ?? '').localeCompare(a.last_update ?? '')), [odds, query, league, freshOnly, sort]);
+  }).sort((a,b) => sort === 'price' ? b.odds-a.odds : sort === 'event' ? a.event.localeCompare(b.event) : (a.age_seconds ?? Number.POSITIVE_INFINITY) - (b.age_seconds ?? Number.POSITIVE_INFINITY)), [odds, query, league, freshOnly, sort]);
 
   const toggleHistory = async (odd: OddsItem, key: string) => {
     if (expanded === key) { setExpanded(null); return; }
@@ -80,6 +81,7 @@ const Matches = () => {
       </div>
       <label className="flex items-center gap-2 text-sm text-slate-300"><input type="checkbox" checked={freshOnly} onChange={e => setFreshOnly(e.target.checked)} className="accent-blue-500" />Mostra solo quote non stale</label>
       {oddsNotice && <p className="text-xs text-slate-400">{oddsNotice}</p>}
+      {snapshotStats && <p className="text-xs text-slate-500">Storico: {snapshotStats.saved} nuove osservazioni registrate · {snapshotStats.unchanged} invariati ignorati. Le rilevazioni ripetute non gonfiano più lo storico.</p>}
       <div className="overflow-x-auto"><table className="data-table min-w-[980px]"><thead><tr><th>Evento</th><th>Mercato</th><th>Esito</th><th>Quota</th><th>Bookmaker / origine</th><th>Aggiornata</th><th>Qualità</th><th>Storico</th></tr></thead><tbody>
         {visibleOdds.map((o,i) => { const key = `${o.event_id ?? o.event}-${o.market}-${o.selection}-${i}`; return <React.Fragment key={key}><tr><td className="font-medium">{o.event}</td><td>{o.market}{o.line != null ? ` ${o.line}` : ''}</td><td>{o.selection}</td><td className="font-mono font-semibold text-blue-200">{o.odds.toFixed(2)}</td><td><div>{o.bookmaker?.toUpperCase() ?? 'n/d'} · {o.bookmaker_country ?? 'paese n/d'}</div><small className="text-slate-500">{o.derived_from ? `Origine: ${o.derived_from}` : 'Origine non dichiarata'}{o.is_exchange ? ' · Exchange' : ''}{o.playable_it === true ? ' · IT verificata dal feed' : ' · IT non verificata'}</small>{o.playable_it === false && <small className="block text-red-300">Non verificata giocabile in Italia</small>}</td><td className="text-xs">{fmtDate(o.last_update)}</td><td><span className={o.is_stale ? 'pill-warning' : 'pill-success'}>{o.is_stale ? 'STALE' : 'RECENTE'}</span></td><td><button className="btn-compact" onClick={() => void toggleHistory(o,key)}>{expanded === key ? 'Chiudi' : 'Movimenti'}</button></td></tr>
           {expanded === key && <tr><td colSpan={8} className="bg-slate-950/70 p-4"><div className="text-sm font-semibold">Osservazioni storiche salvate</div><p className="mt-1 text-xs text-slate-500">Le osservazioni conservano bookmaker, origine e stato di giocabilità dichiarato dal feed.</p>{historyError && <p className="mt-2 text-xs text-amber-300">{historyError}</p>}{(history[key] ?? []).length ? <div className="mt-2 flex flex-wrap gap-2">{history[key].slice().reverse().map((h,j)=><span key={j} className="rounded-lg border border-slate-700 px-3 py-2 text-xs">{h.odds.toFixed(2)} · {fmtDate(h.fetched_at)}</span>)}</div> : !historyError && <p className="mt-2 text-xs text-slate-500">Nessuna osservazione storica ancora registrata per questo evento. Le rilevazioni iniziano quando il feed viene aggiornato.</p>}</td></tr>}</React.Fragment>; })}
