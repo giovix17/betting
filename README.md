@@ -39,7 +39,7 @@ Le impostazioni sono caricate tramite Pydantic Settings. Conserva i segreti escl
 - DATA_MODE=DISABLED (predefinito): nessun dato sintetico e nessuna integrazione live non implementata.
 - DATA_MODE=MOCK: abilita dati sintetici esclusivamente per sviluppo/demo. Le risposte sono etichettate come MOCK.
 - DATA_MODE=LIVE: usa football-data.org v4 per fixtures e risultati quando FOOTBALL_DATA_API_KEY è configurata. Il provider non fornisce quote, xG, infortuni o formazioni.
-- API_FOOTBALL_KEY: abilita il dossier prepartita `/api/dossier/{match_id}`. Il client richiede una corrispondenza esatta delle squadre e dell’evento prima di associare i dati; non inventa formazioni, indisponibili o statistiche mancanti. La raccolta è solo su richiesta, cache 6 ore, budget prudenziale di 7 chiamate per dossier e massimo 10 dossier completi al giorno per processo. Il piano gratuito API-Football dichiara 100 richieste/giorno: la quota effettiva e la copertura vanno verificate nel dashboard del provider.
+- API_FOOTBALL_KEY: abilita il dossier prepartita `/api/dossier/{match_id}`. Il client richiede una corrispondenza esatta delle squadre e dell’evento prima di associare i dati; non inventa formazioni, indisponibili o statistiche mancanti. La raccolta è solo su richiesta, cache di 6 ore e budget prudenziale persistente di 70 chiamate API-Football per data UTC e per istanza applicativa: ogni dossier completo riserva 9 chiamate, quindi il limite operativo è di 7 dossier completi al giorno. Il contatore è salvato nel database e non si azzera ai riavvii del servizio. Il piano gratuito API-Football dichiara 100 richieste/giorno: la quota effettiva e la copertura vanno verificate nel dashboard del provider.
 - ODDS_API_KEY: abilita /api/odds/board con quote Sisal IT tramite l’aggregatore indipendente odss-api.com. Il provider non è affiliato a Sisal; il piano Free consente 500 richieste/mese per uso interno personale, senza redistribuzione. Verifica la licenza prima di esporre dati o segnali a terzi.
 - GEMINI_API_KEY: non utilizzata dall'applicazione. Gemini è disabilitato intenzionalmente perché non è possibile verificare dal backend se il progetto Google abbia la fatturazione attiva.
 - OPENROUTER_API_KEY (opzionale): unico provider AI utilizzato. Sono ammessi esclusivamente `openrouter/free` e modelli con suffisso `:free`; i modelli a pagamento sono bloccati. OpenRouter dichiara il router `openrouter/free` a costo zero, con limiti e disponibilità variabili.
@@ -83,19 +83,22 @@ Per ottenere una chiave gratuita e consultare i limiti e le competizioni disponi
 7. Monitoraggio qualità dati, logging, test e deploy.
 
 
-## Preparazione al deploy (non ancora pubblicato)
+## Configurazione produzione
 
-Il backend usa SQLite in locale. Per un ambiente persistente serve PostgreSQL e il driver \`psycopg2-binary\` è incluso nei requisiti. Configurare:
+Il backend in produzione richiede PostgreSQL persistente (ad esempio Neon); SQLite è previsto solo per sviluppo e test. Render avvia il servizio FastAPI con il Dockerfile presente in backend/. La produzione richiede inoltre autenticazione applicativa: password di accesso e segreto di sessione firmato.
 
-- \`DATABASE_URL\`: connection string PostgreSQL del database persistente (es. Neon), con SSL richiesto.
-- \`CORS_ORIGINS\`: dominio esatto del frontend, non \`*\`.
-- \`VITE_API_BASE_URL\`: URL pubblico del backend seguito da \`/api\`.
-- \`DATA_MODE=DISABLED\` finché i provider non sono configurati; poi \`LIVE\`.
-- \`FOOTBALL_DATA_API_KEY\` e \`ODDS_API_KEY\` come secret del backend, mai nel frontend o nel repository.
+Configurare nei secret del backend Render:
 
-**Non pubblicare ancora il backend senza una protezione di accesso.** CORS non è autenticazione: gli endpoint di importazione e analisi sono attualmente privi di login/API authorization. Prima di un deploy pubblico va aggiunto un livello di autenticazione o una protezione privata del servizio. Non sono stati eseguiti deploy né configurati account o segreti.
+- DATABASE_URL: connection string PostgreSQL persistente con SSL.
+- APP_ENV=production.
+- APP_LOGIN_PASSWORD: password per accedere all'applicazione.
+- SESSION_SECRET: segreto casuale robusto di almeno 32 caratteri.
+- FRONTEND_ORIGIN e CORS_ORIGINS: dominio esatto del frontend, mai *.
+- FOOTBALL_DATA_API_KEY, API_FOOTBALL_KEY e ODDS_API_KEY: solo se i rispettivi provider sono stati configurati e i loro termini d'uso lo consentono.
+
+Nel frontend configurare VITE_API_BASE_URL con l'URL pubblico del backend seguito da /api. Le credenziali e le chiavi API non devono mai essere inserite nel bundle frontend o nel repository. CORS non sostituisce l'autenticazione: tutte le API applicative sono protette dalla sessione, mentre /health, /ready e il login restano endpoint pubblici per i rispettivi scopi.
 
 
 ### Free match intelligence coverage
 
-The Match Center can retrieve upcoming fixtures for a 1–15 day window and, on explicit user action, league standings and the provider-supplied recent-form string from football-data.org. The pre-match dossier optionally uses API-Football v3 through `API_FOOTBALL_KEY` for fixture matching, team statistics, head-to-head, standings, injuries and published lineups when the selected competition and fixture are covered. API-Football requests are made only when the user explicitly generates a dossier; the current client estimates seven provider calls per complete dossier, applies a six-hour in-process cache and caps itself at ten complete dossiers per process day. The free API-Football plan advertises 100 requests/day, so actual use must remain within the account quota. No xG is synthesized. The operations panel reports credential configuration separately from verified provider reachability.
+The Match Center can retrieve upcoming fixtures for a 1–15 day window and, on explicit user action, league standings and the provider-supplied recent-form string from football-data.org. The pre-match dossier optionally uses API-Football v3 through `API_FOOTBALL_KEY` for fixture matching, team statistics, head-to-head, standings, injuries and published lineups when the selected competition and fixture are covered. API-Football requests are made only when the user explicitly generates a dossier; each complete dossier reserves nine provider calls, with a six-hour per-instance cache and a persistent database-backed budget of 70 calls per UTC day (at most seven complete dossiers). The quota reservation survives service restarts. The free API-Football plan advertises 100 requests/day, so actual use must remain within the account quota. No xG is synthesized. The operations panel reports credential configuration separately from verified provider reachability.
