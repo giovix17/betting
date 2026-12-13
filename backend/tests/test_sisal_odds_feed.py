@@ -161,6 +161,7 @@ def test_sisal_feed_canonicalizes_total_outcomes_and_deduplicates(monkeypatch):
     payload = {"odds": [{
         "event_id": "event-total",
         "event": "Roma - Lazio",
+        "league": "Serie A",
         "market": "over_under",
         "bookmakers": [{
             "key": "sisal",
@@ -187,6 +188,7 @@ def test_sisal_feed_canonicalizes_1x2_aliases(monkeypatch):
     payload = {"odds": [{
         "event_id": "event-1x2",
         "event": "Inter - Milan",
+        "league": "Serie A",
         "market": "match_winner",
         "bookmakers": [{
             "key": "sisal",
@@ -263,3 +265,28 @@ def test_sisal_feed_rejects_quotes_not_explicitly_playable_in_italy(monkeypatch)
     result = SisalOddsFeed(api_key="test-key").get_odds(markets="1x2", limit=10)
 
     assert result["items"] == []
+
+
+def test_sisal_feed_excludes_competitions_outside_top_five(monkeypatch):
+    now = datetime.now(timezone.utc).isoformat()
+    payload = {"odds": [
+        {
+            "event_id": "serie-a-event", "event": "Roma - Lazio", "league": "Serie A", "market": "1x2",
+            "bookmakers": [{"key": "sisal", "playable_it": True, "country": "IT", "last_update": now,
+                            "outcomes": {"HOME": 2.0}}],
+        },
+        {
+            "event_id": "champions-league-event", "event": "Inter - Bayern", "league": "UEFA Champions League", "market": "1x2",
+            "bookmakers": [{"key": "sisal", "playable_it": True, "country": "IT", "last_update": now,
+                            "outcomes": {"HOME": 2.0}}],
+        },
+    ]}
+
+    def fake_get(url, params, headers, timeout):
+        return httpx.Response(200, json=payload, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr("app.collectors.sisal_odds_feed.httpx.get", fake_get)
+    result = SisalOddsFeed(api_key="test-key").get_odds(markets="1x2", limit=10)
+
+    assert len(result["items"]) == 1
+    assert result["items"][0]["event_id"] == "serie-a-event"
