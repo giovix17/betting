@@ -1,5 +1,5 @@
 import React, { FormEvent, useEffect, useState } from 'react';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { HashRouter, Routes, Route } from 'react-router-dom';
 import Layout from './components/Layout';
 import Dashboard from './pages/Dashboard';
 import Matches from './pages/Matches';
@@ -54,7 +54,7 @@ function App() {
   async function handleLogout() { try { await logout(); } finally { setAuthenticated(false); } }
   if (checking) return <main className="min-h-screen flex items-center justify-center bg-[#0d1117] text-sm text-gray-400">Verifica della sessione…</main>;
   if (!authenticated) return <LoginScreen onLogin={handleLogin} />;
-  return <BrowserRouter><Layout onLogout={handleLogout}><Routes>
+  return <HashRouter><Layout onLogout={handleLogout}><Routes>
     <Route path="/" element={<Dashboard />} />
     <Route path="/matches" element={<Matches />} />
     <Route path="/dossier" element={<Dossier />} />
@@ -64,6 +64,6 @@ function App() {
     <Route path="/tickets" element={<TicketBuilder />} />
     <Route path="/settings" element={<Settings />} />
     <Route path="/historical" element={<Historical />} />
-  </Routes></Layout></BrowserRouter>;
+  </Routes></Layout></HashRouter>;
 }
 export default App;
