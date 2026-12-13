@@ -98,6 +98,22 @@ const Dossier = () => {
   }, [matches, matchSearch, competitionFilter]);
   const selected = useMemo(() => matches.find(match => match.id === selectedId), [matches, selectedId]);
   const quoteRows = useMemo(() => bestQuotes(quotes, selected), [quotes, selected]);
+  const coverageItems = useMemo(() => {
+    if (!data?.coverage) return [];
+    const labels: Record<string, string> = {
+      team_statistics: 'Statistiche stagionali',
+      standings: 'Classifica',
+      head_to_head: 'Scontri diretti',
+      injuries: 'Indisponibili',
+      lineups: 'Formazioni ufficiali',
+      xg: 'Expected goals (xG)',
+    };
+    return Object.entries(labels).map(([key, label]) => ({
+      key, label, available: data.coverage?.[key] === true,
+    }));
+  }, [data]);
+  const coverageCount = coverageItems.filter(item => item.available).length;
+  const coveragePercent = coverageItems.length ? Math.round(coverageCount / coverageItems.length * 100) : 0;
 
   const loadDossier = async () => {
     if (!selectedId) return;
@@ -171,6 +187,22 @@ const Dossier = () => {
         <div className="panel"><div className="text-xs text-slate-500">Formazioni pubblicate</div><div className="mt-2 text-2xl font-bold text-white">{data.lineups?.status === 'available' ? 'Sì' : 'Non ancora'}</div><div className="text-xs text-slate-500">Non sono probabili formazioni</div></div>
       </section>
 
+      <section className="panel space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div><p className="eyebrow">Qualità informativa</p><h2 className="section-title mt-1">Copertura del dossier</h2><p className="mt-1 text-xs text-slate-500">Misura quanti blocchi informativi sono stati restituiti dal provider, non la probabilità che un esito si verifichi.</p></div>
+          <div className="text-right"><div className="text-2xl font-bold tabular-nums text-white">{coveragePercent}%</div><div className="text-xs text-slate-500">{coverageCount}/{coverageItems.length} sezioni disponibili</div></div>
+        </div>
+        <div className="h-2 overflow-hidden rounded-full bg-slate-800"><div className="h-full rounded-full bg-cyan-500 transition-all" style={{ width: `${coveragePercent}%` }} /></div>
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {coverageItems.map(item => <div key={item.key} className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2.5"><span className="text-xs text-slate-300">{item.label}</span><span className={`text-[11px] font-semibold ${item.available ? 'text-emerald-300' : 'text-amber-300'}`}>{item.available ? 'Disponibile' : 'Assente'}</span></div>)}
+        </div>
+        <div className="rounded-lg border border-slate-800 bg-slate-950/50 p-3 text-xs leading-5 text-slate-400">
+          <strong className="text-slate-200">Come leggere il dato:</strong> una sezione assente non viene stimata. “Indisponibili” assente non significa rosa completa; formazioni assenti non sono sostituite da probabili formazioni inventate. xG non è attualmente fornito da questa integrazione.
+        </div>
+        {(data.coverage?.warnings ?? []).length > 0 && <details className="rounded-lg border border-amber-900/50 bg-amber-950/10 p-3"><summary className="cursor-pointer text-xs font-semibold text-amber-300">Dettagli sulle sezioni mancanti ({data.coverage!.warnings!.length})</summary><ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-amber-200">{data.coverage!.warnings!.map((warning:string,index:number) => <li key={index}>{warning}</li>)}</ul></details>}
+        <p className="text-[11px] text-slate-500">Fonte: {data.source ?? 'n/d'} · {data.cache_hit ? 'Risposta da cache' : 'Risposta appena acquisita'} · aggiornato {data.fetched_at ? new Date(data.fetched_at).toLocaleString('it-IT') : 'n/d'}.</p>
+      </section>
+
       <section className="panel space-y-3"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="section-title">Statistiche stagionali</h2><span className="text-xs text-slate-500">Fonte: API-Football · {data.cache_hit ? 'cache' : 'richiesta live'}</span></div><div className="grid gap-3 lg:grid-cols-2"><StatGrid title={selected?.home_team ?? 'Casa'} data={data.team_statistics?.home}/><StatGrid title={selected?.away_team ?? 'Trasferta'} data={data.team_statistics?.away}/></div></section>
 
       <section className="panel"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="section-title">Classifica del campionato</h2><span className="text-xs text-slate-500">Stagione {data.fixture?.season ?? 'n/d'} · API-Football</span></div>{(data.standings ?? []).length ? <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[720px] text-xs"><thead className="border-b border-slate-700 text-slate-500"><tr><th className="px-2 py-2 text-left">#</th><th className="px-2 py-2 text-left">Squadra</th><th className="px-2 py-2">PG</th><th className="px-2 py-2">V</th><th className="px-2 py-2">N</th><th className="px-2 py-2">P</th><th className="px-2 py-2">GF-GS</th><th className="px-2 py-2">DR</th><th className="px-2 py-2">PT</th><th className="px-2 py-2">Forma</th></tr></thead><tbody>{data.standings!.map((row:any,index:number) => <tr key={row.rank ?? index} className={row.team === selected?.home_team || row.team === selected?.away_team ? 'border-b border-slate-800 bg-cyan-950/30' : 'border-b border-slate-800/70'}><td className="px-2 py-2 text-slate-500">{row.rank ?? '—'}</td><td className="px-2 py-2 font-medium text-slate-200">{row.team ?? '—'}</td><td className="px-2 py-2 text-center">{row.played ?? '—'}</td><td className="px-2 py-2 text-center">{row.won ?? '—'}</td><td className="px-2 py-2 text-center">{row.drawn ?? '—'}</td><td className="px-2 py-2 text-center">{row.lost ?? '—'}</td><td className="px-2 py-2 text-center">{row.goals_for ?? '—'}-{row.goals_against ?? '—'}</td><td className="px-2 py-2 text-center">{row.goal_difference ?? '—'}</td><td className="px-2 py-2 text-center font-bold text-white">{row.points ?? '—'}</td><td className="px-2 py-2 font-mono text-cyan-300">{row.form ?? 'n/d'}</td></tr>)}</tbody></table></div> : <p className="mt-2 text-sm text-slate-500">Classifica non restituita per questa competizione o stagione.</p>}</section>
@@ -181,7 +213,7 @@ const Dossier = () => {
 
       <section className="panel"><h2 className="section-title">Precedenti diretti</h2>{(data.head_to_head ?? []).length ? <div className="mt-3 overflow-x-auto"><table className="w-full text-sm"><thead className="text-xs text-slate-500"><tr><th className="py-2 text-left">Data</th><th className="py-2 text-left">Partita</th><th className="py-2 text-right">Risultato</th></tr></thead><tbody>{data.head_to_head!.map((item:any,index:number) => <tr key={index} className="border-t border-slate-800"><td className="py-2 text-slate-400">{item.date ? new Date(item.date).toLocaleDateString('it-IT') : '—'}</td><td className="py-2 text-slate-200">{item.home} – {item.away}</td><td className="py-2 text-right font-semibold text-white">{item.home_goals ?? '—'} – {item.away_goals ?? '—'}</td></tr>)}</tbody></table></div> : <p className="mt-2 text-sm text-slate-500">Precedenti non restituiti per questa partita.</p>}</section>
 
-      <section className="panel"><h2 className="section-title">Copertura e affidabilità</h2><div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{Object.entries(data.coverage ?? {}).filter(([key]) => key !== 'warnings').map(([key,value]) => <div key={key} className="flex justify-between gap-3 rounded-lg bg-slate-950/70 p-3 text-xs"><span className="text-slate-400">{key.replace(/_/g, ' ')}</span><strong className={value ? 'text-emerald-300' : 'text-amber-300'}>{value ? 'Disponibile' : 'Non disponibile'}</strong></div>)}</div>{(data.coverage?.warnings ?? []).map((warning:string,index:number) => <p key={index} className="mt-2 text-xs text-amber-300">{warning}</p>)}<p className="mt-3 text-xs text-slate-500">{data.notice}</p><p className="mt-2 text-xs text-slate-600">Fonte: {data.source} · aggiornato {data.fetched_at ? new Date(data.fetched_at).toLocaleString('it-IT') : 'n/d'}. xG non forniti da questo dossier.</p></section>
+      <section className="panel"><h2 className="section-title">Note sulla fonte</h2><p className="mt-2 text-xs leading-5 text-slate-400">{data.notice}</p><p className="mt-2 text-xs text-slate-500">La copertura varia in base alla competizione e alla partita. I dati sono descrittivi e non costituiscono pronostici, indicazioni di puntata o garanzie di accuratezza.</p></section>
     </>}
   </div>;
 };
