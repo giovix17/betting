@@ -53,6 +53,18 @@ const normalizeTeam = (value?: string) => (value ?? '')
   .replace(/^(fc|ac|as|afc|ssc|us)\s+/, '')
   .replace(/\b(fc|cf|sc|calcio|club)\b/g, '')
   .replace(/[^a-z0-9]/g, '');
+const topFiveLeagueCode = (value?: string) => {
+  const key = (value ?? '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const aliases: Record<string, string> = {
+    sa: 'SA', seriea: 'SA', italyseriea: 'SA', italianseriea: 'SA', serieaitaly: 'SA',
+    pl: 'PL', epl: 'PL', premierleague: 'PL', englandpremierleague: 'PL', englishpremierleague: 'PL', premierleagueengland: 'PL',
+    bl1: 'BL1', bundesliga: 'BL1', germanybundesliga: 'BL1', bundesligagermany: 'BL1',
+    pd: 'PD', laliga: 'PD', spainlaliga: 'PD', laligaspain: 'PD', primeradivision: 'PD', primeradivisionspain: 'PD',
+    fl1: 'FL1', ligue1: 'FL1', franceligue1: 'FL1', ligue1france: 'FL1',
+  };
+  return aliases[key] ?? null;
+};
+
 const outcomeKey = (value: string): 'HOME' | 'DRAW' | 'AWAY' | null => {
   const key = value.trim().toUpperCase();
   if (['HOME', '1'].includes(key)) return 'HOME';
@@ -84,6 +96,9 @@ function findQuotes(match: MatchItem, odds: OddsItem[]): MatchQuotes {
     if ((item.scope && item.scope !== 'match') || (item.period && item.period !== 'full_time') || item.line != null) continue;
     if (item.is_stale !== false) continue;
     if (normalizeTeam(item.home_team) !== home || normalizeTeam(item.away_team) !== away) continue;
+    const matchLeague = match.competition_code || topFiveLeagueCode(match.competition);
+    const oddsLeague = topFiveLeagueCode(item.league);
+    if (!matchLeague || !oddsLeague || matchLeague !== oddsLeague) continue;
 
     const quoteTime = new Date(item.commence_time).getTime();
     if (!Number.isFinite(quoteTime) || Math.abs(quoteTime - kickoff) > 15 * 60 * 1000) continue;
