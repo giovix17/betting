@@ -36,7 +36,7 @@ def _canonical_outcome(value: str | None, market: str, fallback_line=None) -> tu
         return aliases[compact], _safe_line(fallback_line)
     if market == "totals":
         import re
-        match = re.match(r"^(?:OVER|O|UNDER|U)\\s*([0-9]+(?:[.,][0-9]+)?)?$", compact)
+        match = re.match(r"^(?:OVER|O|UNDER|U)\s*([0-9]+(?:[.,][0-9]+)?)?$", compact)
         if match:
             side = "OVER" if compact.startswith(("OVER", "O")) else "UNDER"
             line = match.group(1)
