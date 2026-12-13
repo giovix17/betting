@@ -96,6 +96,10 @@ const TodaysBestBets = () => {
   const [filter, setFilter] = useState<MarketFilter>('ALL');
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<'KICKOFF' | 'ODDS' | 'FRESH'>('KICKOFF');
+  const [competition, setCompetition] = useState('ALL');
+  const [minOdds, setMinOdds] = useState('');
+  const [maxOdds, setMaxOdds] = useState('');
+  const [completeOnly, setCompleteOnly] = useState(false);
   const [lastRefresh, setLastRefresh] = useState('');
   const refresh = useCallback(async () => {
     setLoading(true); setError('');
@@ -126,10 +130,18 @@ const TodaysBestBets = () => {
       return { ...item, fairProbability: probability, fairOdds: probability !== null ? 1 / probability : null };
     });
     if (filter !== 'ALL') result = result.filter(item => marketType(item.market || '') === filter);
+    if (competition !== 'ALL') result = result.filter(item => item.league === competition);
     if (search.trim()) result = result.filter(item => [item.event, item.home_team, item.away_team, item.league].join(' ').toLowerCase().includes(search.toLowerCase()));
+    const minValue = minOdds.trim() ? Number(minOdds) : null;
+    const maxValue = maxOdds.trim() ? Number(maxOdds) : null;
+    if (minValue !== null && Number.isFinite(minValue)) result = result.filter(item => (item.odds ?? 0) >= minValue);
+    if (maxValue !== null && Number.isFinite(maxValue)) result = result.filter(item => (item.odds ?? Infinity) <= maxValue);
+    if (completeOnly) result = result.filter(item => item.fairProbability !== null);
     result.sort((a,b) => sort === 'ODDS' ? (b.odds || 0) - (a.odds || 0) : sort === 'FRESH' ? (a.age_seconds ?? Infinity) - (b.age_seconds ?? Infinity) : new Date(a.commence_time || 0).getTime() - new Date(b.commence_time || 0).getTime());
     return result;
-  }, [board, filter, search, sort]);
+  }, [board, filter, search, sort, competition, minOdds, maxOdds, completeOnly]);
+  const competitions = useMemo(() => Array.from(new Set((board?.items || []).map(item => item.league).filter((value): value is string => Boolean(value)))).sort((a,b) => a.localeCompare(b, 'it')), [board]);
+  const invalidRange = minOdds.trim() !== '' && maxOdds.trim() !== '' && Number(minOdds) > Number(maxOdds);
   const events = new Set(rows.map(item => eventKey(item))).size;
   const completeMarkets = new Set(rows.filter(item => item.fairProbability !== null).map(item => marketGroupKey(item))).size;
   const fmtPct = (value: number | null) => value === null ? 'Non calcolabile' : `${(value * 100).toFixed(1)}%`;
@@ -159,11 +171,15 @@ const TodaysBestBets = () => {
     </section>
     <section className="panel">
       <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="section-title">Esplora le quote disponibili</h2><p className="mt-1 text-xs text-slate-500">Solo osservazioni Sisal con flag giocabile in Italia e aggiornate negli ultimi 15 minuti.</p></div><span className="pill-neutral">{rows.length} quote</span></div>
-      <div className="mt-4 grid gap-3 md:grid-cols-[1fr_auto_auto]">
-        <input className="field-input" value={search} onChange={event => setSearch(event.target.value)} placeholder="Cerca squadra, partita o competizione…" />
-        <select className="field-input md:w-48" value={filter} onChange={event => setFilter(event.target.value as MarketFilter)}><option value="ALL">Tutti i mercati</option><option value="1X2">1X2</option><option value="TOTALS">Over / Under</option><option value="BTTS">Goal / No Goal</option></select>
-        <select className="field-input md:w-48" value={sort} onChange={event => setSort(event.target.value as typeof sort)}><option value="KICKOFF">Ordina: orario</option><option value="ODDS">Ordina: quota</option><option value="FRESH">Ordina: freschezza</option></select>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+        <input aria-label="Cerca squadra, partita o competizione" className="field-input" value={search} onChange={event => setSearch(event.target.value)} placeholder="Cerca squadra o partita…" />
+        <select aria-label="Filtra competizione" className="field-input" value={competition} onChange={event => setCompetition(event.target.value)}><option value="ALL">Tutte le competizioni</option>{competitions.map(value => <option key={value} value={value}>{value}</option>)}</select>
+        <select aria-label="Filtra mercato" className="field-input" value={filter} onChange={event => setFilter(event.target.value as MarketFilter)}><option value="ALL">Tutti i mercati</option><option value="1X2">1X2</option><option value="TOTALS">Over / Under</option><option value="BTTS">Goal / No Goal</option></select>
+        <select aria-label="Ordina quote" className="field-input" value={sort} onChange={event => setSort(event.target.value as typeof sort)}><option value="KICKOFF">Ordina: orario</option><option value="ODDS">Ordina: quota più alta</option><option value="FRESH">Ordina: più recenti</option></select>
+        <div className="grid grid-cols-2 gap-2"><input aria-label="Quota minima" className="field-input min-w-0" type="number" min="1.01" step="0.01" value={minOdds} onChange={event => setMinOdds(event.target.value)} placeholder="Quota min."/><input aria-label="Quota massima" className="field-input min-w-0" type="number" min="1.01" step="0.01" value={maxOdds} onChange={event => setMaxOdds(event.target.value)} placeholder="Quota max."/></div>
       </div>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3"><label className="flex cursor-pointer items-center gap-2 text-xs text-slate-400"><input type="checkbox" checked={completeOnly} onChange={event => setCompleteOnly(event.target.checked)} className="h-4 w-4 accent-cyan-500"/> Mostra solo mercati completi (no-vig calcolabile)</label><button onClick={() => { setSearch(''); setCompetition('ALL'); setFilter('ALL'); setSort('KICKOFF'); setMinOdds(''); setMaxOdds(''); setCompleteOnly(false); }} className="text-xs font-semibold text-cyan-300 hover:text-cyan-200">Azzera filtri</button></div>
+      {invalidRange && <p role="alert" className="mt-3 text-xs text-amber-300">La quota minima non può essere superiore alla quota massima.</p>}
       <div className="mt-4 space-y-3">
         {rows.map((item,index) => <article key={`${eventKey(item)}-${item.bookmaker}-${item.market}-${normalizedLine(item)}-${normalizeSelection(item.selection)}-${index}`} className="rounded-2xl border border-slate-800 bg-slate-950/60 p-4 transition hover:border-slate-600">
           <div className="flex flex-wrap items-start justify-between gap-4">
@@ -181,7 +197,7 @@ const TodaysBestBets = () => {
           </div>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-3 text-[11px] text-slate-500"><span>Ultimo aggiornamento: {fmtTime(item.last_update)} · età: {Math.round(item.age_seconds || 0)}s</span><span className="font-semibold text-amber-300">OSSERVAZIONE · non è un consiglio</span></div>
         </article>)}
-        {!rows.length && <div className="empty-state"><p className="text-base font-semibold text-slate-300">Nessuna quota Sisal recente disponibile</p><p className="mt-2">Sincronizza il feed. Se non arrivano prezzi freschi e con il flag Italia, il sistema non inventa alternative.</p></div>}
+        {!rows.length && <div className="empty-state"><p className="text-base font-semibold text-slate-300">{board?.items?.length ? 'Nessuna quota corrisponde ai filtri' : 'Nessuna quota Sisal recente disponibile'}</p><p className="mt-2">{board?.items?.length ? 'Prova ad ampliare l’intervallo di quote, cambiare competizione o rimuovere il filtro sui mercati completi.' : 'Sincronizza il feed. Se non arrivano prezzi freschi e con il flag Italia, il sistema non inventa alternative.'}</p></div>}
       </div>
     </section>
     <section className="grid gap-4 lg:grid-cols-2">
