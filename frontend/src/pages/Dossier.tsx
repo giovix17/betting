@@ -113,6 +113,91 @@ function VenueSplitGrid({ title, data, venue }: { title: string; data: any; venu
   </div>;
 }
 
+
+const numeric = (value: unknown): number | null => {
+  if (value === null || value === undefined || value === '') return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+};
+const displayMetric = (value: unknown, suffix = '') => {
+  const parsed = numeric(value);
+  return parsed === null ? 'n/d' : String(Number.isInteger(parsed) ? parsed : parsed.toFixed(2)) + suffix;
+};
+const resultTone = (result: string) => result === 'W'
+  ? 'bg-emerald-500 text-white'
+  : result === 'L' ? 'bg-rose-500 text-white' : 'bg-amber-500 text-slate-950';
+
+function FormStrip({ value }: { value?: string }) {
+  const results = (value ?? '').split('').filter(char => ['W', 'D', 'L'].includes(char));
+  if (!results.length) return <span className="text-xs text-slate-500">Forma non disponibile</span>;
+  return <div className="flex flex-wrap gap-1" aria-label={'Forma recente ' + results.join(' ')}>
+    {results.map((result, index) => <span key={result + '-' + index} title={result === 'W' ? 'Vittoria' : result === 'D' ? 'Pareggio' : 'Sconfitta'} className={'grid h-7 w-7 place-items-center rounded-md text-[11px] font-bold ' + resultTone(result)}>{result}</span>)}
+  </div>;
+}
+
+function ComparativeAnalysis({ data, homeName, awayName }: { data: Dossier; homeName: string; awayName: string }) {
+  const home = data.recent_form?.home;
+  const away = data.recent_form?.away;
+  const home10 = home?.last_10;
+  const away10 = away?.last_10;
+  const rows: [string, unknown, unknown, string][] = [
+    ['Punti / gara', numeric(home10?.played) ? (numeric(home10?.points) ?? 0) / Number(home10.played) : null, numeric(away10?.played) ? (numeric(away10?.points) ?? 0) / Number(away10.played) : null, ''],
+    ['Gol fatti / gara', home10?.avg_goals_for, away10?.avg_goals_for, ''],
+    ['Gol subiti / gara', home10?.avg_goals_against, away10?.avg_goals_against, ''],
+    ['Over 2.5 osservato', home10?.over_25_pct, away10?.over_25_pct, '%'],
+    ['Entrambe a segno', home10?.btts_pct, away10?.btts_pct, '%'],
+    ['Clean sheet', home10?.clean_sheet_pct, away10?.clean_sheet_pct, '%'],
+  ];
+  const maxGoals = Math.max(1, numeric(home10?.avg_goals_for) ?? 0, numeric(home10?.avg_goals_against) ?? 0, numeric(away10?.avg_goals_for) ?? 0, numeric(away10?.avg_goals_against) ?? 0);
+  const goalRows: [string, unknown, unknown][] = [
+    ['Segnati per gara', home10?.avg_goals_for, away10?.avg_goals_for],
+    ['Subiti per gara', home10?.avg_goals_against, away10?.avg_goals_against],
+  ];
+  return <section className="panel space-y-5">
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div><p className="eyebrow">Confronto diretto</p><h2 className="section-title mt-1">Le due squadre a confronto</h2><p className="mt-1 text-xs text-slate-500">Indicatori descrittivi sulle ultime 10 gare concluse disponibili per ciascuna squadra.</p></div>
+      <span className="pill-neutral">Campione variabile · non previsione</span>
+    </div>
+    <div className="grid gap-3 sm:grid-cols-2">
+      <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+        <div className="text-xs text-slate-500">{homeName} · ultime 5</div>
+        <div className="mt-2"><FormStrip value={home?.last_5?.form}/></div>
+        <div className="mt-3 text-xs text-slate-400">Ultime 10</div>
+        <div className="mt-2"><FormStrip value={home10?.form}/></div>
+      </div>
+      <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+        <div className="text-xs text-slate-500">{awayName} · ultime 5</div>
+        <div className="mt-2"><FormStrip value={away?.last_5?.form}/></div>
+        <div className="mt-3 text-xs text-slate-400">Ultime 10</div>
+        <div className="mt-2"><FormStrip value={away10?.form}/></div>
+      </div>
+    </div>
+    <div className="overflow-x-auto">
+      <table className="data-table min-w-[560px]">
+        <thead><tr><th>Indicatore</th><th className="text-right">{homeName}</th><th className="text-right">{awayName}</th><th className="text-right">Differenza</th></tr></thead>
+        <tbody>{rows.map(([label, homeValue, awayValue, suffix]) => {
+          const h = numeric(homeValue), a = numeric(awayValue);
+          const delta = h === null || a === null ? null : h - a;
+          return <tr key={label}><td className="font-medium text-slate-300">{label}</td><td className="text-right font-semibold tabular-nums">{displayMetric(h, suffix)}</td><td className="text-right font-semibold tabular-nums">{displayMetric(a, suffix)}</td><td className={'text-right font-semibold tabular-nums ' + (delta === null || delta === 0 ? 'text-slate-500' : delta > 0 ? 'text-cyan-300' : 'text-amber-300')}>{delta === null ? 'n/d' : (delta > 0 ? '+' : '') + delta.toFixed(2) + suffix}</td></tr>;
+        })}</tbody>
+      </table>
+    </div>
+    <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold text-white">Andamento dei gol · ultime 10</h3><span className="text-[11px] text-slate-500">Media per partita</span></div>
+      <div className="mt-4 space-y-4">{goalRows.map(([label, homeValue, awayValue]) => {
+        const h = numeric(homeValue), a = numeric(awayValue);
+        return <div key={label}>
+          <div className="mb-2 text-xs text-slate-400">{label}</div>
+          <div className="grid grid-cols-[minmax(0,1fr)_42px] items-center gap-2"><div className="h-3 overflow-hidden rounded-full bg-slate-800"><div className="h-full rounded-full bg-cyan-500" style={{width: (h === null ? 0 : Math.max(0, Math.min(100, h / maxGoals * 100))) + '%'}}/></div><span className="text-right text-xs font-semibold tabular-nums text-slate-200">{displayMetric(h)}</span></div>
+          <div className="mt-2 grid grid-cols-[minmax(0,1fr)_42px] items-center gap-2"><div className="h-3 overflow-hidden rounded-full bg-slate-800"><div className="h-full rounded-full bg-violet-500" style={{width: (a === null ? 0 : Math.max(0, Math.min(100, a / maxGoals * 100))) + '%'}}/></div><span className="text-right text-xs font-semibold tabular-nums text-slate-200">{displayMetric(a)}</span></div>
+          <div className="mt-1 flex justify-between text-[10px] text-slate-500"><span>{homeName}</span><span>{awayName}</span></div>
+        </div>;
+      })}</div>
+      <p className="mt-3 text-[11px] leading-5 text-slate-500">Barre proporzionali al valore massimo osservato in questo confronto. Un valore mancante resta non disponibile e non viene trasformato in zero.</p>
+    </div>
+  </section>;
+}
+
 const Dossier = () => {
   const [searchParams] = useSearchParams();
   const requestedMatchId = Number(searchParams.get('matchId'));
@@ -273,6 +358,13 @@ const Dossier = () => {
         <p className="text-[11px] text-slate-500">Fonte: {data.source ?? 'n/d'} · {data.cache_hit ? 'Risposta da cache' : 'Risposta appena acquisita'} · aggiornato {data.fetched_at ? new Date(data.fetched_at).toLocaleString('it-IT') : 'n/d'}.</p>
       </section>
 
+      <section className="panel space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="eyebrow">Contesto partita</p><h2 className="section-title mt-1">Dettagli dell'incontro</h2></div><span className="pill-neutral">Fonte: API-Football</span></div>
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          {[['Stadio', data.fixture?.venue], ['Città', data.fixture?.city], ['Arbitro', data.fixture?.referee], ['Stato provider', data.fixture?.status]].map(([label, value]) => <div key={label} className="rounded-lg border border-slate-800 bg-slate-950/60 p-3"><div className="text-[11px] text-slate-500">{label}</div><div className="mt-1 text-sm font-medium text-slate-200">{value || 'Non comunicato'}</div></div>)}
+        </div>
+      </section>
+      <ComparativeAnalysis data={data} homeName={selected?.home_team ?? 'Casa'} awayName={selected?.away_team ?? 'Trasferta'}/>
       <section className="panel space-y-3"><div><h2 className="section-title">Rendimento casa / trasferta</h2><p className="mt-1 text-xs text-slate-500">Confronto descrittivo: rendimento casalingo della squadra di casa e rendimento esterno della squadra ospite. Dati stagionali API-Football, non previsioni.</p></div><div className="grid gap-3 lg:grid-cols-2"><VenueSplitGrid title={selected?.home_team ?? 'Squadra di casa'} data={data.team_statistics?.home} venue="home"/><VenueSplitGrid title={selected?.away_team ?? 'Squadra ospite'} data={data.team_statistics?.away} venue="away"/></div></section>
       <details className="panel">
         <summary className="cursor-pointer list-none font-semibold text-white">Approfondisci · Statistiche stagionali</summary>
