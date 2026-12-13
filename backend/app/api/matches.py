@@ -42,9 +42,17 @@ def _live_calendar(date_from, date_to, db: Session):
     except httpx.HTTPStatusError as exc:
         upstream_status = exc.response.status_code
         safe_status = 503 if upstream_status in {401, 403, 429} else 502
+        upstream_hint = ""
+        if upstream_status == 400:
+            try:
+                payload = exc.response.json()
+                upstream_hint = str(payload.get("message") or payload.get("error") or "")[:240]
+            except (ValueError, AttributeError):
+                upstream_hint = ""
         message = {
+            400: "football-data.org: richiesta non valida" + (f" ({upstream_hint})" if upstream_hint else ". Controlla i filtri inviati."),
             401: "football-data.org: chiave API non valida.",
-            403: "football-data.org: competizione o endpoint non inclusi nel piano della chiave.",
+            403: "football-data.org: risorsa o competizione non inclusa nel piano della chiave.",
             429: "football-data.org: limite gratuito di richieste raggiunto. Attendi il reset.",
         }.get(upstream_status, f"football-data.org ha restituito HTTP {upstream_status}.")
         raise HTTPException(status_code=safe_status, detail=message) from exc
