@@ -55,6 +55,14 @@ def _safe_line(value):
         return None
 
 
+def _as_bool(value) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value == 1
+    return str(value or "").strip().lower() in {"1", "true", "yes", "y", "on"}
+
+
 class SisalOddsFeed:
     BASE_URL = "https://odss-api.com"
 
@@ -111,6 +119,10 @@ class SisalOddsFeed:
                 book_key = str(book.get("key", "")).strip().lower()
                 if book_key not in requested_books:
                     continue
+                playable_it = _as_bool(book.get("playable_it"))
+                country = str(book.get("country") or "").strip().upper()
+                if not playable_it or (country and country not in {"IT", "ITALY"}):
+                    continue
                 suspended = {str(value).upper() for value in book.get("suspended", [])}
                 last_update = book.get("last_update")
                 age_seconds = None
@@ -151,12 +163,12 @@ class SisalOddsFeed:
                         "bookmaker": book_key,
                         "bookmaker_family": book.get("family"),
                         "bookmaker_country": book.get("country"),
-                        "is_exchange": bool(book.get("is_exchange", False)),
+                        "is_exchange": _as_bool(book.get("is_exchange", False)),
                         "derived_from": book.get("derived_from"),
                         "last_update": last_update,
                         "age_seconds": age_seconds,
                         "is_stale": is_stale,
-                        "playable_it": bool(book.get("playable_it", False)),
+                        "playable_it": playable_it,
                         "source": "odss-api.com",
                     }
                     identity = (item["event_id"], item["bookmaker"], item["market"], item["line"], item["selection"])
