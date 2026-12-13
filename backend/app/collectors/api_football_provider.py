@@ -70,13 +70,11 @@ class ApiFootballProvider:
         if not exact:
             raise LookupError("Partita non trovata su API-Football con corrispondenza esatta delle squadre. Nessun dato è stato associato.")
         target = kickoff.timestamp()
-        ranked = sorted(
-            (
-                abs(datetime.fromisoformat(item["fixture"]["date"].replace("Z", "+00:00")).timestamp() - target),
-                item,
-            )
+        ranked = [
+            (abs(datetime.fromisoformat(item["fixture"]["date"].replace("Z", "+00:00")).timestamp() - target), item)
             for item in exact
-        )
+        ]
+        ranked.sort(key=lambda pair: pair[0])
         tolerance_seconds = 15 * 60
         if not ranked or ranked[0][0] > tolerance_seconds:
             nearest_minutes = round(ranked[0][0] / 60) if ranked else None
