@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { getCalendar, getSisalOddsBoard, getPreMatchDossier } from '../services/api';
 
-type MatchItem = { id: number; competition?: string; kickoff?: string; home_team: string; away_team: string; status?: string };
+type MatchItem = { id: number; competition?: string; competition_code?: string; kickoff?: string; home_team: string; away_team: string; status?: string };
 type Dossier = {
   match?: MatchItem;
   fixture?: { league?: string; season?: number; status?: string; referee?: string; venue?: string; city?: string };
@@ -16,6 +16,18 @@ type Dossier = {
   fetched_at?: string;
   cache_hit?: boolean;
   notice?: string;
+};
+
+const topFiveLeagueCode = (value?: string) => {
+  const key = (value ?? '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const aliases: Record<string, string> = {
+    sa: 'SA', seriea: 'SA', italyseriea: 'SA', italianseriea: 'SA', serieaitaly: 'SA',
+    pl: 'PL', epl: 'PL', premierleague: 'PL', englandpremierleague: 'PL', englishpremierleague: 'PL', premierleagueengland: 'PL',
+    bl1: 'BL1', bundesliga: 'BL1', germanybundesliga: 'BL1', bundesligagermany: 'BL1',
+    pd: 'PD', laliga: 'PD', spainlaliga: 'PD', laligaspain: 'PD', primeradivision: 'PD', primeradivisionspain: 'PD',
+    fl1: 'FL1', ligue1: 'FL1', franceligue1: 'FL1', ligue1france: 'FL1',
+  };
+  return aliases[key] ?? null;
 };
 
 const dateTime = (value?: string) => value ? new Date(value).toLocaleString('it-IT', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Rome' }) : 'Orario n/d';
@@ -41,6 +53,9 @@ function bestQuotes(items: any[], match?: MatchItem) {
       if (String(item.market ?? '').toLowerCase() !== '1x2' || item.is_stale !== false) return false;
       if ((item.scope && item.scope !== 'match') || (item.period && item.period !== 'full_time') || item.line != null) return false;
       if (normalizeTeam(item.home_team) !== home || normalizeTeam(item.away_team) !== away) return false;
+      const matchLeague = match.competition_code || topFiveLeagueCode(match.competition);
+      const oddsLeague = topFiveLeagueCode(item.league);
+      if (!matchLeague || !oddsLeague || matchLeague !== oddsLeague) return false;
       const quoteTime = new Date(item.commence_time).getTime();
       if (!Number.isFinite(quoteTime) || Math.abs(quoteTime - kickoff) > 15 * 60 * 1000) return false;
       const age = item.age_seconds != null && item.age_seconds !== '' && Number.isFinite(Number(item.age_seconds))
