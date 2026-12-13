@@ -62,6 +62,33 @@ function StatGrid({ title, data }: { title: string; data: any }) {
   return <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4"><h3 className="font-semibold text-white">{title}</h3><div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">{summary.map(([label,value]) => <div key={String(label)} className="rounded-lg bg-slate-900 p-3"><div className="text-xs text-slate-500">{label}</div><div className="mt-1 text-lg font-bold tabular-nums text-slate-100">{String(value)}</div></div>)}</div>{entries.length > 0 && <details className="mt-3"><summary className="cursor-pointer text-xs text-cyan-300">Altri indicatori grezzi</summary><div className="mt-2 grid grid-cols-2 gap-2 text-xs">{entries.map(([key,value]) => <div key={key} className="flex justify-between gap-2 border-b border-slate-800 py-1"><span className="text-slate-500">{key.replace(/_/g, ' ')}</span><span className="text-slate-300">{String(value)}</span></div>)}</div></details>}</div>;
 }
 
+function VenueSplitGrid({ title, data, venue }: { title: string; data: any; venue: 'home' | 'away' }) {
+  const fixtures = data?.fixtures ?? {};
+  const played = Number(fixtures.played?.[venue]);
+  const wins = Number(fixtures.wins?.[venue]);
+  const draws = Number(fixtures.draws?.[venue]);
+  const losses = Number(fixtures.loses?.[venue]);
+  const goalsFor = data?.goals?.for?.average?.[venue];
+  const goalsAgainst = data?.goals?.against?.average?.[venue];
+  const valid = Number.isFinite(played) && played > 0;
+  const pointsPerGame = valid && Number.isFinite(wins) && Number.isFinite(draws)
+    ? ((wins * 3 + draws) / played).toFixed(2) : 'n/d';
+  const display = (value: any) => value === undefined || value === null || value === '' ? 'n/d' : String(value);
+  return <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+    <div className="flex items-center justify-between gap-2"><h3 className="font-semibold text-white">{title}</h3><span className="text-xs text-slate-500">{venue === 'home' ? 'Solo gare in casa' : 'Solo gare in trasferta'}</span></div>
+    {!valid ? <p className="mt-3 text-sm text-slate-500">Split non disponibile nella risposta del provider.</p> :
+      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {[
+          ['Partite', display(played)],
+          ['V · P · S', [display(wins), display(draws), display(losses)].join(' · ')],
+          ['Punti / gara', pointsPerGame],
+          ['Gol fatti / gara', display(goalsFor)],
+          ['Gol subiti / gara', display(goalsAgainst)],
+        ].map(([label, value]) => <div key={label} className="rounded-lg bg-slate-900 p-3"><div className="text-xs text-slate-500">{label}</div><div className="mt-1 text-lg font-bold tabular-nums text-slate-100">{value}</div></div>)}
+      </div>}
+  </div>;
+}
+
 const Dossier = () => {
   const [matches, setMatches] = useState<MatchItem[]>([]);
   const [selectedId, setSelectedId] = useState<number | ''>('');
@@ -205,6 +232,7 @@ const Dossier = () => {
         <p className="text-[11px] text-slate-500">Fonte: {data.source ?? 'n/d'} · {data.cache_hit ? 'Risposta da cache' : 'Risposta appena acquisita'} · aggiornato {data.fetched_at ? new Date(data.fetched_at).toLocaleString('it-IT') : 'n/d'}.</p>
       </section>
 
+      <section className="panel space-y-3"><div><h2 className="section-title">Rendimento casa / trasferta</h2><p className="mt-1 text-xs text-slate-500">Confronto descrittivo: rendimento casalingo della squadra di casa e rendimento esterno della squadra ospite. Dati stagionali API-Football, non previsioni.</p></div><div className="grid gap-3 lg:grid-cols-2"><VenueSplitGrid title={selected?.home_team ?? 'Squadra di casa'} data={data.team_statistics?.home} venue="home"/><VenueSplitGrid title={selected?.away_team ?? 'Squadra ospite'} data={data.team_statistics?.away} venue="away"/></div></section>
       <section className="panel space-y-3"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="section-title">Statistiche stagionali</h2><span className="text-xs text-slate-500">Fonte: API-Football · {data.cache_hit ? 'cache' : 'richiesta live'}</span></div><div className="grid gap-3 lg:grid-cols-2"><StatGrid title={selected?.home_team ?? 'Casa'} data={data.team_statistics?.home}/><StatGrid title={selected?.away_team ?? 'Trasferta'} data={data.team_statistics?.away}/></div></section>
 
       <section className="panel space-y-4">
