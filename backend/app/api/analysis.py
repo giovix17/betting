@@ -183,6 +183,23 @@ def _event_matches(home_team: str, away_team: str, event_label: str) -> bool:
     return False
 
 
+def _market_price_assessment(best_odds: float, market_probability: float | None) -> dict:
+    """Compare an observed price with the no-vig market consensus; this is not model EV."""
+    if market_probability is None or not 0 < market_probability <= 1:
+        return {
+            "market_fair_odds": None,
+            "price_vs_market_fair_pct": None,
+            "market_price_status": "MARKET_REFERENCE_UNAVAILABLE",
+        }
+    fair_odds = 1.0 / market_probability
+    price_delta = (best_odds / fair_odds - 1.0) * 100.0
+    return {
+        "market_fair_odds": round(fair_odds, 3),
+        "price_vs_market_fair_pct": round(price_delta, 2),
+        "market_price_status": "ABOVE_MARKET_FAIR" if price_delta > 0 else "AT_OR_BELOW_MARKET_FAIR",
+    }
+
+
 def _market_consensus_from_bookmaker_quotes(quotes_by_bookmaker: dict) -> tuple[dict, int]:
     """Average no-vig probabilities from complete, time-coherent bookmaker triples."""
     market_probabilities = {"HOME": [], "DRAW": [], "AWAY": []}
@@ -315,6 +332,7 @@ def research_evaluation(match_id: int, db: Session = Depends(get_db)):
             quote["model_fair_odds"] = round(1 / probability, 3) if probability > 0 else None
             quote["market_no_vig_probability"] = round(market_probability, 5) if market_probability is not None else None
             quote["model_vs_market_delta_pp"] = round((probability - market_probability) * 100, 2) if market_probability is not None else None
+            quote.update(_market_price_assessment(quote["odds"], market_probability))
             quote["exploratory_expected_return"] = round(probability * quote["odds"] - 1, 5)
             quote["status"] = "RESEARCH_ONLY_NOT_A_BETTING_SIGNAL"
             market_rows.append(quote)
