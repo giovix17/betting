@@ -146,13 +146,25 @@ class ApiFootballProvider:
         return ranked[0][1]
 
     def _optional(self, endpoint: str, params: dict) -> tuple[list, str | None]:
+        """Fetch an optional dossier section without hiding the provider failure reason."""
         try:
-            response = self._get(endpoint, params).get("response") or []
+            payload = self._get(endpoint, params)
+            response = payload.get("response") or []
             if isinstance(response, dict):
                 response = [response]
+            if not isinstance(response, list):
+                return [], f"API-Football [{endpoint}]: formato risposta non riconosciuto."
             return response, None
-        except (httpx.HTTPError, ValueError):
-            return [], "Dati non restituiti dal provider per questo endpoint."
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code if exc.response is not None else "sconosciuto"
+            return [], f"API-Football [{endpoint}]: errore HTTP {status}."
+        except httpx.TimeoutException:
+            return [], f"API-Football [{endpoint}]: timeout del provider."
+        except httpx.HTTPError as exc:
+            return [], f"API-Football [{endpoint}]: errore di rete ({type(exc).__name__})."
+        except ValueError as exc:
+            # _get() includes API-Football's structured errors, but never its key.
+            return [], str(exc)[:600]
 
     @staticmethod
     def _summarize_recent_fixtures(rows: list, team_id: int, before: datetime | None = None) -> dict:
