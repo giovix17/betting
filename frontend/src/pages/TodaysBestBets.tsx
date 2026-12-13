@@ -286,7 +286,7 @@ const TodaysBestBets = () => {
           </div>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-3 text-[11px] text-slate-500"><span>Ultimo aggiornamento: {fmtTime(item.last_update)} · età: {Math.round(item.age_seconds || 0)}s</span><span className="font-semibold text-amber-300">OSSERVAZIONE · non è un consiglio</span></div>
           <div className="mt-3">
-            <button type="button" onClick={() => void toggleMovement(item)} className="rounded-lg border border-slate-700 px-3 py-2 text-xs font-semibold text-cyan-300 hover:border-cyan-700">
+            <button type="button" onClick={() => void toggleMovement(item)} disabled={movementLoading !== null && movementLoading !== movementKey(item)} className="rounded-lg border border-slate-700 px-3 py-2 text-xs font-semibold text-cyan-300 hover:border-cyan-700 disabled:opacity-40">
               {expandedMovement === movementKey(item) ? 'Nascondi andamento' : 'Mostra andamento quota'}
             </button>
             {expandedMovement === movementKey(item) && <div className="mt-3 rounded-xl border border-slate-800 bg-slate-900/70 p-3">
@@ -297,9 +297,9 @@ const TodaysBestBets = () => {
                   <div><p className="text-[10px] uppercase text-slate-500">Prima osservazione</p><p className="mt-1 text-sm font-semibold text-white">{movementCache[movementKey(item)]!.opening_odds.toFixed(2)}</p></div>
                   <div><p className="text-[10px] uppercase text-slate-500">Ultima osservazione</p><p className="mt-1 text-sm font-semibold text-white">{movementCache[movementKey(item)]!.latest_odds.toFixed(2)}</p></div>
                   <div><p className="text-[10px] uppercase text-slate-500">Variazione registrata</p><p className="mt-1 text-sm font-semibold text-white">{movementCache[movementKey(item)]!.change_percent == null ? 'Storico insufficiente' : `${movementCache[movementKey(item)]!.change_percent!.toFixed(2)}%`}</p></div>
-                  <div><p className="text-[10px] uppercase text-slate-500">Osservazioni</p><p className="mt-1 text-sm font-semibold text-white">{movementCache[movementKey(item)]!.observations}</p></div>
+                  <div><p className="text-[10px] uppercase text-slate-500">Osservazioni</p><p className="mt-1 text-sm font-semibold text-white">{movementCache[movementKey(item)]!.observations}</p><p className="text-[10px] text-slate-500">{movementCache[movementKey(item)]!.last_seen_at ? fmtTime(movementCache[movementKey(item)]!.last_seen_at!) : ''}</p></div>
                 </div>}
-              <p className="mt-3 text-[10px] leading-4 text-slate-500">La prima osservazione archiviata non coincide necessariamente con l'apertura ufficiale del mercato. La variazione descrive soltanto i prezzi effettivamente salvati, non anticipa i movimenti futuri.</p>
+              {movementCache[movementKey(item)]!.latest_is_stale && <p className="mt-2 text-xs text-amber-300">L’ultima osservazione archiviata è attualmente obsoleta.</p>}<p className="mt-3 text-[10px] leading-4 text-slate-500">La prima osservazione archiviata non coincide necessariamente con l'apertura ufficiale del mercato. La variazione descrive soltanto i prezzi effettivamente salvati, non anticipa i movimenti futuri.</p>
             </div>}
           </div>
         </article>)}
