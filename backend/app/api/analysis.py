@@ -1,4 +1,14 @@
-from fastapi import APIRouter
+import json
+import re
+import unicodedata
+from datetime import timedelta
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+
+from app.database.db import get_db
+from app.database.models import Match, HistoricalModelRun, OddsSnapshot
+from app.models.dixon_coles import predict_match_probabilities
 
 router = APIRouter()
 
@@ -10,4 +20,128 @@ def value_scanner():
         "items": [],
         "status": "DATA_PIPELINE_NOT_READY",
         "message": "Value scanning is disabled until real bookmaker odds, verified team data, market mapping and calibrated model probabilities are available.",
+    }
+
+
+
+def _team_key(value: str) -> str:
+    normalized = unicodedata.normalize("NFKD", value or "")
+    normalized = "".join(ch for ch in normalized if not unicodedata.combining(ch)).lower()
+    normalized = re.sub(r"\\b(fc|cf|sc|calcio|club)\\b", "", normalized)
+    return re.sub(r"[^a-z0-9]", "", normalized)
+
+
+@router.get("/research-evaluation/{match_id}")
+def research_evaluation(match_id: int, db: Session = Depends(get_db)):
+    """Research-only Dixon-Coles probabilities versus fresh observed 1X2 prices."""
+    match = db.query(Match).filter(Match.id == match_id).first()
+    if match is None:
+        raise HTTPException(status_code=404, detail="Partita non trovata.")
+
+    competition_key = _team_key(match.competition or "")
+    competition_code = "SA" if competition_key in {"seriea", "serieaenil", "italyseriea"} else None
+    if not competition_code:
+        return {
+            "status": "MODEL_NOT_AVAILABLE_FOR_COMPETITION",
+            "match": {"home_team": match.home_team, "away_team": match.away_team},
+            "message": "Il modello storico disponibile non copre questa competizione. Non viene riutilizzato un modello di un altro campionato.",
+            "probabilities": None,
+            "market_comparison": [],
+        }
+
+    model_run = (
+        db.query(HistoricalModelRun)
+        .filter(
+            HistoricalModelRun.competition == competition_code,
+            HistoricalModelRun.season == "all",
+        )
+        .order_by(HistoricalModelRun.trained_at.desc(), HistoricalModelRun.id.desc())
+        .first()
+    )
+    if model_run is None:
+        return {
+            "status": "MODEL_NOT_TRAINED",
+            "message": "Avvia il setup automatico Serie A nello Storico & Backtest per importare l'archivio e addestrare il modello.",
+            "probabilities": None,
+            "market_comparison": [],
+        }
+
+    fitted = json.loads(model_run.model_json)
+    try:
+        probabilities = predict_match_probabilities(fitted, match.home_team, match.away_team)
+    except KeyError:
+        return {
+            "status": "TEAM_MAPPING_UNAVAILABLE",
+            "model_run_id": model_run.id,
+            "message": "Una o entrambe le squadre non coincidono esattamente con il dataset storico. Nessuna corrispondenza approssimativa viene forzata.",
+            "probabilities": None,
+            "market_comparison": [],
+        }
+
+    market_rows = []
+    if match.kickoff:
+        kickoff = match.kickoff
+        if kickoff.tzinfo:
+            kickoff = kickoff.replace(tzinfo=None)
+        candidates = (
+            db.query(OddsSnapshot)
+            .filter(
+                OddsSnapshot.commence_time >= kickoff - timedelta(hours=12),
+                OddsSnapshot.commence_time <= kickoff + timedelta(hours=12),
+                OddsSnapshot.market.in_(["1x2", "h2h", "match_winner"]),
+            )
+            .order_by(OddsSnapshot.fetched_at.desc())
+            .limit(5000)
+            .all()
+        )
+        home_key, away_key = _team_key(match.home_team), _team_key(match.away_team)
+        best = {}
+        for quote in candidates:
+            if quote.is_stale or quote.age_seconds is None or quote.age_seconds > 900:
+                continue
+            if _team_key(quote.event or "") not in {_team_key(match.home_team + " vs " + match.away_team), _team_key(match.home_team + " - " + match.away_team)}:
+                # The event label may contain a league prefix; verify structured team names
+                # where available is impossible in the persisted schema, so fail closed.
+                continue
+            outcome = str(quote.selection or "").upper()
+            outcome = {"1": "HOME", "X": "DRAW", "2": "AWAY"}.get(outcome, outcome)
+            if outcome not in {"HOME", "DRAW", "AWAY"}:
+                continue
+            if outcome not in best or quote.odds > best[outcome]["odds"]:
+                best[outcome] = {
+                    "selection": outcome,
+                    "odds": float(quote.odds),
+                    "bookmaker": quote.bookmaker,
+                    "source": quote.source,
+                    "fetched_at": quote.fetched_at.isoformat() if quote.fetched_at else None,
+                    "playable_it": bool(quote.playable_it),
+                }
+        probability_by_outcome = {
+            "HOME": probabilities["home_win"],
+            "DRAW": probabilities["draw"],
+            "AWAY": probabilities["away_win"],
+        }
+        for outcome, quote in best.items():
+            probability = probability_by_outcome[outcome]
+            quote["model_probability"] = round(probability, 5)
+            quote["model_fair_odds"] = round(1 / probability, 3) if probability > 0 else None
+            quote["exploratory_expected_return"] = round(probability * quote["odds"] - 1, 5)
+            quote["status"] = "RESEARCH_ONLY_NOT_A_BETTING_SIGNAL"
+            market_rows.append(quote)
+
+    return {
+        "status": "RESEARCH_ONLY",
+        "model_run_id": model_run.id,
+        "model_status": model_run.model_status,
+        "training_matches": model_run.matches_used,
+        "trained_through": model_run.last_match_date.date().isoformat(),
+        "match": {"home_team": match.home_team, "away_team": match.away_team, "competition": match.competition},
+        "probabilities": {
+            "home_win": round(probabilities["home_win"], 5),
+            "draw": round(probabilities["draw"], 5),
+            "away_win": round(probabilities["away_win"], 5),
+            "btts": round(probabilities["btts"], 5),
+        },
+        "market_comparison": market_rows,
+        "warning": "Stime esplorative da un modello storico non calibrato sulle quote correnti. Il rendimento atteso è solo un confronto matematico, NON una value bet o un consiglio. Nessuna puntata suggerita.",
     }
