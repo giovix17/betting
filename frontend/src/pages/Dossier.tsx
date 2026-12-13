@@ -20,7 +20,7 @@ type Dossier = {
 };
 
 const topFiveLeagueCode = (value?: string) => {
-  const key = (value ?? '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const key = (value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
   const aliases: Record<string, string> = {
     sa: 'SA', seriea: 'SA', italyseriea: 'SA', italianseriea: 'SA', serieaitaly: 'SA', itseriea: 'SA', ita1: 'SA',
     pl: 'PL', epl: 'PL', premierleague: 'PL', englandpremierleague: 'PL', englishpremierleague: 'PL', premierleagueengland: 'PL', engpremierleague: 'PL', eng1: 'PL',
@@ -37,10 +37,10 @@ function bestQuotes(items: any[], match?: MatchItem) {
   if (!match?.kickoff) return [];
   const normalizeTeam = (value?: string) => (value ?? '')
     .normalize('NFD')
-    .replace(/[\\u0300-\\u036f]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
-    .replace(/^(fc|ac|as|afc|ssc|us)\\s+/, '')
-    .replace(/\\b(fc|cf|sc|calcio|club)\\b/g, '')
+    .replace(/^(fc|ac|as|afc|ssc|us)\s+/, '')
+    .replace(/\b(fc|cf|sc|calcio|club)\b/g, '')
     .replace(/[^a-z0-9]/g, '');
   const home = normalizeTeam(match.home_team);
   const away = normalizeTeam(match.away_team);
