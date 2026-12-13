@@ -156,7 +156,15 @@ def _build_market_analytics(rows):
     for row in sorted(rows, key=lambda item: item.fetched_at or datetime.min, reverse=True):
         selection = _normalize_1x2_selection(row.selection)
         market = str(row.market or "").strip().lower()
-        if selection is None or market not in {"1x2", "h2h", "match_winner"}:
+        if (
+            selection is None
+            or market not in {"1x2", "h2h", "match_winner"}
+            or str(row.bookmaker or "").lower() != "sisal"
+            or row.playable_it is not True
+            or row.is_stale is not False
+            or row.age_seconds is None
+            or float(row.age_seconds) > 900
+        ):
             continue
         key = (row.event_id, row.league, row.market, row.line, row.bookmaker, selection)
         latest_by_key.setdefault(key, row)
