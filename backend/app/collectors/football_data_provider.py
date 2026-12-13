@@ -11,7 +11,7 @@ import httpx
 class FootballDataProvider:
     BASE_URL = "https://api.football-data.org/v4"
 
-    def __init__(self, api_key: str, competitions: str = "SA,PL,BL1,PD,FL1,CL", timeout: float = 15.0):
+    def __init__(self, api_key: str, competitions: str = "SA,PL,BL1,PD,FL1", timeout: float = 15.0):
         if not api_key or not api_key.strip():
             raise ValueError("football-data.org API key is required")
         self.api_key = api_key.strip()
@@ -80,9 +80,14 @@ class FootballDataProvider:
         payload = response.json()
         fetched_at = datetime.now(timezone.utc).isoformat()
         source_matches = payload.get("matches") or []
+        requested_codes = {value.strip().upper() for value in self.competitions.split(",") if value.strip()}
+        eligible_matches = [
+            item for item in source_matches
+            if str((item.get("competition") or {}).get("code") or "").upper() in requested_codes
+        ]
         normalized = []
 
-        for item in source_matches:
+        for item in eligible_matches:
             home = item.get("homeTeam") or {}
             away = item.get("awayTeam") or {}
             competition = item.get("competition") or {}
@@ -125,9 +130,10 @@ class FootballDataProvider:
             "diagnostics": {
                 "requested_date": date_from.isoformat(),
                 "requested_date_to": end_date.isoformat(),
-                "competitions_requested": [],
-                "competition_filter": "omitted: provider plan returns all competitions available to this account",
+                "competitions_requested": sorted(requested_codes),
+                "competition_filter": "client-side allowlist: top five European domestic leagues only",
                 "upstream_match_count": len(source_matches),
+                "eligible_competition_match_count": len(eligible_matches),
                 "normalized_match_count": len(normalized),
                 "records_skipped": len(source_matches) - len(normalized),
             },
