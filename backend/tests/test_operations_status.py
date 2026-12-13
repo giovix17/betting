@@ -63,3 +63,14 @@ def test_data_status_reports_dossier_provider_configuration_and_budget(monkeypat
     assert dossier["quota_policy"]["automatic_polling"] is False
     assert result["capabilities"]["value_scanner_enabled"] is False
     engine.dispose()
+
+
+def test_provider_400_diagnostic_includes_safe_upstream_hint():
+    request = httpx.Request("GET", "https://provider.example/api")
+    response = httpx.Response(400, json={"message": "dateTo must be used with dateFrom"}, request=request)
+    error = httpx.HTTPStatusError("bad request", request=request, response=response)
+
+    result = operations._safe_provider_error(error)
+
+    assert result["http_status"] == 400
+    assert "dateTo must be used with dateFrom" in result["message"]

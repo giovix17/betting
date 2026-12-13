@@ -1,7 +1,7 @@
 import json
 import re
 import unicodedata
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -27,8 +27,59 @@ def value_scanner():
 def _team_key(value: str) -> str:
     normalized = unicodedata.normalize("NFKD", value or "")
     normalized = "".join(ch for ch in normalized if not unicodedata.combining(ch)).lower()
-    normalized = re.sub(r"\\b(fc|cf|sc|calcio|club)\\b", "", normalized)
+    normalized = re.sub(r"\b(fc|cf|sc|calcio|club|ac|as|ss|ssc)\b", " ", normalized)
     return re.sub(r"[^a-z0-9]", "", normalized)
+
+
+_TEAM_ALIASES = {
+    "inter": {"inter", "internazionale", "intermilan", "internazionalemilano", "fcinternazionalemilano"},
+    "milan": {"milan", "acmilan"},
+    "roma": {"roma", "asroma"},
+    "lazio": {"lazio", "sslazio"},
+    "juventus": {"juventus", "juventusfc"},
+    "napoli": {"napoli", "sscnapoli"},
+    "atalanta": {"atalanta", "atalantabc"},
+    "verona": {"verona", "hellasverona"},
+    "torino": {"torino", "torinofc"},
+    "bologna": {"bologna", "bolognafc"},
+    "fiorentina": {"fiorentina", "acfiorentina"},
+    "udinese": {"udinese", "udinesecalcio"},
+    "genoa": {"genoa", "genoacf"},
+    "cagliari": {"cagliari", "cagliaricalcio"},
+    "parma": {"parma", "parmacalcio"},
+    "como": {"como", "comocalcio"},
+    "lecce": {"lecce", "uslecce"},
+    "sassuolo": {"sassuolo", "ussassuolo"},
+    "empoli": {"empoli", "empolifc"},
+    "sampdoria": {"sampdoria", "ucsampdoria"},
+}
+
+
+def _canonical_team(value: str) -> str:
+    key = _team_key(value)
+    for canonical, aliases in _TEAM_ALIASES.items():
+        if key in aliases:
+            return canonical
+    return key
+
+
+def _resolve_model_team(team_name: str, fitted_teams: dict) -> str | None:
+    """Resolve only exact or unique curated aliases; ambiguous mappings are rejected."""
+    if team_name in fitted_teams:
+        return team_name
+    canonical = _canonical_team(team_name)
+    candidates = [name for name in fitted_teams if _canonical_team(name) == canonical]
+    return candidates[0] if len(candidates) == 1 else None
+
+def _event_matches(home_team: str, away_team: str, event_label: str) -> bool:
+    """Match an event only when both normalized participants match in home-away order."""
+    label = str(event_label or "").strip()
+    for separator in (" vs ", " v ", " - ", " @ ", " – ", " — "):
+        if separator in label.lower():
+            parts = re.split(re.escape(separator), label, maxsplit=1, flags=re.IGNORECASE)
+            if len(parts) == 2:
+                return _canonical_team(parts[0]) == _canonical_team(home_team) and _canonical_team(parts[1]) == _canonical_team(away_team)
+    return False
 
 
 @router.get("/research-evaluation/{match_id}")
@@ -67,16 +118,17 @@ def research_evaluation(match_id: int, db: Session = Depends(get_db)):
         }
 
     fitted = json.loads(model_run.model_json)
-    try:
-        probabilities = predict_match_probabilities(fitted, match.home_team, match.away_team)
-    except KeyError:
+    model_home = _resolve_model_team(match.home_team, fitted.get("teams", {}))
+    model_away = _resolve_model_team(match.away_team, fitted.get("teams", {}))
+    if not model_home or not model_away or model_home == model_away:
         return {
             "status": "TEAM_MAPPING_UNAVAILABLE",
             "model_run_id": model_run.id,
-            "message": "Una o entrambe le squadre non coincidono esattamente con il dataset storico. Nessuna corrispondenza approssimativa viene forzata.",
+            "message": "Una o entrambe le squadre non hanno una corrispondenza esatta o univoca nel dataset storico. Nessun abbinamento approssimativo viene forzato.",
             "probabilities": None,
             "market_comparison": [],
         }
+    probabilities = predict_match_probabilities(fitted, model_home, model_away)
 
     market_rows = []
     if match.kickoff:
@@ -94,14 +146,19 @@ def research_evaluation(match_id: int, db: Session = Depends(get_db)):
             .limit(5000)
             .all()
         )
-        home_key, away_key = _team_key(match.home_team), _team_key(match.away_team)
         best = {}
         for quote in candidates:
-            if quote.is_stale or quote.age_seconds is None or quote.age_seconds > 900:
+            observed_at = quote.fetched_at
+            if observed_at is None:
                 continue
-            if _team_key(quote.event or "") not in {_team_key(match.home_team + " vs " + match.away_team), _team_key(match.home_team + " - " + match.away_team)}:
-                # The event label may contain a league prefix; verify structured team names
-                # where available is impossible in the persisted schema, so fail closed.
+            if observed_at.tzinfo is not None:
+                observed_at = observed_at.replace(tzinfo=None)
+            snapshot_age = max(0.0, (datetime.utcnow() - observed_at).total_seconds())
+            if quote.is_stale or snapshot_age > 900:
+                continue
+            if quote.age_seconds is None or quote.age_seconds > 900:
+                continue
+            if not _event_matches(match.home_team, match.away_team, quote.event):
                 continue
             outcome = str(quote.selection or "").upper()
             outcome = {"1": "HOME", "X": "DRAW", "2": "AWAY"}.get(outcome, outcome)
@@ -115,6 +172,7 @@ def research_evaluation(match_id: int, db: Session = Depends(get_db)):
                     "source": quote.source,
                     "fetched_at": quote.fetched_at.isoformat() if quote.fetched_at else None,
                     "playable_it": bool(quote.playable_it),
+                    "snapshot_age_seconds": round(snapshot_age),
                 }
         probability_by_outcome = {
             "HOME": probabilities["home_win"],

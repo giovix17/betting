@@ -79,6 +79,7 @@ const Dossier = () => {
         const list = (calendar.value.data.items ?? []) as MatchItem[];
         setMatches(list);
         if (list.length) setSelectedId(list[0].id);
+        if (calendar.value.data?.data_mode === 'STALE_CACHE') setError(calendar.value.data.warning ?? 'Calendario locale non aggiornato dal provider.');
       } else setError((calendar.reason as any)?.response?.data?.detail ?? 'Calendario non raggiungibile.');
       if (odds.status === 'fulfilled') setQuotes(odds.value.data.items ?? []);
       else setQuoteError((odds.reason as any)?.response?.data?.detail ?? 'Feed quote non disponibile.');
@@ -92,12 +93,21 @@ const Dossier = () => {
     if (!selectedId) return;
     setLoading(true); setError(''); setData(null); setResearch(null);
     try {
-      const response = await getPreMatchDossier(Number(selectedId));
-      setData(response.data);
-      try { const evaluation = await getResearchEvaluation(Number(selectedId)); setResearch(evaluation.data); }
-      catch { setResearch({ status: 'UNAVAILABLE', message: 'Valutazione quantitativa non disponibile per questa partita.' }); }
-    } catch (e: any) {
-      setError(e?.response?.data?.detail ?? (e?.message === 'Network Error' ? 'Backend non raggiungibile dal browser: verifica URL API, CORS e deploy Render.' : e?.message) ?? 'Dossier non disponibile.');
+      const [dossierResult, researchResult] = await Promise.allSettled([
+        getPreMatchDossier(Number(selectedId)),
+        getResearchEvaluation(Number(selectedId)),
+      ]);
+      if (dossierResult.status === 'fulfilled') {
+        setData(dossierResult.value.data);
+      } else {
+        const dossierError = dossierResult.reason as any;
+        setError(dossierError?.response?.data?.detail ?? (dossierError?.message === 'Network Error' ? 'Backend non raggiungibile dal browser: verifica URL API, CORS e deploy Render.' : dossierError?.message) ?? 'Dossier sportivo non disponibile.');
+      }
+      if (researchResult.status === 'fulfilled') {
+        setResearch(researchResult.value.data);
+      } else {
+        setResearch({ status: 'UNAVAILABLE', message: 'Modello quantitativo non disponibile: verifica che il dataset Serie A sia stato preparato nello Storico & Backtest.' });
+      }
     } finally { setLoading(false); }
   };
 

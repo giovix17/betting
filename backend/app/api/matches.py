@@ -28,6 +28,40 @@ def _persist_matches(db: Session, items: list[dict]) -> None:
     db.commit()
 
 
+def _cached_calendar_fallback(db: Session, date_from, date_to, reason: str):
+    """Return previously persisted fixtures with an explicit stale-cache label."""
+    start = datetime.combine(date_from, datetime.min.time())
+    end = datetime.combine(date_to + timedelta(days=1), datetime.min.time())
+    rows = (
+        db.query(Match)
+        .filter(Match.kickoff >= start, Match.kickoff < end)
+        .order_by(Match.kickoff.asc(), Match.competition.asc(), Match.home_team.asc())
+        .limit(1000)
+        .all()
+    )
+    if not rows:
+        return None
+    return {
+        "items": [{
+            "id": row.id,
+            "competition": row.competition,
+            "season": row.season,
+            "date": row.date.isoformat() if row.date else None,
+            "kickoff": row.kickoff.isoformat() if row.kickoff else None,
+            "home_team": row.home_team,
+            "away_team": row.away_team,
+            "status": row.status,
+            "source": "local_database_cache",
+            "is_stale": True,
+        } for row in rows],
+        "source": "local_database_cache",
+        "data_mode": "STALE_CACHE",
+        "is_stale": True,
+        "upstream_error": reason,
+        "warning": "Calendario del provider non raggiungibile. Sono mostrate solo partite già salvate localmente; la data di ultimo aggiornamento non è registrata e questi dati non sono certificati come aggiornati.",
+        "coverage_note": "Fallback locale: nessuna nuova partita è stata scaricata in questa richiesta.",
+    }
+
 def _live_calendar(date_from, date_to, db: Session):
     if not settings.FOOTBALL_DATA_API_KEY:
         raise HTTPException(
@@ -41,7 +75,6 @@ def _live_calendar(date_from, date_to, db: Session):
         ).get_matches(date_from, date_to)
     except httpx.HTTPStatusError as exc:
         upstream_status = exc.response.status_code
-        safe_status = 503 if upstream_status in {401, 403, 429} else 502
         upstream_hint = ""
         if upstream_status == 400:
             try:
@@ -49,6 +82,11 @@ def _live_calendar(date_from, date_to, db: Session):
                 upstream_hint = str(payload.get("message") or payload.get("error") or "")[:240]
             except (ValueError, AttributeError):
                 upstream_hint = ""
+        reason = f"football-data.org HTTP {upstream_status}" + (f": {upstream_hint}" if upstream_hint else "")
+        cached = _cached_calendar_fallback(db, date_from, date_to, reason)
+        if cached:
+            return cached
+        safe_status = 503 if upstream_status in {401, 403, 429} else 502
         message = {
             400: "football-data.org: richiesta non valida" + (f" ({upstream_hint})" if upstream_hint else ". Controlla i filtri inviati."),
             401: "football-data.org: chiave API non valida.",
@@ -57,7 +95,10 @@ def _live_calendar(date_from, date_to, db: Session):
         }.get(upstream_status, f"football-data.org ha restituito HTTP {upstream_status}.")
         raise HTTPException(status_code=safe_status, detail=message) from exc
     except httpx.HTTPError as exc:
-        raise HTTPException(status_code=502, detail="football-data.org temporaneamente irraggiungibile.") from exc
+        cached = _cached_calendar_fallback(db, date_from, date_to, "football-data.org temporaneamente irraggiungibile")
+        if cached:
+            return cached
+        raise HTTPException(status_code=502, detail="football-data.org temporaneamente irraggiungibile e nessuna partita è presente nella cache locale.") from exc
     _persist_matches(db, result["items"])
     return result
 
