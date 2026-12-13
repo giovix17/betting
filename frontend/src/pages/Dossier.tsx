@@ -141,6 +141,7 @@ function ComparativeAnalysis({ data, homeName, awayName }: { data: Dossier; home
   const home10 = home?.last_10;
   const away10 = away?.last_10;
   const rows: [string, unknown, unknown, string][] = [
+    ['Campione (gare)', home10?.played, away10?.played, ''],
     ['Punti / gara', numeric(home10?.played) ? (numeric(home10?.points) ?? 0) / Number(home10.played) : null, numeric(away10?.played) ? (numeric(away10?.points) ?? 0) / Number(away10.played) : null, ''],
     ['Gol fatti / gara', home10?.avg_goals_for, away10?.avg_goals_for, ''],
     ['Gol subiti / gara', home10?.avg_goals_against, away10?.avg_goals_against, ''],
@@ -379,14 +380,14 @@ const Dossier = () => {
             const five = form?.last_5;
             const ten = form?.last_10;
             return <div key={side} className="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold text-white">{teamName}</h3><span className="text-xs text-slate-500">{ten?.played ?? 0} gare trovate</span></div>
+              <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold text-white">{teamName}</h3><span className="text-xs text-slate-500">{ten?.played ?? 'n/d'} gare trovate</span></div>
               {form?.available ? <>
                 <div className="mt-3 grid grid-cols-2 gap-2">
                   {([['Ultime 5',five],['Ultime 10',ten]] as [string,any][]).map(([label,stats]) => <div key={label} className="rounded-lg bg-slate-900 p-3">
                     <div className="text-xs text-slate-500">{label} · W-D-L</div>
-                    <div className="mt-1 text-lg font-bold text-white">{stats?.wins ?? 0}-{stats?.draws ?? 0}-{stats?.losses ?? 0}</div>
+                    <div className="mt-1 text-lg font-bold text-white">{stats?.played == null ? 'n/d' : `${stats?.wins ?? 0}-${stats?.draws ?? 0}-${stats?.losses ?? 0}`}</div>
                     <div className="mt-1 font-mono text-sm tracking-widest text-cyan-300">{stats?.form || '—'}</div>
-                    <div className="mt-1 text-[11px] text-slate-500">{stats?.points ?? 0} punti · {stats?.goals_for ?? 0} GF / {stats?.goals_against ?? 0} GS</div>
+                    <div className="mt-1 text-[11px] text-slate-500">{stats?.points == null ? 'n/d' : `${stats.points} punti`} · {stats?.goals_for == null ? 'n/d' : stats.goals_for} GF / {stats?.goals_against == null ? 'n/d' : stats.goals_against} GS</div>
                   </div>)}
                 </div>
                 <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
