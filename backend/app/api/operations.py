@@ -121,9 +121,17 @@ def _save_odds_observations(db: Session, items: list[dict], fetched_at: datetime
 def _safe_provider_error(exc: Exception) -> dict:
     if isinstance(exc, httpx.HTTPStatusError):
         status = exc.response.status_code
+        upstream_hint = ""
+        if status == 400:
+            try:
+                payload = exc.response.json()
+                upstream_hint = str(payload.get("message") or payload.get("error") or "")[:240]
+            except (ValueError, AttributeError):
+                upstream_hint = ""
         message = (
             "Credenziali o permessi non validi." if status in {401, 403}
             else "Limite richieste raggiunto." if status == 429
+            else f"Richiesta non valida (HTTP 400){\": \" + upstream_hint if upstream_hint else \"\"}." if status == 400
             else f"Il provider ha restituito HTTP {status}."
         )
         return {"status": "error", "http_status": status, "message": message}
