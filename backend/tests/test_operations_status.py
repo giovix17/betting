@@ -58,8 +58,8 @@ def test_data_status_reports_dossier_provider_configuration_and_budget(monkeypat
     dossier = result["providers"]["pre_match_dossier"]
     assert dossier["provider"] == "API-Football v3"
     assert dossier["status"] == "configured_not_probed"
-    assert dossier["quota_policy"]["estimated_provider_calls_per_dossier"] == 7
-    assert dossier["quota_policy"]["maximum_dossiers_per_process_day"] == 10
+    assert dossier["quota_policy"]["estimated_provider_calls_per_dossier"] == 9
+    assert dossier["quota_policy"]["maximum_dossiers_per_process_day"] == 7
     assert dossier["quota_policy"]["automatic_polling"] is False
     assert result["capabilities"]["value_scanner_enabled"] is False
     engine.dispose()
