@@ -154,3 +154,53 @@ def test_snapshot_identity_includes_market_line_and_selection():
 
     assert _snapshot_key("e1", "sisal", "1x2", "HOME", None) != _snapshot_key("e1", "sisal", "1x2", "DRAW", None)
     assert _snapshot_key("e1", "sisal", "over_under", "OVER", 2.5) != _snapshot_key("e1", "sisal", "over_under", "OVER", 3.5)
+
+
+def test_sisal_feed_canonicalizes_total_outcomes_and_deduplicates(monkeypatch):
+    now = datetime.now(timezone.utc).isoformat()
+    payload = {"odds": [{
+        "event_id": "event-total",
+        "event": "Roma - Lazio",
+        "market": "over_under",
+        "bookmakers": [{
+            "key": "sisal",
+            "playable_it": True,
+            "outcomes": {"Over 2.5": 1.85, "UNDER 2,5": 1.95, "OVER 2.5": 1.85},
+            "last_update": now,
+        }],
+    }]}
+
+    def fake_get(url, params, headers, timeout):
+        return httpx.Response(200, json=payload, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr("app.collectors.sisal_odds_feed.httpx.get", fake_get)
+    result = SisalOddsFeed(api_key="test-key").get_odds(markets="totals", limit=10)
+
+    assert len(result["items"]) == 2
+    assert {(item["market"], item["selection"], item["line"]) for item in result["items"]} == {
+        ("totals", "OVER", 2.5), ("totals", "UNDER", 2.5)
+    }
+
+
+def test_sisal_feed_canonicalizes_1x2_aliases(monkeypatch):
+    now = datetime.now(timezone.utc).isoformat()
+    payload = {"odds": [{
+        "event_id": "event-1x2",
+        "event": "Inter - Milan",
+        "market": "match_winner",
+        "bookmakers": [{
+            "key": "sisal",
+            "playable_it": True,
+            "outcomes": {"1": 2.0, "X": 3.2, "2": 3.8},
+            "last_update": now,
+        }],
+    }]}
+
+    def fake_get(url, params, headers, timeout):
+        return httpx.Response(200, json=payload, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr("app.collectors.sisal_odds_feed.httpx.get", fake_get)
+    result = SisalOddsFeed(api_key="test-key").get_odds(markets="1x2", limit=10)
+
+    assert {item["selection"] for item in result["items"]} == {"HOME", "DRAW", "AWAY"}
+    assert {item["market"] for item in result["items"]} == {"1x2"}
