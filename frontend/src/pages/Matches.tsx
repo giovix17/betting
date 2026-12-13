@@ -112,7 +112,7 @@ const exportMatchesCsv = (matches: MatchItem[], odds: OddsItem[]) => {
   const columns = ['data_ora_italiana', 'competizione', 'squadra_casa', 'squadra_trasferta', 'stato', 'quota_1', 'bookmaker_1', 'quota_x', 'bookmaker_x', 'quota_2', 'bookmaker_2'];
   const escapeCsv = (value: unknown) => {
     const raw = String(value ?? '');
-    const safe = /^[=+\-@\t\r]/.test(raw) ? "'" + raw : raw;
+    const safe = ['=', '+', '-', '@', '\t', '\r'].includes(raw.charAt(0)) ? "'" + raw : raw;
     return `"${safe.replace(/"/g, '""')}"`;
   };
   const rows = matches.map(match => {
