@@ -10,7 +10,8 @@ type Quote = {
 };
 type BoardResponse = { items?: Quote[]; returned?: number; fetched_at?: string; source?: string; mock?: boolean; license_notice?: string; rate_limit_remaining?: string | null };
 type MarketFilter = 'ALL' | '1X2' | 'TOTALS' | 'BTTS';
-type MarketRow = Quote & { fairProbability: number | null; fairOdds: number | null };
+type AnalysisProfile = 'ALL' | 'PRUDENT' | 'BALANCED' | 'INTERESTING' | 'HIGH' | 'AVOID';
+type MarketRow = Quote & { fairProbability: number | null; fairOdds: number | null; bestOdds: number | null; bestBookmaker: string | null; bookmakerCount: number };
 
 const marketType = (value: string) => {
   const v = (value || '').toLowerCase().replace(/[\s_-]+/g, '');
@@ -100,6 +101,8 @@ const TodaysBestBets = () => {
   const [minOdds, setMinOdds] = useState('');
   const [maxOdds, setMaxOdds] = useState('');
   const [completeOnly, setCompleteOnly] = useState(false);
+  const [profile, setProfile] = useState<AnalysisProfile>('ALL');
+  const [bookmaker, setBookmaker] = useState('ALL');
   const [lastRefresh, setLastRefresh] = useState('');
   const refresh = useCallback(async () => {
     setLoading(true); setError('');
@@ -113,22 +116,37 @@ const TodaysBestBets = () => {
     } finally { setLoading(false); }
   }, []);
   const rows = useMemo<MarketRow[]>(() => {
+    // Strict identity: records without provider event ID or kickoff are excluded.
     const all = (board?.items || []).filter(item =>
-      item.bookmaker?.trim().toLowerCase() === 'sisal' &&
+      Boolean(item.event_id && item.commence_time) && Boolean(item.bookmaker?.trim()) &&
       item.playable_it === true && item.is_stale !== true &&
-      (item.age_seconds ?? Infinity) <= 900 &&
-      typeof item.odds === 'number' && Number.isFinite(item.odds) && item.odds > 1 &&
-      Boolean(eventKey(item))
+      item.age_seconds !== null && item.age_seconds !== undefined && item.age_seconds <= 900 &&
+      typeof item.odds === 'number' && Number.isFinite(item.odds) && item.odds > 1
     );
     const grouped = new Map<string, Quote[]>();
-    all.forEach(item => {
-      const key = marketGroupKey(item);
-      grouped.set(key, [...(grouped.get(key) || []), item]);
-    });
+    all.forEach(item => { const key = marketGroupKey(item); grouped.set(key, [...(grouped.get(key) || []), item]); });
     let result: MarketRow[] = all.map(item => {
       const probability = noVigProbability(grouped.get(marketGroupKey(item)) || [], item);
-      return { ...item, fairProbability: probability, fairOdds: probability !== null ? 1 / probability : null };
+      return { ...item, fairProbability: probability, fairOdds: probability !== null ? 1 / probability : null, bestOdds: null, bestBookmaker: null, bookmakerCount: 0 };
     });
+    // Compare identical event, market, line and outcome across bookmakers.
+    const comparisons = new Map<string, MarketRow[]>();
+    result.forEach(item => {
+      const key = [item.event_id, marketType(item.market || ''), normalizedLine(item), normalizeSelection(item.selection)].join('|');
+      comparisons.set(key, [...(comparisons.get(key) || []), item]);
+    });
+    result = result.map(item => {
+      const key = [item.event_id, marketType(item.market || ''), normalizedLine(item), normalizeSelection(item.selection)].join('|');
+      const comparable = comparisons.get(key) || [];
+      const best = comparable.reduce<MarketRow | null>((current, candidate) => !current || (candidate.odds || 0) > (current.odds || 0) ? candidate : current, null);
+      return { ...item, bestOdds: best?.odds ?? null, bestBookmaker: best?.bookmaker ?? null, bookmakerCount: new Set(comparable.map(row => row.bookmaker)).size };
+    });
+    if (profile === 'PRUDENT') result = result.filter(item => (item.odds ?? 0) <= 1.60);
+    if (profile === 'BALANCED') result = result.filter(item => (item.odds ?? 0) > 1.60 && (item.odds ?? 0) <= 2.50);
+    if (profile === 'INTERESTING') result = result.filter(item => (item.odds ?? 0) > 2.50 && (item.odds ?? 0) <= 4.00);
+    if (profile === 'HIGH') result = result.filter(item => (item.odds ?? 0) > 4.00);
+    if (profile === 'AVOID') result = result.filter(item => item.fairProbability === null);
+    if (bookmaker !== 'ALL') result = result.filter(item => item.bookmaker === bookmaker);
     if (filter !== 'ALL') result = result.filter(item => marketType(item.market || '') === filter);
     if (competition !== 'ALL') result = result.filter(item => item.league === competition);
     if (search.trim()) result = result.filter(item => [item.event, item.home_team, item.away_team, item.league].join(' ').toLowerCase().includes(search.toLowerCase()));
@@ -139,7 +157,7 @@ const TodaysBestBets = () => {
     if (completeOnly) result = result.filter(item => item.fairProbability !== null);
     result.sort((a,b) => sort === 'ODDS' ? (b.odds || 0) - (a.odds || 0) : sort === 'FRESH' ? (a.age_seconds ?? Infinity) - (b.age_seconds ?? Infinity) : new Date(a.commence_time || 0).getTime() - new Date(b.commence_time || 0).getTime());
     return result;
-  }, [board, filter, search, sort, competition, minOdds, maxOdds, completeOnly]);
+  }, [board, filter, search, sort, competition, minOdds, maxOdds, completeOnly, profile, bookmaker]);
   const competitions = useMemo(() => Array.from(new Set((board?.items || []).map(item => item.league).filter((value): value is string => Boolean(value)))).sort((a,b) => a.localeCompare(b, 'it')), [board]);
   const invalidRange = minOdds.trim() !== '' && maxOdds.trim() !== '' && Number(minOdds) > Number(maxOdds);
   const events = new Set(rows.map(item => eventKey(item))).size;
