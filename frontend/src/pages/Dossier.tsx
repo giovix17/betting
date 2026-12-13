@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { getCalendar, getSisalOddsBoard, getPreMatchDossier } from '../services/api';
 
 type MatchItem = { id: number; competition?: string; competition_code?: string; kickoff?: string; home_team: string; away_team: string; status?: string };
@@ -113,12 +114,17 @@ function VenueSplitGrid({ title, data, venue }: { title: string; data: any; venu
 }
 
 const Dossier = () => {
+  const [searchParams] = useSearchParams();
+  const requestedMatchId = Number(searchParams.get('matchId'));
+  const validRequestedMatchId = Number.isSafeInteger(requestedMatchId) && requestedMatchId > 0 ? requestedMatchId : null;
+  const autoLoadAttempted = useRef(false);
   const [matches, setMatches] = useState<MatchItem[]>([]);
-  const [selectedId, setSelectedId] = useState<number | ''>('');
+  const [selectedId, setSelectedId] = useState<number | ''>(() => validRequestedMatchId ?? '');
   const [data, setData] = useState<Dossier | null>(null);
   const [quotes, setQuotes] = useState<any[]>([]);
   const [loadingMatches, setLoadingMatches] = useState(true);
   const [loading, setLoading] = useState(false);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [error, setError] = useState('');
   const [quoteError, setQuoteError] = useState('');
   const [matchSearch, setMatchSearch] = useState('');
@@ -129,7 +135,11 @@ const Dossier = () => {
       if (calendar.status === 'fulfilled') {
         const list = (calendar.value.data.items ?? []) as MatchItem[];
         setMatches(list);
-        if (list.length) setSelectedId(list[0].id);
+        if (list.length) {
+          const requestedMatch = validRequestedMatchId ? list.find(match => match.id === validRequestedMatchId) : undefined;
+          setSelectedId(requestedMatch?.id ?? list[0].id);
+          if (validRequestedMatchId && !requestedMatch) setError('La partita richiesta non è più presente nel calendario disponibile. Selezionane un’altra.');
+        }
         if (calendar.value.data?.data_mode === 'STALE_CACHE') setError(calendar.value.data.warning ?? 'Calendario locale non aggiornato dal provider.');
       } else setError((calendar.reason as any)?.response?.data?.detail ?? 'Calendario non raggiungibile.');
       if (odds.status === 'fulfilled') setQuotes(odds.value.data.items ?? []);
@@ -168,17 +178,32 @@ const Dossier = () => {
 
   const loadDossier = async () => {
     if (!selectedId) return;
-    setLoading(true); setError(''); setData(null);
+    setLoading(true); setElapsedSeconds(0); setError(''); setData(null);
     try {
       const dossierResult = await getPreMatchDossier(Number(selectedId)).then(value => ({ status: 'fulfilled' as const, value }), reason => ({ status: 'rejected' as const, reason }));
       if (dossierResult.status === 'fulfilled') {
         setData(dossierResult.value.data);
       } else {
         const dossierError = dossierResult.reason as any;
-        setError((dossierError?.response?.status === 401 ? 'Sessione scaduta o non valida. Esci e accedi nuovamente: il dossier ora usa la stessa sessione autenticata del resto dell’app.' : dossierError?.response?.status === 403 ? 'Richiesta bloccata dal controllo di sicurezza del backend. Verifica l’origine autorizzata.' : dossierError?.response?.data?.detail ?? (dossierError?.message === 'Network Error' ? 'Connessione al backend non riuscita: controlla rete, CORS e stato Render.' : dossierError?.message)) ?? 'Dossier sportivo non disponibile.');
+        setError((dossierError?.code === 'ECONNABORTED' || dossierError?.code === 'ETIMEDOUT' ? 'La richiesta ha superato il tempo massimo di attesa. Il provider potrebbe essere lento o non rispondere: riprova tra poco. Non è stato generato un dossier parziale.' : dossierError?.response?.status === 401 ? 'Sessione scaduta o non valida. Esci e accedi nuovamente.' : dossierError?.response?.status === 403 ? 'Richiesta bloccata dal controllo di sicurezza del backend. Verifica l’origine autorizzata.' : dossierError?.response?.data?.detail ?? (dossierError?.message === 'Network Error' ? 'Connessione al backend non riuscita: controlla rete, CORS e stato Render.' : dossierError?.message)) ?? 'Dossier sportivo non disponibile.');
       }
     } finally { setLoading(false); }
   };
+
+
+  useEffect(() => {
+    if (!loading) { setElapsedSeconds(0); return; }
+    const startedAt = Date.now();
+    const timer = window.setInterval(() => setElapsedSeconds(Math.floor((Date.now() - startedAt) / 1000)), 1000);
+    return () => window.clearInterval(timer);
+  }, [loading]);
+
+  useEffect(() => {
+    if (loadingMatches || !validRequestedMatchId || selectedId !== validRequestedMatchId || autoLoadAttempted.current) return;
+    if (!matches.some(match => match.id === validRequestedMatchId)) return;
+    autoLoadAttempted.current = true;
+    void loadDossier();
+  }, [loadingMatches, validRequestedMatchId, selectedId, matches]);
 
   return <div className="space-y-5">
     <header className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
@@ -195,7 +220,7 @@ const Dossier = () => {
           </div>
           <label className="block text-sm text-slate-300">Seleziona partita · {filteredMatches.length} risultati<select className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-3 text-sm text-white" value={selectedId} onChange={e => { setSelectedId(Number(e.target.value)); setData(null); setError(''); }} disabled={loadingMatches}><option value="">{loadingMatches ? 'Caricamento calendario…' : 'Seleziona una partita'}</option>{filteredMatches.map(match => <option key={match.id} value={match.id}>{dateTime(match.kickoff)} · {match.home_team} – {match.away_team} · {match.competition ?? ''}</option>)}</select></label>
         </div>
-        <button className="btn-primary" onClick={() => void loadDossier()} disabled={!selectedId || loading || loadingMatches}>{loading ? 'Costruisco il dossier…' : 'Carica analisi partita'}</button>
+        <button className="btn-primary" onClick={() => void loadDossier()} disabled={!selectedId || loading || loadingMatches}>{loading ? 'Analisi in corso…' : 'Genera dossier prepartita'}</button>
       </div>
       {selected && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-950/70 p-4"><div><div className="text-xs text-slate-500">{selected.competition ?? 'Competizione'} · {dateTime(selected.kickoff)}</div><div className="mt-1 text-lg font-bold text-white">{selected.home_team} <span className="text-slate-500">vs</span> {selected.away_team}</div></div><div className="text-xs text-slate-500">ID calendario: {selected.id}</div></div>}
     </section>
@@ -210,7 +235,20 @@ const Dossier = () => {
     </section>
 
     {!data && !loading && <section className="panel"><h2 className="section-title">Informazioni sportive</h2><p className="mt-2 text-sm text-slate-400">Scegli una partita e premi “Genera dossier completo”. Per proteggere il piano gratuito, il sistema non interroga API-Football all'apertura della pagina.</p></section>}
-    {loading && <section className="panel py-12 text-center"><div className="text-lg font-semibold text-white">Raccolta dati della partita…</div><p className="mt-2 text-sm text-slate-400">Ricerca fixture, precedenti, statistiche stagionali, indisponibili e formazioni pubblicate.</p></section>}
+    {loading && <section className="panel space-y-4" aria-live="polite">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><p className="eyebrow">Richiesta al provider</p><h2 className="section-title mt-1">Stiamo preparando il dossier</h2><p className="mt-1 text-sm text-slate-400">La risposta arriva quando API-Football ha completato il recupero dei dati.</p></div>
+          <div className="rounded-xl border border-cyan-900/60 bg-cyan-950/20 px-4 py-3 text-right"><div className="text-xs text-slate-400">Tempo trascorso</div><div className="font-mono text-2xl font-bold tabular-nums text-cyan-300">{String(Math.floor(elapsedSeconds / 60)).padStart(2, '0')}:{String(elapsedSeconds % 60).padStart(2, '0')}</div></div>
+        </div>
+        <div className="h-2 overflow-hidden rounded-full bg-slate-800"><div className="h-full animate-pulse rounded-full bg-cyan-400 transition-all" style={{ width: `${Math.min(92, 12 + elapsedSeconds * 1.3)}%` }} /></div>
+        <div className="grid gap-2 sm:grid-cols-3">
+          <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3"><div className="text-xs text-slate-500">1 · Partita</div><div className="mt-1 text-sm text-white">Verifica fixture</div></div>
+          <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3"><div className="text-xs text-slate-500">2 · Squadre</div><div className="mt-1 text-sm text-white">Statistiche e forma</div></div>
+          <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3"><div className="text-xs text-slate-500">3 · Contesto</div><div className="mt-1 text-sm text-white">Classifica e disponibilità</div></div>
+        </div>
+        <p className="text-xs text-slate-500">La barra è un indicatore visivo del tempo, non una percentuale tecnica delle chiamate completate. Il provider restituisce il risultato al termine della richiesta.</p>
+        {elapsedSeconds >= 35 && <p className="rounded-lg border border-amber-900/60 bg-amber-950/20 p-3 text-sm text-amber-200">Il recupero sta richiedendo più tempo del normale. Puoi attendere ancora: se il server supera il timeout, mostreremo un messaggio e potrai riprovare.</p>}
+      </section>}
     {data && <>
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <div className="panel"><div className="text-xs text-slate-500">Competizione API-Football</div><div className="mt-2 font-semibold text-white">{data.fixture?.league ?? 'n/d'}</div><div className="text-xs text-slate-500">Stagione {data.fixture?.season ?? 'n/d'}</div></div>

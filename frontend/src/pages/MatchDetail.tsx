@@ -1,12 +1,11 @@
 import React from 'react';
-import { useParams } from 'react-router-dom';
+import { Navigate, useParams } from 'react-router-dom';
+
 const MatchDetail = () => {
   const { id } = useParams();
-  return (
-    <div>
-      <h2 className="text-xl font-bold">Dettaglio partita {id}</h2>
-      <p>Analisi in arrivo...</p>
-    </div>
-  );
+  const matchId = Number(id);
+  if (!Number.isSafeInteger(matchId) || matchId <= 0) return <Navigate to="/dossier" replace />;
+  return <Navigate to={`/dossier?matchId=${encodeURIComponent(String(matchId))}`} replace />;
 };
+
 export default MatchDetail;
