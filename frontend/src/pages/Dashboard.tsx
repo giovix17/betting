@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { getHealth, getCalendar, getValueScanner } from '../services/api';
+import { getHealth, getCalendar, getValueScanner, getDataStatus } from '../services/api';
 
 type MatchResponse = {
   items?: unknown[];
@@ -12,6 +12,15 @@ type ScannerResponse = {
   items?: unknown[];
   status?: string;
   message?: string;
+};
+
+type DataStatus = {
+  generated_at?: string;
+  data_mode?: string;
+  providers?: Record<string, { provider?: string; status?: string; credential_configured?: boolean; coverage?: string; coverage_note?: string }>;
+  stored_data?: { matches?: number; historical_matches?: number; odds_snapshots_total?: number; odds_snapshots_last_24h?: number; odds_snapshots_marked_stale?: number; latest_odds_observation_at?: string | null; odds_sources?: { source: string; records: number }[] };
+  capabilities?: { provider_reachability_verified?: boolean; value_scanner_enabled?: boolean; model_predictions_validated?: boolean; note?: string };
+  warnings?: string[];
 };
 
 type HealthResponse = {
@@ -40,6 +49,7 @@ const Dashboard = () => {
   const [matchData, setMatchData] = useState<MatchResponse>({});
   const [scannerData, setScannerData] = useState<ScannerResponse>({});
   const [health, setHealth] = useState<HealthResponse>({});
+  const [dataStatus, setDataStatus] = useState<DataStatus>({});
   const [errors, setErrors] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [lastChecked, setLastChecked] = useState<Date | null>(null);
@@ -47,10 +57,11 @@ const Dashboard = () => {
   const refresh = useCallback(async () => {
     setLoading(true);
     setErrors([]);
-    const [healthResult, matchesResult, scannerResult] = await Promise.allSettled([
+    const [healthResult, matchesResult, scannerResult, statusResult] = await Promise.allSettled([
       getHealth(),
       getCalendar(7),
       getValueScanner(),
+      getDataStatus(),
     ]);
     const nextErrors: string[] = [];
 
@@ -68,6 +79,8 @@ const Dashboard = () => {
     if (scannerResult.status === 'fulfilled') setScannerData(scannerResult.value.data);
     else nextErrors.push('Stato del Value Scanner non disponibile.');
 
+    if (statusResult.status === 'fulfilled') setDataStatus(statusResult.value.data);
+    else nextErrors.push('Diagnostica dettagliata delle fonti non disponibile.');
     setErrors(nextErrors);
     setLastChecked(new Date());
     setLoading(false);
@@ -120,9 +133,26 @@ const Dashboard = () => {
         </div>
         <div className="rounded-xl border border-gray-800 bg-gray-900/70 p-4">
           <div className="text-xs uppercase tracking-wide text-gray-500">Modello statistico</div>
-          <div className="mt-2 text-2xl font-semibold">{health.dixon_coles_fitted ? 'Calibrato' : 'Non validato'}</div>
-          <div className="mt-1 text-xs text-gray-500">Stato di addestramento dichiarato dal backend</div>
+          <div className="mt-2 text-2xl font-semibold">{health.dixon_coles_fitted ? 'Addestrato' : 'Non disponibile'}</div>
+          <div className="mt-1 text-xs text-gray-500">Addestramento non equivale a calibrazione o validazione fuori campione</div>
         </div>
+      </section>
+
+      <section className="rounded-xl border border-gray-800 bg-gray-900/50 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div><h2 className="text-base font-semibold">Copertura dati effettiva</h2><p className="mt-1 text-xs text-gray-500">Conteggi persistiti nel database, distinti dalle sole credenziali configurate.</p></div>
+          <span className="text-xs text-gray-500">{dataStatus.generated_at ? new Date(dataStatus.generated_at).toLocaleString('it-IT') : 'Diagnostica non disponibile'}</span>
+        </div>
+        <div className="mt-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
+          {[
+            ['Partite', dataStatus.stored_data?.matches],
+            ['Archivio storico', dataStatus.stored_data?.historical_matches],
+            ['Snapshot quote', dataStatus.stored_data?.odds_snapshots_total],
+            ['Quote ultime 24h', dataStatus.stored_data?.odds_snapshots_last_24h],
+          ].map(([label, value]) => <div key={String(label)} className="rounded-lg border border-gray-800 bg-gray-950/60 p-3"><div className="text-xs text-gray-500">{label}</div><div className="mt-1 text-2xl font-semibold tabular-nums">{typeof value === 'number' ? value.toLocaleString('it-IT') : '—'}</div></div>)}
+        </div>
+        {dataStatus.warnings?.length ? <div className="mt-4 space-y-2">{dataStatus.warnings.map((warning, index) => <p key={index} className="rounded-lg border border-amber-900/60 bg-amber-950/20 px-3 py-2 text-xs text-amber-200">{warning}</p>)}</div> : <p className="mt-3 text-xs text-emerald-300">Nessun avviso operativo restituito dal backend.</p>}
+        <p className="mt-3 text-xs text-gray-500">{dataStatus.capabilities?.note ?? 'La configurazione delle credenziali non prova la raggiungibilità dei provider.'}</p>
       </section>
 
       <section className="grid gap-4 lg:grid-cols-2">
