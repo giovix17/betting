@@ -71,6 +71,8 @@ const Dossier = () => {
   const [error, setError] = useState('');
   const [quoteError, setQuoteError] = useState('');
   const [research, setResearch] = useState<any>(null);
+  const [matchSearch, setMatchSearch] = useState('');
+  const [competitionFilter, setCompetitionFilter] = useState('ALL');
 
   useEffect(() => {
     Promise.allSettled([getCalendar(14), getSisalOddsBoard(undefined, '1x2', 1000)]).then(([calendar, odds]) => {
@@ -85,6 +87,15 @@ const Dossier = () => {
     }).finally(() => setLoadingMatches(false));
   }, []);
 
+  const competitions = useMemo(() => Array.from(new Set(matches.map(match => match.competition).filter(Boolean) as string[])).sort((a,b) => a.localeCompare(b, 'it')), [matches]);
+  const filteredMatches = useMemo(() => {
+    const query = matchSearch.trim().toLocaleLowerCase('it');
+    return matches.filter(match => {
+      const competitionOk = competitionFilter === 'ALL' || match.competition === competitionFilter;
+      const text = `${match.home_team} ${match.away_team} ${match.competition ?? ''}`.toLocaleLowerCase('it');
+      return competitionOk && (!query || text.includes(query));
+    }).sort((a,b) => new Date(a.kickoff ?? 0).getTime() - new Date(b.kickoff ?? 0).getTime());
+  }, [matches, matchSearch, competitionFilter]);
   const selected = useMemo(() => matches.find(match => match.id === selectedId), [matches, selectedId]);
   const quoteRows = useMemo(() => bestQuotes(quotes, selected), [quotes, selected]);
 
@@ -118,7 +129,13 @@ const Dossier = () => {
 
     <section className="panel">
       <div className="grid gap-3 md:grid-cols-[1fr_auto] md:items-end">
-        <label className="block text-sm text-slate-300">Seleziona partita<select className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-3 text-sm text-white" value={selectedId} onChange={e => { setSelectedId(Number(e.target.value)); setData(null); setError(''); }} disabled={loadingMatches}><option value="">{loadingMatches ? 'Caricamento calendario…' : 'Seleziona una partita'}</option>{matches.map(match => <option key={match.id} value={match.id}>{dateTime(match.kickoff)} · {match.home_team} – {match.away_team} · {match.competition ?? ''}</option>)}</select></label>
+        <div className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block text-sm text-slate-300">Cerca squadra o partita<input value={matchSearch} onChange={e => setMatchSearch(e.target.value)} placeholder="Es. Inter, Milan, Juventus…" className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-3 text-sm text-white" /></label>
+            <label className="block text-sm text-slate-300">Competizione<select value={competitionFilter} onChange={e => setCompetitionFilter(e.target.value)} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-3 text-sm text-white"><option value="ALL">Tutte le competizioni</option>{competitions.map(name => <option key={name} value={name}>{name}</option>)}</select></label>
+          </div>
+          <label className="block text-sm text-slate-300">Seleziona partita · {filteredMatches.length} risultati<select className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-3 text-sm text-white" value={selectedId} onChange={e => { setSelectedId(Number(e.target.value)); setData(null); setError(''); }} disabled={loadingMatches}><option value="">{loadingMatches ? 'Caricamento calendario…' : 'Seleziona una partita'}</option>{filteredMatches.map(match => <option key={match.id} value={match.id}>{dateTime(match.kickoff)} · {match.home_team} – {match.away_team} · {match.competition ?? ''}</option>)}</select></label>
+        </div>
         <button className="btn-primary" onClick={() => void loadDossier()} disabled={!selectedId || loading || loadingMatches}>{loading ? 'Costruisco il dossier…' : 'Genera dossier completo'}</button>
       </div>
       {selected && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-950/70 p-4"><div><div className="text-xs text-slate-500">{selected.competition ?? 'Competizione'} · {dateTime(selected.kickoff)}</div><div className="mt-1 text-lg font-bold text-white">{selected.home_team} <span className="text-slate-500">vs</span> {selected.away_team}</div></div><div className="text-xs text-slate-500">ID calendario: {selected.id}</div></div>}
@@ -140,7 +157,7 @@ const Dossier = () => {
     </section>}
     <section className="panel">
       <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="section-title">Confronto quote 1X2</h2><span className="text-xs text-slate-500">Miglior prezzo ricevuto per esito · feed ODSS, non Sisal ufficiale</span></div>
-      <div className="mt-3 grid grid-cols-3 gap-2">{quoteRows.map(row => <div key={row.selection} className="rounded-xl border border-slate-800 bg-slate-950/70 p-3"><div className="text-xs text-slate-500">{row.selection === 'HOME' ? '1 · Casa' : row.selection === 'DRAW' ? 'X · Pareggio' : '2 · Trasferta'}</div><div className="mt-1 text-xl font-bold text-emerald-300">{row.item ? Number(row.item.odds).toFixed(2) : '—'}</div><div className="mt-1 truncate text-xs text-slate-400">{row.item?.bookmaker ?? 'Prezzo non disponibile'}</div></div>)}</div>
+      <div className="mt-3 grid grid-cols-3 gap-2">{quoteRows.map(row => <div key={row.selection} className="rounded-xl border border-slate-800 bg-slate-950/70 p-3"><div className="text-xs text-slate-500">{row.selection === 'HOME' ? '1 · Casa' : row.selection === 'DRAW' ? 'X · Pareggio' : '2 · Trasferta'}</div><div className="mt-1 text-xl font-bold text-emerald-300">{row.item ? Number(row.item.odds).toFixed(2) : '—'}</div><div className="mt-1 truncate text-xs text-slate-400">{row.item?.bookmaker ?? 'Prezzo non disponibile'}</div>{row.item?.fetched_at && <div className="mt-1 text-[10px] text-slate-600">Rilevata {new Date(row.item.fetched_at).toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'})}</div>}</div>)}</div>
       <p className="mt-2 text-xs text-slate-500">I prezzi sono mostrati solo se il feed li associa al testo della partita e li marca non obsoleti. Verifica sempre bookmaker, mercato e orario prima di considerarli utilizzabili.</p>
     </section>
 
