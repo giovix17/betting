@@ -7,7 +7,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
-from app.collectors.api_football_provider import ApiFootballProvider
+from app.collectors.api_football_provider import ApiFootballAccountSuspended, ApiFootballProvider
 from app.config import settings
 from app.database.db import get_db
 from app.database.models import Match, ProviderDailyUsage
@@ -74,6 +74,8 @@ def get_pre_match_dossier(match_id: int, db: Session = Depends(get_db)):
     }
     try:
         result = ApiFootballProvider(settings.API_FOOTBALL_KEY).get_dossier(provider_match)
+    except ApiFootballAccountSuspended as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except httpx.HTTPStatusError as exc:
         status = exc.response.status_code
         safe = 503 if status in {401, 403, 429} else 502

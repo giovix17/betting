@@ -9,8 +9,19 @@ import unicodedata
 import httpx
 
 
+class ApiFootballAccountSuspended(ValueError):
+    """Raised when API-Football explicitly suspends the configured account."""
+
+
 class ApiFootballProvider:
     BASE_URL = "https://v3.football.api-sports.io"
+    # A suspension is account-wide, not a fixture-level failure. Stop sending
+    # requests for six hours (including optional dossier sections) to avoid
+    # wasting quota and producing a cascade of misleading warnings.
+    _suspension_lock = Lock()
+    _suspended_until = 0.0
+    _suspension_message = "Account API-Football sospeso. Verificare il dashboard del provider."
+    SUSPENSION_COOLDOWN_SECONDS = 6 * 60 * 60
     COMPETITION_ALIASES = {
         "premierleague": "premierleague",
         "bundesliga": "bundesliga",
@@ -57,6 +68,9 @@ class ApiFootballProvider:
         self.timeout = timeout
 
     def _get(self, endpoint: str, params: dict) -> dict:
+        with self._suspension_lock:
+            if monotonic() < self._suspended_until:
+                raise ApiFootballAccountSuspended(self._suspension_message)
         response = httpx.get(
             f"{self.BASE_URL}/{endpoint.lstrip('/')}",
             params=params,
@@ -89,6 +103,14 @@ class ApiFootballProvider:
                 + (f" ({safe_params})" if safe_params else "")
                 + (f": {details}" if details else ": risposta errors vuota.")
             )
+            if "account is suspended" in diagnostic.lower() or "your account is suspended" in diagnostic.lower():
+                with self._suspension_lock:
+                    self.__class__._suspended_until = monotonic() + self.SUSPENSION_COOLDOWN_SECONDS
+                    self.__class__._suspension_message = (
+                        "Account API-Football sospeso. Le richieste al provider sono state messe in pausa "
+                        "per 6 ore per evitare chiamate inutili. Verificare e riattivare l'account dal dashboard API-Football."
+                    )
+                raise ApiFootballAccountSuspended(self.__class__._suspension_message)
             raise ValueError(diagnostic)
         return payload
 

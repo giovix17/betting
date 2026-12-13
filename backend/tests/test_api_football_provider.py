@@ -260,3 +260,41 @@ def test_optional_reports_http_status_and_endpoint(monkeypatch):
 
     assert rows == []
     assert error == "API-Football [fixtures/lineups]: errore HTTP 403."
+
+
+def test_suspended_account_opens_circuit_and_prevents_repeated_provider_calls(monkeypatch):
+    from app.collectors.api_football_provider import ApiFootballAccountSuspended
+
+    provider = ApiFootballProvider("not-a-real-key")
+    monkeypatch.setattr(ApiFootballProvider, "_suspended_until", 0.0)
+    monkeypatch.setattr(ApiFootballProvider, "_suspension_message", "Account API-Football sospeso.")
+    calls = {"count": 0}
+
+    class Response:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"errors": {"access": "Your account is suspended, check on https://dashboard.api-football.com."}}
+
+    def request(*args, **kwargs):
+        calls["count"] += 1
+        return Response()
+
+    monkeypatch.setattr("app.collectors.api_football_provider.httpx.get", request)
+
+    try:
+        provider._get("fixtures", {"date": "2026-12-13"})
+    except ApiFootballAccountSuspended as exc:
+        assert "sospeso" in str(exc).lower()
+    else:
+        raise AssertionError("A suspended API-Football account must raise a dedicated exception")
+
+    try:
+        ApiFootballProvider("not-a-real-key")._get("fixtures/lineups", {"fixture": 123})
+    except ApiFootballAccountSuspended:
+        pass
+    else:
+        raise AssertionError("The suspension circuit must block subsequent endpoint calls")
+
+    assert calls["count"] == 1
