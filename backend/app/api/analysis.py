@@ -1,7 +1,7 @@
 import json
 import re
 import unicodedata
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -302,9 +302,9 @@ def research_evaluation(match_id: int, db: Session = Depends(get_db)):
                 continue
             try:
                 source_updated = datetime.fromisoformat(str(quote.last_update).replace("Z", "+00:00"))
-                if source_updated.tzinfo is not None:
-                    source_updated = source_updated.replace(tzinfo=None)
-                source_age = (datetime.utcnow() - source_updated).total_seconds()
+                if source_updated.tzinfo is None:
+                    source_updated = source_updated.replace(tzinfo=timezone.utc)
+                source_age = (datetime.now(timezone.utc) - source_updated.astimezone(timezone.utc)).total_seconds()
             except (TypeError, ValueError):
                 continue
             if source_age < -120 or source_age > 900:
