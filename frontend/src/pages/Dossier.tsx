@@ -167,7 +167,7 @@ const Dossier = () => {
 
   return <div className="space-y-5">
     <header className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-      <div><p className="eyebrow">Match intelligence · on demand</p><h1 className="page-title">Dossier prepartita</h1><p className="mt-2 max-w-3xl text-sm text-slate-400">Un'unica scheda per forma recente, statistiche stagionali, precedenti, indisponibili, formazioni pubblicate e confronto quote. I dati vengono richiesti solo quando premi il pulsante.</p></div>
+      <div><p className="eyebrow">Match intelligence · on demand</p><h1 className="page-title">Dossier prepartita</h1><p className="mt-2 max-w-3xl text-sm text-slate-400">Una scheda leggibile con forma, rendimento casa/trasferta e quote Sisal. Classifiche, precedenti, indisponibili e formazioni compaiono solo quando la fonte restituisce dati verificabili.</p></div>
       <div className="rounded-xl border border-emerald-900/60 bg-emerald-950/20 px-4 py-3 text-xs text-emerald-200">Richiesta manuale · cache 6 ore · massimo 7 dossier al giorno per istanza</div>
     </header>
 
@@ -180,7 +180,7 @@ const Dossier = () => {
           </div>
           <label className="block text-sm text-slate-300">Seleziona partita · {filteredMatches.length} risultati<select className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-3 text-sm text-white" value={selectedId} onChange={e => { setSelectedId(Number(e.target.value)); setData(null); setError(''); }} disabled={loadingMatches}><option value="">{loadingMatches ? 'Caricamento calendario…' : 'Seleziona una partita'}</option>{filteredMatches.map(match => <option key={match.id} value={match.id}>{dateTime(match.kickoff)} · {match.home_team} – {match.away_team} · {match.competition ?? ''}</option>)}</select></label>
         </div>
-        <button className="btn-primary" onClick={() => void loadDossier()} disabled={!selectedId || loading || loadingMatches}>{loading ? 'Costruisco il dossier…' : 'Genera dossier completo'}</button>
+        <button className="btn-primary" onClick={() => void loadDossier()} disabled={!selectedId || loading || loadingMatches}>{loading ? 'Costruisco il dossier…' : 'Carica analisi partita'}</button>
       </div>
       {selected && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-950/70 p-4"><div><div className="text-xs text-slate-500">{selected.competition ?? 'Competizione'} · {dateTime(selected.kickoff)}</div><div className="mt-1 text-lg font-bold text-white">{selected.home_team} <span className="text-slate-500">vs</span> {selected.away_team}</div></div><div className="text-xs text-slate-500">ID calendario: {selected.id}</div></div>}
     </section>
@@ -189,7 +189,7 @@ const Dossier = () => {
     {quoteError && <div className="rounded-xl border border-slate-800 p-3 text-xs text-slate-400">Quote: {quoteError}</div>}
 
     <section className="panel">
-      <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="section-title">Confronto quote 1X2</h2><span className="text-xs text-slate-500">Quote Sisal osservate · aggregatore indipendente ODSS, non API ufficiale Sisal</span></div>
+      <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="section-title">Quote Sisal 1X2</h2><span className="text-xs text-slate-500">Quote Sisal osservate · aggregatore indipendente ODSS, non API ufficiale Sisal</span></div>
       <div className="mt-3 grid grid-cols-3 gap-2">{quoteRows.map(row => <div key={row.selection} className="rounded-xl border border-slate-800 bg-slate-950/70 p-3"><div className="text-xs text-slate-500">{row.selection === 'HOME' ? '1 · Casa' : row.selection === 'DRAW' ? 'X · Pareggio' : '2 · Trasferta'}</div><div className="mt-1 text-xl font-bold text-emerald-300">{row.item ? Number(row.item.odds).toFixed(2) : '—'}</div><div className="mt-1 truncate text-xs text-slate-400">{row.item?.bookmaker ?? 'Prezzo non disponibile'}</div>{row.item?.last_update && <div className="mt-1 text-[10px] text-slate-600">Aggiornata {new Date(row.item.last_update).toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'})}</div>}</div>)}</div>
       <p className="mt-2 text-xs text-slate-500">Mostriamo solo quote 1X2 attribuite a Sisal, marcate giocabili in Italia e aggiornate entro 15 minuti, con squadre e calcio d'inizio coerenti entro 15 minuti. Il feed è un aggregatore: il prezzo va ricontrollato presso Sisal prima di qualsiasi utilizzo.</p>
     </section>
