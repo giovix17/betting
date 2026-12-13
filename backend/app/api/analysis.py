@@ -82,6 +82,30 @@ def _event_matches(home_team: str, away_team: str, event_label: str) -> bool:
     return False
 
 
+def _market_consensus_from_bookmaker_quotes(quotes_by_bookmaker: dict) -> tuple[dict, int]:
+    """Average no-vig probabilities from complete, time-coherent bookmaker triples."""
+    market_probabilities = {"HOME": [], "DRAW": [], "AWAY": []}
+    complete_books = 0
+    for bookmaker_quotes in quotes_by_bookmaker.values():
+        if set(bookmaker_quotes) != {"HOME", "DRAW", "AWAY"}:
+            continue
+        observed_times = [
+            quote.fetched_at.replace(tzinfo=None) if quote.fetched_at.tzinfo else quote.fetched_at
+            for quote in bookmaker_quotes.values()
+        ]
+        if (max(observed_times) - min(observed_times)).total_seconds() > 300:
+            continue
+        implied = {key: 1.0 / float(bookmaker_quotes[key].odds) for key in ("HOME", "DRAW", "AWAY")}
+        total_implied = sum(implied.values())
+        if total_implied <= 0:
+            continue
+        complete_books += 1
+        for key in market_probabilities:
+            market_probabilities[key].append(implied[key] / total_implied)
+    consensus = {key: (sum(values) / len(values)) if values else None for key, values in market_probabilities.items()}
+    return consensus, complete_books
+
+
 @router.get("/research-evaluation/{match_id}")
 def research_evaluation(match_id: int, db: Session = Depends(get_db)):
     """Research-only Dixon-Coles probabilities versus fresh observed 1X2 prices."""
@@ -177,22 +201,7 @@ def research_evaluation(match_id: int, db: Session = Depends(get_db)):
                     "playable_it": bool(quote.playable_it),
                     "snapshot_age_seconds": round(snapshot_age),
                 }
-        market_probabilities = {"HOME": [], "DRAW": [], "AWAY": []}
-        complete_books = 0
-        for bookmaker_quotes in quotes_by_bookmaker.values():
-            if set(bookmaker_quotes) != {"HOME", "DRAW", "AWAY"}:
-                continue
-            observed_times = [quote.fetched_at.replace(tzinfo=None) if quote.fetched_at.tzinfo else quote.fetched_at for quote in bookmaker_quotes.values()]
-            if (max(observed_times) - min(observed_times)).total_seconds() > 300:
-                continue
-            implied = {key: 1.0 / float(bookmaker_quotes[key].odds) for key in ("HOME", "DRAW", "AWAY")}
-            total_implied = sum(implied.values())
-            if total_implied <= 0:
-                continue
-            complete_books += 1
-            for key in market_probabilities:
-                market_probabilities[key].append(implied[key] / total_implied)
-        market_consensus = {key: (sum(values) / len(values)) if values else None for key, values in market_probabilities.items()}
+        market_consensus, complete_books = _market_consensus_from_bookmaker_quotes(quotes_by_bookmaker)
         probability_by_outcome = {
             "HOME": probabilities["home_win"],
             "DRAW": probabilities["draw"],
