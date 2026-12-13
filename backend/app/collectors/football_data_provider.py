@@ -70,9 +70,6 @@ class FootballDataProvider:
             "dateFrom": date_from.isoformat(),
             "dateTo": end_date.isoformat(),
         }
-        if self.competitions:
-            params["competitions"] = self.competitions
-
         response = httpx.get(
             f"{self.BASE_URL}/matches",
             params=params,
@@ -128,7 +125,8 @@ class FootballDataProvider:
             "diagnostics": {
                 "requested_date": date_from.isoformat(),
                 "requested_date_to": end_date.isoformat(),
-                "competitions_requested": self.competitions.split(",") if self.competitions else [],
+                "competitions_requested": [],
+                "competition_filter": "omitted: provider plan returns all competitions available to this account",
                 "upstream_match_count": len(source_matches),
                 "normalized_match_count": len(normalized),
                 "records_skipped": len(source_matches) - len(normalized),
