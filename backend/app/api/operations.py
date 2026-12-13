@@ -163,6 +163,20 @@ def get_data_status(db: Session = Depends(get_db)):
     latest_match = db.query(func.max(Match.kickoff)).scalar()
     historical_total = db.query(func.count(HistoricalMatch.id)).scalar() or 0
     match_total = db.query(func.count(Match.id)).scalar() or 0
+    odds_unknown_age = (
+        db.query(func.count(OddsSnapshot.id))
+        .filter(OddsSnapshot.age_seconds.is_(None))
+        .scalar()
+        or 0
+    )
+    duplicate_match_groups = (
+        db.query(Match.competition, Match.kickoff, Match.home_team, Match.away_team, func.count(Match.id))
+        .group_by(Match.competition, Match.kickoff, Match.home_team, Match.away_team)
+        .having(func.count(Match.id) > 1)
+        .all()
+    )
+    duplicate_match_rows = sum(max(0, int(row[4]) - 1) for row in duplicate_match_groups)
+    stale_ratio_pct = round((odds_stale / odds_total) * 100, 1) if odds_total else None
 
     odds_sources = [
         {"source": source or "unknown", "records": count}
@@ -194,6 +208,10 @@ def get_data_status(db: Session = Depends(get_db)):
         warnings.append("ODDS_API_KEY is missing; the configured odds aggregator cannot be queried.")
     if api_football_provider == "missing_credentials":
         warnings.append("API_FOOTBALL_KEY is missing; the pre-match dossier cannot retrieve enriched fixture data.")
+    if duplicate_match_rows:
+        warnings.append(f"Rilevate {duplicate_match_rows} righe partita duplicate con stessa competizione, orario e squadre; verifica l'identità degli eventi prima di associare quote.")
+    if odds_unknown_age:
+        warnings.append(f"{odds_unknown_age} osservazioni quote non hanno un'età verificabile e non dovrebbero essere usate nei confronti di freschezza.")
     if odds_total == 0:
         warnings.append("No odds snapshots have been persisted yet.")
     elif odds_recent == 0:
@@ -238,6 +256,10 @@ def get_data_status(db: Session = Depends(get_db)):
             "odds_snapshots_total": odds_total,
             "odds_snapshots_last_24h": odds_recent,
             "odds_snapshots_marked_stale": odds_stale,
+            "odds_snapshots_unknown_age": odds_unknown_age,
+            "odds_stale_ratio_pct": stale_ratio_pct,
+            "duplicate_match_groups": len(duplicate_match_groups),
+            "duplicate_match_rows": duplicate_match_rows,
             "latest_odds_observation_at": latest_odds.isoformat() + "Z" if latest_odds else None,
             "latest_match_kickoff_at": latest_match.isoformat() + "Z" if latest_match else None,
             "odds_sources": odds_sources,
