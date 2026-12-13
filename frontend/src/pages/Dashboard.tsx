@@ -77,7 +77,10 @@ const Dashboard = () => {
       nextErrors.push(`Health check non raggiungibile${status ? ' (HTTP ' + status + ')' : ''}: ${detail}`);
     }
 
-    if (readinessResult.status === 'fulfilled') setReadiness(readinessResult.value.data);\n    else setReadiness({ status: 'unavailable', database: 'unavailable' });\n\n    if (matchesResult.status === 'fulfilled') setMatchData(matchesResult.value.data);
+    if (readinessResult.status === 'fulfilled') setReadiness(readinessResult.value.data);
+    else setReadiness({ status: 'unavailable', database: 'unavailable' });
+
+    if (matchesResult.status === 'fulfilled') setMatchData(matchesResult.value.data);
     else nextErrors.push(matchesResult.reason?.response?.data?.detail ?? 'Impossibile recuperare il calendario.');
 
     if (scannerResult.status === 'fulfilled') setScannerData(scannerResult.value.data);
@@ -152,11 +155,16 @@ const Dashboard = () => {
             ['Partite', dataStatus.stored_data?.matches],
             ['Archivio storico', dataStatus.stored_data?.historical_matches],
             ['Snapshot quote', dataStatus.stored_data?.odds_snapshots_total],
-            ['Quote ultime 24h', dataStatus.stored_data?.odds_snapshots_last_24h],\n            ['Quote obsolete', dataStatus.stored_data?.odds_snapshots_marked_stale],
+            ['Quote ultime 24h', dataStatus.stored_data?.odds_snapshots_last_24h],
+            ['Quote obsolete', dataStatus.stored_data?.odds_snapshots_marked_stale],
           ].map(([label, value]) => <div key={String(label)} className="rounded-lg border border-gray-800 bg-gray-950/60 p-3"><div className="text-xs text-gray-500">{label}</div><div className="mt-1 text-2xl font-semibold tabular-nums">{typeof value === 'number' ? value.toLocaleString('it-IT') : '—'}</div></div>)}
         </div>
         {dataStatus.warnings?.length ? <div className="mt-4 space-y-2">{dataStatus.warnings.map((warning, index) => <p key={index} className="rounded-lg border border-amber-900/60 bg-amber-950/20 px-3 py-2 text-xs text-amber-200">{warning}</p>)}</div> : <p className="mt-3 text-xs text-emerald-300">Nessun avviso operativo restituito dal backend.</p>}
-        <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-xs text-gray-500">\n          <span>Ultima osservazione quote: {dataStatus.stored_data?.latest_odds_observation_at ? new Date(dataStatus.stored_data.latest_odds_observation_at).toLocaleString('it-IT') : 'nessuna registrata'}</span>\n          <span>Database: {readiness.database === 'connected' ? 'connesso' : 'non verificato'}</span>\n        </div>\n        <p className="mt-3 text-xs text-gray-500">{dataStatus.capabilities?.note ?? 'La configurazione delle credenziali non prova la raggiungibilità dei provider.'}</p>
+        <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-xs text-gray-500">
+          <span>Ultima osservazione quote: {dataStatus.stored_data?.latest_odds_observation_at ? new Date(dataStatus.stored_data.latest_odds_observation_at).toLocaleString('it-IT') : 'nessuna registrata'}</span>
+          <span>Database: {readiness.database === 'connected' ? 'connesso' : 'non verificato'}</span>
+        </div>
+        <p className="mt-3 text-xs text-gray-500">{dataStatus.capabilities?.note ?? 'La configurazione delle credenziali non prova la raggiungibilità dei provider.'}</p>
       </section>
 
       <section className="grid gap-4 lg:grid-cols-2">
@@ -164,7 +172,8 @@ const Dashboard = () => {
           <h2 className="text-base font-semibold">Stato delle integrazioni</h2>
           <p className="mt-1 text-xs text-gray-500">La presenza delle credenziali non garantisce che il servizio esterno risponda.</p>
           <div className="mt-3">
-            <Status ok={health.status === 'ok'} label="Backend API" detail={health.status === 'ok' ? 'Health endpoint raggiungibile' : 'Health endpoint non confermato'} />\n            <Status ok={readiness.status === 'ready' && readiness.database === 'connected'} label="Database" detail={readiness.database === 'connected' ? 'Connessione database verificata in tempo reale' : 'Connessione database non verificata: controlla /ready e DATABASE_URL'} />
+            <Status ok={health.status === 'ok'} label="Backend API" detail={health.status === 'ok' ? 'Health endpoint raggiungibile' : 'Health endpoint non confermato'} />
+            <Status ok={readiness.status === 'ready' && readiness.database === 'connected'} label="Database" detail={readiness.database === 'connected' ? 'Connessione database verificata in tempo reale' : 'Connessione database non verificata: controlla /ready e DATABASE_URL'} />
             <Status ok={health.authentication_configured === true} label="Autenticazione" detail="Protezione della sessione applicativa" />
             <Status ok={providerConfigured} label="Football-data.org" detail="Credenziale configurata per il calendario live" />
             <Status ok={oddsConfigured} label="ODSS odds feed" detail="Credenziale configurata per il recupero quote" />
