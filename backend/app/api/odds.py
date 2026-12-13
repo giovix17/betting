@@ -150,6 +150,20 @@ def _normalize_1x2_selection(selection: str) -> str | None:
     return aliases.get(normalized)
 
 
+def _snapshot_is_current(row, now: datetime | None = None) -> bool:
+    """Stored freshness flags expire; re-check the provider timestamp at read time."""
+    if row.bookmaker != "sisal" or row.playable_it is not True or row.is_stale is not False or not row.last_update:
+        return False
+    current = now or datetime.now(timezone.utc)
+    try:
+        updated = datetime.fromisoformat(str(row.last_update).replace("Z", "+00:00"))
+        if updated.tzinfo is None:
+            updated = updated.replace(tzinfo=timezone.utc)
+        age = (current - updated.astimezone(timezone.utc)).total_seconds()
+    except (TypeError, ValueError):
+        return False
+    return -120 <= age <= 900
+
 def _build_market_analytics(rows):
     """Compare only complete 1X2 books; never infer missing outcomes or prices."""
     latest_by_key = {}
@@ -161,9 +175,7 @@ def _build_market_analytics(rows):
             or market not in {"1x2", "h2h", "match_winner"}
             or str(row.bookmaker or "").lower() != "sisal"
             or row.playable_it is not True
-            or row.is_stale is not False
-            or row.age_seconds is None
-            or float(row.age_seconds) > 900
+            or not _snapshot_is_current(row)
         ):
             continue
         key = (row.event_id, row.league, row.market, row.line, row.bookmaker, selection)
@@ -244,7 +256,7 @@ def get_odds_analytics_overview(
     since = datetime.utcnow() - timedelta(hours=hours)
     rows = (
         db.query(OddsSnapshot)
-        .filter(OddsSnapshot.fetched_at >= since)
+        .filter(OddsSnapshot.fetched_at >= since, OddsSnapshot.bookmaker == "sisal")
         .order_by(OddsSnapshot.fetched_at.desc())
         .limit(10000)
         .all()
@@ -252,7 +264,8 @@ def get_odds_analytics_overview(
     markets = _build_market_analytics(rows)
     event_ids = {row.event_id for row in rows}
     bookmakers = {row.bookmaker for row in rows}
-    stale = sum(1 for row in rows if row.is_stale or row.age_seconds is None)
+    fresh = sum(1 for row in rows if _snapshot_is_current(row))
+    stale = len(rows) - fresh
     latest = max((row.fetched_at for row in rows if row.fetched_at), default=None)
     return {
         "window_hours": hours,
@@ -262,7 +275,7 @@ def get_odds_analytics_overview(
         "events_observed": len(event_ids),
         "bookmakers_observed": len(bookmakers),
         "stale_quotes": stale,
-        "fresh_quotes": len(rows) - stale,
+        "fresh_quotes": fresh,
         "complete_1x2_markets": len(markets),
         "markets": markets,
         "methodology": "Overround and no-vig probabilities are calculated only for complete HOME/DRAW/AWAY triples from the same bookmaker and market snapshot window. No missing price is inferred. Best prices are compared only among complete books. Stored snapshots are observations, not guaranteed currently executable prices.",
