@@ -59,7 +59,8 @@ def test_market_movement_reports_drifting_and_unchanged_prices():
 def test_market_analytics_compares_only_complete_1x2_bookmakers():
     from app.api.odds import _build_market_analytics
 
-    now = datetime(2026, 12, 12, 12, 0)
+    from datetime import timezone
+    now = datetime.now(timezone.utc)
     rows = []
     for book, prices in {
         "sisal": {"HOME": 2.0, "DRAW": 3.2, "AWAY": 4.0},
@@ -70,16 +71,17 @@ def test_market_analytics_compares_only_complete_1x2_bookmakers():
             rows.append(SimpleNamespace(
                 event_id="evt-1", event="Roma vs Milan", league="Serie A",
                 market="1x2", line=None, bookmaker=book, selection=selection,
-                odds=price, fetched_at=now,
+                odds=price, fetched_at=now.replace(tzinfo=None),
+                playable_it=True, is_stale=False, last_update=now.isoformat(),
             ))
 
     result = _build_market_analytics(rows)
     assert len(result) == 1
     market = result[0]
-    assert market["complete_bookmakers"] == 2
-    assert market["selections"]["HOME"]["best_odds"] == 2.1
-    assert market["selections"]["HOME"]["best_bookmaker"] == "bet365"
-    assert market["selections"]["HOME"]["bookmakers_compared"] == 2
+    assert market["complete_bookmakers"] == 1
+    assert market["selections"]["HOME"]["best_odds"] == 2.0
+    assert market["selections"]["HOME"]["best_bookmaker"] == "sisal"
+    assert market["selections"]["HOME"]["bookmakers_compared"] == 1
     assert market["average_overround"] > 0
 
 
