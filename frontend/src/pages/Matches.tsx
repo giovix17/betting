@@ -108,6 +108,27 @@ const QuoteCell = ({ label, quote }: { label: string; quote: OutcomeQuote | null
   </div>
 );
 
+const exportMatchesCsv = (matches: MatchItem[], odds: OddsItem[]) => {
+  const columns = ['data_ora_italiana', 'competizione', 'squadra_casa', 'squadra_trasferta', 'stato', 'quota_1', 'bookmaker_1', 'quota_x', 'bookmaker_x', 'quota_2', 'bookmaker_2'];
+  const escapeCsv = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+  const rows = matches.map(match => {
+    const quotes = findQuotes(match, odds);
+    return [
+      match.kickoff ? new Date(match.kickoff).toLocaleString('it-IT', { timeZone: ITALY_TZ }) : '',
+      match.competition ?? '', match.home_team, match.away_team, statusLabel(match.status),
+      quotes.HOME?.odds ?? '', quotes.HOME?.bookmaker ?? '',
+      quotes.DRAW?.odds ?? '', quotes.DRAW?.bookmaker ?? '',
+      quotes.AWAY?.odds ?? '', quotes.AWAY?.bookmaker ?? '',
+    ].map(escapeCsv).join(';');
+  });
+  const csv = '\\uFEFF' + [columns.map(escapeCsv).join(';'), ...rows].join('\\r\\n');
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `betting-matches-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url);
+};
+
 const Matches = () => {
   const [matches, setMatches] = useState<MatchItem[]>([]);
   const [odds, setOdds] = useState<OddsItem[]>([]);
@@ -233,6 +254,7 @@ const Matches = () => {
       <div className="flex flex-wrap gap-2">
         <button className="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-200 hover:bg-slate-800" onClick={() => void loadCalendar()} disabled={loadingMatches}>{loadingMatches ? 'Carico calendario…' : 'Aggiorna partite'}</button>
         <button className="rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-500" onClick={() => void loadOdds()} disabled={loadingOdds}>{loadingOdds ? 'Carico quote…' : 'Aggiorna quote'}</button>
+        <button className="rounded-lg border border-slate-700 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-40" onClick={() => exportMatchesCsv(visibleMatches, odds)} disabled={!visibleMatches.length} title="Esporta le partite attualmente filtrate con le quote abbinate">Esporta CSV</button>
       </div>
     </section>
 
