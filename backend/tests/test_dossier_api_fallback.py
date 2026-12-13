@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from app import api
+from app.api import dossier as dossier_api
 from app.collectors.api_football_provider import ApiFootballProvider
 from app.database.models import Match, ProviderDailyUsage
 
@@ -14,7 +14,7 @@ def test_open_suspension_circuit_uses_fallback_without_reserving_api_football_bu
     Match.__table__.create(engine)
     ProviderDailyUsage.__table__.create(engine)
     factory = sessionmaker(bind=engine)
-    api.dossier._CACHE.clear()
+    dossier_api._CACHE.clear()
 
     with factory() as db:
         db.add(Match(
