@@ -82,6 +82,89 @@ class ApiFootballProvider:
         except (httpx.HTTPError, ValueError):
             return [], "Dati non restituiti dal provider per questo endpoint."
 
+    @staticmethod
+    def _summarize_recent_fixtures(rows: list, team_id: int, before: datetime | None = None) -> dict:
+        """Summarize only completed fixtures for one team, newest first."""
+        completed = []
+        finished_statuses = {"FT", "AET", "PEN"}
+        for item in rows:
+            fixture = item.get("fixture") or {}
+            status = (fixture.get("status") or {}).get("short")
+            if status not in finished_statuses:
+                continue
+            raw_date = fixture.get("date")
+            if not raw_date:
+                continue
+            try:
+                played_at = datetime.fromisoformat(raw_date.replace("Z", "+00:00"))
+            except (TypeError, ValueError):
+                continue
+            if before is not None and played_at >= before:
+                continue
+            teams = item.get("teams") or {}
+            goals = item.get("goals") or {}
+            home, away = teams.get("home") or {}, teams.get("away") or {}
+            home_goals, away_goals = goals.get("home"), goals.get("away")
+            if home_goals is None or away_goals is None:
+                continue
+            is_home = str(home.get("id")) == str(team_id)
+            is_away = str(away.get("id")) == str(team_id)
+            if not (is_home or is_away):
+                continue
+            scored, conceded = (home_goals, away_goals) if is_home else (away_goals, home_goals)
+            if scored > conceded:
+                result = "W"
+            elif scored == conceded:
+                result = "D"
+            else:
+                result = "L"
+            completed.append({
+                "date": played_at.isoformat(),
+                "opponent": (away if is_home else home).get("name"),
+                "venue": "Casa" if is_home else "Trasferta",
+                "result": result,
+                "goals_for": int(scored),
+                "goals_against": int(conceded),
+            })
+        completed.sort(key=lambda row: row["date"], reverse=True)
+
+        def summarize(sample: list) -> dict:
+            count = len(sample)
+            if not count:
+                return {
+                    "played": 0, "wins": 0, "draws": 0, "losses": 0,
+                    "points": 0, "goals_for": 0, "goals_against": 0,
+                    "avg_goals_for": None, "avg_goals_against": None,
+                    "over_15_pct": None, "over_25_pct": None, "over_35_pct": None,
+                    "btts_pct": None, "clean_sheet_pct": None, "form": "",
+                }
+            total_for = sum(row["goals_for"] for row in sample)
+            total_against = sum(row["goals_against"] for row in sample)
+            return {
+                "played": count,
+                "wins": sum(row["result"] == "W" for row in sample),
+                "draws": sum(row["result"] == "D" for row in sample),
+                "losses": sum(row["result"] == "L" for row in sample),
+                "points": sum(3 if row["result"] == "W" else 1 if row["result"] == "D" else 0 for row in sample),
+                "goals_for": total_for,
+                "goals_against": total_against,
+                "avg_goals_for": round(total_for / count, 2),
+                "avg_goals_against": round(total_against / count, 2),
+                "over_15_pct": round(sum(row["goals_for"] + row["goals_against"] >= 2 for row in sample) / count * 100, 1),
+                "over_25_pct": round(sum(row["goals_for"] + row["goals_against"] >= 3 for row in sample) / count * 100, 1),
+                "over_35_pct": round(sum(row["goals_for"] + row["goals_against"] >= 4 for row in sample) / count * 100, 1),
+                "btts_pct": round(sum(row["goals_for"] > 0 and row["goals_against"] > 0 for row in sample) / count * 100, 1),
+                "clean_sheet_pct": round(sum(row["goals_against"] == 0 for row in sample) / count * 100, 1),
+                "form": "".join(row["result"] for row in reversed(sample)),
+            }
+
+        return {
+            "last_5": summarize(completed[:5]),
+            "last_10": summarize(completed[:10]),
+            "matches": completed[:10],
+            "available": bool(completed),
+        }
+
     def get_dossier(self, match: dict) -> dict:
         fixture = self._find_fixture(match)
         fixture_info = fixture.get("fixture") or {}
@@ -93,6 +176,26 @@ class ApiFootballProvider:
         season = league.get("season")
         if not fixture_id:
             raise LookupError("Identificativo API-Football della partita non disponibile.")
+
+        kickoff = match.get("kickoff")
+        if isinstance(kickoff, str):
+            kickoff = datetime.fromisoformat(kickoff.replace("Z", "+00:00"))
+        if kickoff and kickoff.tzinfo is None:
+            kickoff = kickoff.replace(tzinfo=timezone.utc)
+        recent_form = {}
+        recent_form_errors = []
+        for side, team in (("home", home), ("away", away)):
+            if not team.get("id"):
+                recent_form[side] = {"available": False, "last_5": {}, "last_10": {}, "matches": []}
+                recent_form_errors.append(f"Forma recente {side}: identificativo squadra non disponibile.")
+                continue
+            params = {"team": team["id"], "last": 20}
+            if season:
+                params["season"] = season
+            rows, error = self._optional("fixtures", params)
+            recent_form[side] = self._summarize_recent_fixtures(rows, team["id"], kickoff)
+            if error:
+                recent_form_errors.append(f"Forma recente {side}: {error}")
 
         lineups, lineups_error = self._optional("fixtures/lineups", {"fixture": fixture_id})
         injuries, injuries_error = self._optional("injuries", {"fixture": fixture_id})
@@ -192,14 +295,16 @@ class ApiFootballProvider:
             "head_to_head": recent_h2h,
             "standings": standings_rows,
             "team_statistics": team_stats,
+            "recent_form": recent_form,
             "coverage": {
                 "lineups": bool(lineup_by_team),
                 "injuries": bool(injuries),
                 "head_to_head": bool(recent_h2h),
                 "standings": bool(standings_rows),
                 "team_statistics": any(team_stats.values()),
+                "recent_form": any(item.get("available") for item in recent_form.values()),
                 "xg": False,
-                "warnings": [x for x in [lineups_error, injuries_error, h2h_error, standings_error, *stats_errors] if x],
+                "warnings": [x for x in [lineups_error, injuries_error, h2h_error, standings_error, *stats_errors, *recent_form_errors] if x],
             },
             "source": "API-Football",
             "fetched_at": datetime.now(timezone.utc).isoformat(),
