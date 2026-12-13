@@ -1,4 +1,4 @@
-from app.api.analysis import _canonical_team, _event_matches, _market_consensus_from_bookmaker_quotes, _resolve_model_team, _team_key
+from app.api.analysis import _canonical_team, _event_matches, _market_consensus_from_bookmaker_quotes, _market_price_assessment, _resolve_model_team, _team_key
 
 
 def test_team_key_removes_club_prefixes_and_accents():
@@ -71,3 +71,24 @@ def test_market_consensus_returns_none_without_complete_bookmaker_triples():
     consensus, complete = _market_consensus_from_bookmaker_quotes({"partial": {"HOME": object()}})
     assert complete == 0
     assert consensus == {"HOME": None, "DRAW": None, "AWAY": None}
+
+
+def test_market_price_assessment_compares_best_price_to_no_vig_fair_price():
+    result = _market_price_assessment(2.20, 0.50)
+    assert result == {
+        "market_fair_odds": 2.0,
+        "price_vs_market_fair_pct": 10.0,
+        "market_price_status": "ABOVE_MARKET_FAIR",
+    }
+
+
+def test_market_price_assessment_fails_closed_without_market_reference():
+    result = _market_price_assessment(2.20, None)
+    assert result["market_fair_odds"] is None
+    assert result["price_vs_market_fair_pct"] is None
+    assert result["market_price_status"] == "MARKET_REFERENCE_UNAVAILABLE"
+
+
+def test_market_price_assessment_does_not_label_equal_or_worse_prices_as_value():
+    assert _market_price_assessment(2.0, 0.50)["market_price_status"] == "AT_OR_BELOW_MARKET_FAIR"
+    assert _market_price_assessment(1.9, 0.50)["price_vs_market_fair_pct"] == -5.0
