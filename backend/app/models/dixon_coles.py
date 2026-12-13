@@ -106,16 +106,32 @@ def fit_dixon_coles(matches, xi=0.0065, max_iterations=2_000):
         log_away = away_goals * np.log(away_lambda) - away_lambda - gammaln(away_goals + 1)
         return float(-np.sum(weights * (log_home + log_away + np.log(correction))))
 
-    initial = np.zeros(2 * team_count, dtype=float)
-    initial[1] = -0.05
     bounds = [(-2, 2), (-0.2, 0.2)] + [(-4, 4)] * (2 * (team_count - 1))
-    result = minimize(
-        negative_log_likelihood,
-        initial,
-        method="L-BFGS-B",
-        bounds=bounds,
-        options={"maxiter": max_iterations, "ftol": 1e-10},
-    )
+    # Sparse/uneven seasons can leave the first L-BFGS-B line search at a
+    # poor starting point. Retry deterministic, bounded starts and retain
+    # the best finite solution; never mark a failed fit as converged.
+    starts = []
+    for rho_start in (-0.05, 0.0, 0.05):
+        initial = np.zeros(2 * team_count, dtype=float)
+        initial[0] = 0.15
+        initial[1] = rho_start
+        starts.append(initial)
+    results = []
+    for initial in starts:
+        candidate = minimize(
+            negative_log_likelihood,
+            initial,
+            method="L-BFGS-B",
+            bounds=bounds,
+            options={"maxiter": max(max_iterations, 5000), "ftol": 1e-9, "gtol": 1e-6, "maxls": 50},
+        )
+        if np.isfinite(candidate.fun) and np.all(np.isfinite(candidate.x)):
+            results.append(candidate)
+        if candidate.success:
+            break
+    if not results:
+        raise ArithmeticError("Dixon-Coles optimizer produced no finite solution")
+    result = min(results, key=lambda candidate: float(candidate.fun))
     home_advantage, rho, attack, defence = unpack(result.x)
 
     return {
