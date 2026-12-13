@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Query
 
 router = APIRouter()
 
@@ -7,5 +7,21 @@ router = APIRouter()
 def build_ticket(mode: str = Query(default="VALUE")):
     normalized_mode = mode.upper()
     if normalized_mode not in {"CONSERVATIVE", "VALUE", "AGGRESSIVE"}:
+        from fastapi import HTTPException
         raise HTTPException(status_code=422, detail="Unsupported ticket mode")
-    raise HTTPException(status_code=503, detail="Ticket construction is disabled: there are no verified, calibrated candidate selections. The system will not fabricate a ticket.")
+
+    # The consumer-facing ticket calculator is intentionally manual. Returning a
+    # structured capability state avoids disguising a deliberate safety gate as
+    # an HTTP server outage, while never fabricating unvalidated selections.
+    return {
+        "status": "disabled",
+        "mode": normalized_mode,
+        "selections": [],
+        "ticket_created": False,
+        "reason_code": "NO_VERIFIED_CALIBRATED_CANDIDATES",
+        "message": (
+            "La generazione automatica è sospesa: non sono disponibili selezioni "
+            "verificate con probabilità calibrate. Usa il Calcolatore per inserire "
+            "manualmente quote osservate; non vengono suggerite giocate."
+        ),
+    }

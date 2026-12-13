@@ -4,10 +4,55 @@ This is an independent third-party feed, not an official Sisal API.
 Free-plan use is for the account holder's internal analysis only; do not
 redistribute odds or value signals to other users without the required licence.
 """
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import math
 
 import httpx
+
+
+def _canonical_market(value: str | None) -> str:
+    raw = str(value or "").strip().lower()
+    key = "".join(ch for ch in raw if ch.isalnum())
+    if key in {"1x2", "h2h", "matchwinner", "winner", "matchresult", "fulltimeresult"}:
+        return "1x2"
+    if key in {"totals", "total", "overunder", "totalgoals", "goals", "goalsou"}:
+        return "totals"
+    if key in {"btts", "bothteamstoscore", "bothteamscore", "goalnogoal"}:
+        return "btts"
+    return raw
+
+
+def _canonical_outcome(value: str | None, market: str, fallback_line=None) -> tuple[str | None, float | None]:
+    raw = str(value or "").strip().upper().replace("_", " ").replace("-", " ")
+    compact = " ".join(raw.split())
+    aliases = {
+        "1": "HOME", "HOME": "HOME", "HOME TEAM": "HOME", "TEAM 1": "HOME",
+        "X": "DRAW", "DRAW": "DRAW", "TIE": "DRAW",
+        "2": "AWAY", "AWAY": "AWAY", "AWAY TEAM": "AWAY", "TEAM 2": "AWAY",
+        "YES": "YES", "GG": "YES", "BTTS YES": "YES",
+        "NO": "NO", "NG": "NO", "BTTS NO": "NO",
+    }
+    if compact in aliases:
+        return aliases[compact], _safe_line(fallback_line)
+    if market == "totals":
+        import re
+        match = re.match(r"^(?:OVER|O|UNDER|U)\s*([0-9]+(?:[.,][0-9]+)?)?$", compact)
+        if match:
+            side = "OVER" if compact.startswith(("OVER", "O")) else "UNDER"
+            line = match.group(1)
+            parsed = _safe_line(line.replace(",", ".") if line else fallback_line)
+            return side, parsed
+    return compact or None, _safe_line(fallback_line)
+
+
+def _safe_line(value):
+    if value is None or value == "":
+        return None
+    try:
+        parsed = float(str(value).replace(",", "."))
+        return parsed if math.isfinite(parsed) else None
+    except (TypeError, ValueError):
+        return None
 
 
 class SisalOddsFeed:
@@ -56,11 +101,14 @@ class SisalOddsFeed:
 
         fetched_at = datetime.now(timezone.utc).isoformat()
         normalized = []
+        deduplicated = {}
         requested_books = {value.strip().lower() for value in self.bookmakers.split(",") if value.strip()}
 
         for row in payload.get("odds", []):
+            if not row.get("event_id"):
+                continue
             for book in row.get("bookmakers", []):
-                book_key = str(book.get("key", "")).lower()
+                book_key = str(book.get("key", "")).strip().lower()
                 if book_key not in requested_books:
                     continue
                 suspended = {str(value).upper() for value in book.get("suspended", [])}
@@ -69,18 +117,24 @@ class SisalOddsFeed:
                 if last_update:
                     try:
                         updated = datetime.fromisoformat(last_update.replace("Z", "+00:00"))
-                        age_seconds = max(0.0, (datetime.now(timezone.utc) - updated.astimezone(timezone.utc)).total_seconds())
+                        if updated.tzinfo is None:
+                            updated = updated.replace(tzinfo=timezone.utc)
+                        age = (datetime.now(timezone.utc) - updated.astimezone(timezone.utc)).total_seconds()
+                        if age >= -120:
+                            age_seconds = max(0.0, age)
                     except (TypeError, ValueError):
                         age_seconds = None
                 is_stale = age_seconds is None or age_seconds > 900
+                canonical_market = _canonical_market(row.get("market"))
                 for outcome, raw_price in (book.get("outcomes") or {}).items():
                     try:
                         price = float(raw_price)
                     except (TypeError, ValueError):
                         continue
-                    if outcome.upper() in suspended or not math.isfinite(price) or price <= 1:
+                    canonical_outcome, canonical_line = _canonical_outcome(outcome, canonical_market, row.get("line"))
+                    if str(outcome).upper() in suspended or not canonical_outcome or not math.isfinite(price) or price <= 1:
                         continue
-                    normalized.append({
+                    item = {
                         "event_id": row.get("event_id"),
                         "event": row.get("event"),
                         "home_team": row.get("home_team"),
@@ -88,11 +142,11 @@ class SisalOddsFeed:
                         "commence_time": row.get("commence_time"),
                         "league": row.get("league"),
                         "sport": row.get("sport"),
-                        "market": row.get("market"),
-                        "line": row.get("line"),
+                        "market": canonical_market,
+                        "line": canonical_line,
                         "scope": row.get("scope", "match"),
                         "period": row.get("period", "full_time"),
-                        "selection": outcome.upper(),
+                        "selection": canonical_outcome,
                         "odds": price,
                         "bookmaker": book_key,
                         "bookmaker_family": book.get("family"),
@@ -104,8 +158,13 @@ class SisalOddsFeed:
                         "is_stale": is_stale,
                         "playable_it": bool(book.get("playable_it", False)),
                         "source": "odss-api.com",
-                    })
+                    }
+                    identity = (item["event_id"], item["bookmaker"], item["market"], item["line"], item["selection"])
+                    previous = deduplicated.get(identity)
+                    if previous is None or (item.get("last_update") or "") >= (previous.get("last_update") or ""):
+                        deduplicated[identity] = item
 
+        normalized = list(deduplicated.values())
         return {
             "items": normalized,
             "source": "odss-api.com",
