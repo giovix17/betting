@@ -57,6 +57,16 @@ def _fallback_dossier(match: Match, reason: str) -> dict:
     code = competition_code(match.competition)
     if not code:
         raise HTTPException(status_code=503, detail=f"API-Football non disponibile ({reason}). Il fallback football-data.org non riconosce la competizione {match.competition!r}.")
+    allowed_competitions = {
+        item.strip().upper()
+        for item in settings.FOOTBALL_DATA_COMPETITIONS.split(",")
+        if item.strip()
+    }
+    if code not in allowed_competitions:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Fallback non disponibile: {code} non è incluso in FOOTBALL_DATA_COMPETITIONS. Verifica anche la copertura del piano football-data.org.",
+        )
     try:
         standings = FootballDataProvider(
             api_key=settings.FOOTBALL_DATA_API_KEY,
@@ -71,6 +81,8 @@ def _fallback_dossier(match: Match, reason: str) -> dict:
         raise HTTPException(status_code=503, detail=f"Fallback non disponibile. {detail} API-Football: {reason}") from exc
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=503, detail=f"Entrambi i provider sono temporaneamente irraggiungibili. API-Football: {reason}") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail=f"Risposta football-data.org non valida o non coerente: {exc}") from exc
     result = build_partial_dossier({
         "id": match.id, "competition": match.competition,
         "kickoff": match.kickoff.isoformat() if match.kickoff else None,
@@ -97,6 +109,14 @@ def get_pre_match_dossier(match_id: int, db: Session = Depends(get_db)):
     # Do not fail the whole dossier when API-Football is not configured.
     if not settings.API_FOOTBALL_KEY:
         result = _fallback_dossier(match, "API_FOOTBALL_KEY non configurata")
+        _CACHE[match_id] = (now, result)
+        return {**result, "cache_hit": False}
+
+    # A previous request may already have opened the account-wide circuit.
+    # Avoid reserving nine calls or touching API-Football again during cooldown.
+    suspended, suspension_reason = ApiFootballProvider.suspension_state()
+    if suspended:
+        result = _fallback_dossier(match, suspension_reason or "Account API-Football sospeso")
         _CACHE[match_id] = (now, result)
         return {**result, "cache_hit": False}
 

@@ -148,3 +148,18 @@ def test_provider_filters_out_competitions_outside_top_five_allowlist(monkeypatc
     assert result["diagnostics"]["upstream_match_count"] == 3
     assert result["diagnostics"]["eligible_competition_match_count"] == 1
     assert result["diagnostics"]["records_skipped"] == 2
+
+
+def test_provider_rejects_standings_for_a_different_competition(monkeypatch):
+    import pytest
+
+    payload = {
+        "competition": {"name": "Premier League", "code": "PL"},
+        "standings": [],
+    }
+    monkeypatch.setattr(
+        "app.collectors.football_data_provider.httpx.get",
+        lambda *args, **kwargs: FakeResponse(payload),
+    )
+    with pytest.raises(ValueError, match="invece di SA"):
+        FootballDataProvider("token").get_standings("SA")

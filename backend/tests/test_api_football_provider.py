@@ -298,3 +298,29 @@ def test_suspended_account_opens_circuit_and_prevents_repeated_provider_calls(mo
         raise AssertionError("The suspension circuit must block subsequent endpoint calls")
 
     assert calls["count"] == 1
+
+
+def test_optional_propagates_account_suspension_to_dossier_fallback(monkeypatch):
+    from app.collectors.api_football_provider import ApiFootballAccountSuspended
+
+    provider = ApiFootballProvider("not-a-real-key")
+    monkeypatch.setattr(
+        provider, "_get",
+        lambda endpoint, params: (_ for _ in ()).throw(ApiFootballAccountSuspended("account sospeso")),
+    )
+    try:
+        provider._optional("fixtures/lineups", {"fixture": 123})
+    except ApiFootballAccountSuspended as exc:
+        assert "sospeso" in str(exc)
+    else:
+        raise AssertionError("Account suspension must not be swallowed as an optional-section warning")
+
+
+def test_suspension_state_reports_open_circuit(monkeypatch):
+    from time import monotonic
+
+    monkeypatch.setattr(ApiFootballProvider, "_suspended_until", monotonic() + 60)
+    monkeypatch.setattr(ApiFootballProvider, "_suspension_message", "Account sospeso")
+    active, message = ApiFootballProvider.suspension_state()
+    assert active is True
+    assert message == "Account sospeso"
