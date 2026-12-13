@@ -70,8 +70,24 @@ class ApiFootballProvider:
         if not exact:
             raise LookupError("Partita non trovata su API-Football con corrispondenza esatta delle squadre. Nessun dato è stato associato.")
         target = kickoff.timestamp()
-        exact.sort(key=lambda item: abs(datetime.fromisoformat(item["fixture"]["date"].replace("Z", "+00:00")).timestamp() - target))
-        return exact[0]
+        ranked = sorted(
+            (
+                abs(datetime.fromisoformat(item["fixture"]["date"].replace("Z", "+00:00")).timestamp() - target),
+                item,
+            )
+            for item in exact
+        )
+        tolerance_seconds = 15 * 60
+        if not ranked or ranked[0][0] > tolerance_seconds:
+            nearest_minutes = round(ranked[0][0] / 60) if ranked else None
+            raise LookupError(
+                "Partita trovata per squadre ma orario API-Football non coerente "
+                f"(scostamento minimo: {nearest_minutes} minuti; tolleranza massima 15). "
+                "Nessun dato è stato associato."
+            )
+        if len(ranked) > 1 and abs(ranked[1][0] - ranked[0][0]) < 60:
+            raise LookupError("Più fixture API-Football risultano ugualmente compatibili. Associazione ambigua: nessun dato è stato associato.")
+        return ranked[0][1]
 
     def _optional(self, endpoint: str, params: dict) -> tuple[list, str | None]:
         try:
@@ -287,11 +303,26 @@ class ApiFootballProvider:
                 "city": (fixture_info.get("venue") or {}).get("city"),
             },
             "lineups": {
-                "status": "available" if lineup_by_team else "not_published",
+                "status": (
+                    "available" if len(lineup_by_team) == 2
+                    else "partial" if lineup_by_team
+                    else "unavailable" if lineups_error
+                    else "not_returned"
+                ),
                 "teams": lineup_by_team,
                 "note": "API-Football restituisce le formazioni quando pubblicate; non sono probabili formazioni generate.",
             },
-            "injuries": {"items": unavailable, "count": len(unavailable)},
+            "injuries": {
+                "items": unavailable,
+                "count": len(unavailable),
+                "status": "reported" if unavailable else "unavailable" if injuries_error else "no_records_returned",
+                "note": (
+                    "Il provider ha restituito segnalazioni." if unavailable
+                    else "La richiesta è riuscita ma il provider non ha restituito segnalazioni: non è una conferma che la rosa sia completa."
+                    if not injuries_error
+                    else "Informazioni sugli indisponibili non recuperabili."
+                ),
+            },
             "head_to_head": recent_h2h,
             "standings": standings_rows,
             "team_statistics": team_stats,
@@ -301,8 +332,9 @@ class ApiFootballProvider:
                 "injuries": bool(injuries),
                 "head_to_head": bool(recent_h2h),
                 "standings": bool(standings_rows),
-                "team_statistics": any(team_stats.values()),
-                "recent_form": any(item.get("available") for item in recent_form.values()),
+                "team_statistics": bool(team_stats.get("home")) and bool(team_stats.get("away")),
+                "recent_form": bool(recent_form.get("home", {}).get("available")) and bool(recent_form.get("away", {}).get("available")),
+                "injuries": bool(unavailable),
                 "xg": False,
                 "warnings": [x for x in [lineups_error, injuries_error, h2h_error, standings_error, *stats_errors, *recent_form_errors] if x],
             },
