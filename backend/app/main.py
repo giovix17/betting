@@ -30,7 +30,7 @@ app.add_middleware(
     allow_origins=sorted(allowed_origins),
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"],
-    allow_headers=["Content-Type", "Accept", "X-Requested-With"],
+    allow_headers=["Content-Type", "Accept", "X-Requested-With", "Authorization"],
 )
 
 
@@ -50,8 +50,13 @@ async def require_private_session(request: Request, call_next):
             origin = request.headers.get("origin", "").rstrip("/")
             if not origin or origin not in allowed_origins:
                 return JSONResponse(status_code=403, content={"detail": "Origin not allowed."})
-        token = request.cookies.get(COOKIE_NAME)
-        if not verify_session_token(token):
+        # Cross-site cookies can be blocked or partitioned by mobile Safari.
+        # Prefer the signed bearer token supplied by the frontend session, while
+        # retaining the HttpOnly cookie as a fallback.
+        authorization = request.headers.get("authorization", "")
+        bearer_token = authorization[7:].strip() if authorization.lower().startswith("bearer ") else None
+        cookie_token = request.cookies.get(COOKIE_NAME)
+        if not (verify_session_token(bearer_token) or verify_session_token(cookie_token)):
             return JSONResponse(status_code=401, content={"detail": "Authentication required."})
     return await call_next(request)
 
