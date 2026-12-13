@@ -13,7 +13,7 @@ from app.database.db import get_db
 from app.database.models import HistoricalMatch, HistoricalModelRun, HistoricalBacktestRun
 from app.models.dixon_coles import fit_dixon_coles, predict_match_probabilities
 from app.collectors.historical_data import parse_results_csv, parse_openfootball_json, match_fingerprint
-from app.models.backtest import run_chronological_backtest
+from app.models.backtest import run_chronological_backtest, run_walk_forward_backtest
 
 router = APIRouter()
 MAX_CSV_BYTES = 10 * 1024 * 1024
@@ -512,3 +512,115 @@ def run_historical_backtest(
     db.commit()
     db.refresh(run)
     return {"backtest_run_id": run.id, **result}
+
+
+
+@router.post("/prepare-serie-a")
+async def prepare_serie_a_research_engine(db: Session = Depends(get_db)):
+    """One-click, reproducible free-data setup: CC0 archive, walk-forward validation and final fit.
+
+    This does not enable the Value Scanner. It prepares a research model and stores
+    honest out-of-sample diagnostics; live signals remain gated on odds-aware validation.
+    """
+    existing_count = db.query(func.count(HistoricalMatch.id)).filter(
+        HistoricalMatch.competition == "SA"
+    ).scalar() or 0
+    archive_result = None
+    if existing_count < 900:
+        archive_result = await sync_openfootball_serie_a_archive(db)
+
+    rows = (
+        db.query(HistoricalMatch)
+        .filter(HistoricalMatch.competition == "SA")
+        .order_by(HistoricalMatch.match_date.asc(), HistoricalMatch.id.asc())
+        .all()
+    )
+    if len(rows) < 250:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Archivio Serie A insufficiente: {len(rows)} risultati. Servono almeno 250 partite reali.",
+        )
+    observations = [{
+        "date": row.match_date.date().isoformat(),
+        "home_team": row.home_team,
+        "away_team": row.away_team,
+        "home_goals": row.home_goals,
+        "away_goals": row.away_goals,
+    } for row in rows]
+
+    try:
+        validation = run_walk_forward_backtest(
+            observations,
+            n_splits=4,
+            initial_train_fraction=0.6,
+        )
+        fitted = fit_dixon_coles(observations)
+    except (ValueError, ArithmeticError) as exc:
+        raise HTTPException(status_code=422, detail=f"Preparazione modello non riuscita: {exc}") from exc
+
+    if not fitted.get("converged"):
+        raise HTTPException(status_code=422, detail="Il modello finale non converge: nessun modello è stato pubblicato.")
+
+    validation_run = HistoricalBacktestRun(
+        competition="SA",
+        season="all",
+        training_matches=validation["training_matches_first_fold"],
+        test_matches_available=sum(x["test_matches_available"] for x in validation["fold_results"]),
+        test_matches_evaluated=validation["test_matches_evaluated"],
+        cutoff_date=datetime.fromisoformat(validation["fold_results"][0]["cutoff_date"]),
+        metrics_json=json.dumps(validation, separators=(",", ":")),
+        status=validation["status"],
+    )
+    model_run = HistoricalModelRun(
+        competition="SA",
+        season="all",
+        matches_used=len(rows),
+        first_match_date=rows[0].match_date,
+        last_match_date=rows[-1].match_date,
+        model_json=json.dumps(fitted, separators=(",", ":")),
+        model_status="research_only_walk_forward_evaluated",
+    )
+    db.add(validation_run)
+    db.add(model_run)
+    db.commit()
+    db.refresh(validation_run)
+    db.refresh(model_run)
+
+    metrics = validation["aggregate_metrics"]
+    return {
+        "status": "RESEARCH_MODEL_READY",
+        "competition": "SA",
+        "dataset": {
+            "matches": len(rows),
+            "from": rows[0].match_date.date().isoformat(),
+            "to": rows[-1].match_date.date().isoformat(),
+            "seasons": len({row.season for row in rows}),
+            "source": "OpenFootball football.json · CC0-1.0",
+        },
+        "archive_sync": archive_result,
+        "validation": {
+            "run_id": validation_run.id,
+            "folds_completed": validation["folds_completed"],
+            "matches_evaluated": validation["test_matches_evaluated"],
+            "accuracy": metrics["accuracy"],
+            "log_loss": metrics["log_loss"],
+            "brier_score": metrics["brier_score"],
+            "brier_skill_vs_uniform": metrics["brier_skill_vs_uniform"],
+            "calibration_error": metrics["top_class_expected_calibration_error"],
+            "date_range": validation["date_range"],
+        },
+        "model": {
+            "run_id": model_run.id,
+            "matches_used": model_run.matches_used,
+            "teams": len(fitted["teams"]),
+            "converged": fitted["converged"],
+            "status": model_run.model_status,
+        },
+        "capabilities": {
+            "historical_1x2_probabilities": True,
+            "live_odds_expected_value": False,
+            "value_scanner_enabled": False,
+            "reason": "Il backtest attuale valida le probabilità 1X2, ma non include quote storiche, closing line, ROI o simulazione staking. Nessun segnale di valore viene quindi abilitato.",
+        },
+        "warning": validation["warning"],
+    }
