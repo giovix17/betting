@@ -62,3 +62,39 @@ def test_find_fixture_does_not_guess_reversed_teams(monkeypatch):
         assert "corrispondenza esatta" in str(exc)
     else:
         raise AssertionError("A reversed fixture must not be matched")
+
+
+def test_recent_form_uses_only_completed_matches_before_selected_fixture():
+    provider = ApiFootballProvider("not-a-real-key")
+    rows = [
+        {"fixture": {"date": "2026-12-10T18:00:00+00:00", "status": {"short": "FT"}},
+         "teams": {"home": {"id": 1, "name": "Roma"}, "away": {"id": 2, "name": "Milan"}},
+         "goals": {"home": 2, "away": 1}},
+        {"fixture": {"date": "2026-12-08T18:00:00+00:00", "status": {"short": "FT"}},
+         "teams": {"home": {"id": 3, "name": "Inter"}, "away": {"id": 1, "name": "Roma"}},
+         "goals": {"home": 0, "away": 0}},
+        {"fixture": {"date": "2026-12-12T18:00:00+00:00", "status": {"short": "NS"}},
+         "teams": {"home": {"id": 1, "name": "Roma"}, "away": {"id": 4, "name": "Lazio"}},
+         "goals": {"home": None, "away": None}},
+    ]
+
+    result = provider._summarize_recent_fixtures(
+        rows, 1, datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc)
+    )
+
+    assert result["available"] is True
+    assert result["last_5"]["played"] == 2
+    assert result["last_5"]["wins"] == 1
+    assert result["last_5"]["draws"] == 1
+    assert result["last_5"]["points"] == 4
+    assert result["last_5"]["form"] == "WD"
+    assert result["last_5"]["btts_pct"] == 50.0
+    assert len(result["matches"]) == 2
+
+
+def test_recent_form_returns_unavailable_without_completed_results():
+    provider = ApiFootballProvider("not-a-real-key")
+    result = provider._summarize_recent_fixtures([], 1)
+    assert result["available"] is False
+    assert result["last_10"]["played"] == 0
+    assert result["last_10"]["over_25_pct"] is None
