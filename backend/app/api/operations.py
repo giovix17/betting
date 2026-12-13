@@ -128,10 +128,11 @@ def _safe_provider_error(exc: Exception) -> dict:
                 upstream_hint = str(payload.get("message") or payload.get("error") or "")[:240]
             except (ValueError, AttributeError):
                 upstream_hint = ""
+        detail_suffix = f": {upstream_hint}" if upstream_hint else "."
         message = (
             "Credenziali o permessi non validi." if status in {401, 403}
             else "Limite richieste raggiunto." if status == 429
-            else f"Richiesta non valida (HTTP 400){\": \" + upstream_hint if upstream_hint else \"\"}." if status == 400
+            else f"Richiesta non valida (HTTP 400){detail_suffix}" if status == 400
             else f"Il provider ha restituito HTTP {status}."
         )
         return {"status": "error", "http_status": status, "message": message}
