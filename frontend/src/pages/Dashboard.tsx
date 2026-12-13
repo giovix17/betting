@@ -60,8 +60,9 @@ const Dashboard = () => {
   const refresh = useCallback(async () => {
     setLoading(true);
     setErrors([]);
-    const [healthResult, matchesResult, scannerResult, statusResult] = await Promise.allSettled([
+    const [healthResult, readinessResult, matchesResult, scannerResult, statusResult] = await Promise.allSettled([
       getHealth(),
+      getReadiness(),
       getCalendar(7),
       getValueScanner(),
       getDataStatus(),
