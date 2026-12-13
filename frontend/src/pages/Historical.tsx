@@ -5,6 +5,7 @@ import {
   importOpenFootballJson,
   syncOpenFootballSerieA,
   syncOpenFootballSerieAArchive,
+  prepareSerieAResearchEngine,
   runHistoricalBacktest,
 } from '../services/api';
 
@@ -50,6 +51,7 @@ const Historical = () => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [engineResult, setEngineResult] = useState<any>(null);
 
   const refreshSummary = async () => {
     const response = await getHistoricalSummary();
@@ -129,6 +131,26 @@ const Historical = () => {
     }
   };
 
+
+  const handlePrepareEngine = async () => {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    setBacktest(null);
+    setEngineResult(null);
+    try {
+      const response = await prepareSerieAResearchEngine();
+      setEngineResult(response.data);
+      setCompetition('SA');
+      setSeason('all');
+      setNotice('Motore di ricerca Serie A preparato: archivio, walk-forward e modello finale completati.');
+      await refreshSummary();
+    } catch (err: any) {
+      setError(err?.response?.data?.detail ? JSON.stringify(err.response.data.detail) : err?.message ?? 'Preparazione automatica del motore non riuscita.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handleArchiveSync = async () => {
     if (competition !== 'SA') return;
@@ -239,6 +261,25 @@ const Historical = () => {
             Puoi importare un file CSV / JSON oppure sincronizzare direttamente la Serie A da OpenFootball football.json (pubblico dominio CC0-1.0). La sincronizzazione usa un URL fisso e registra lo SHA-256 della versione scaricata; importa soltanto risultati finali e ignora le fixture non concluse. football-data.co.uk dichiara restrizioni per prodotti commerciali e data training con bot/scraper/AI: verifica i termini prima di usare quei file. File massimo 10 MB; le righe non valide vengono segnalate, non corrette automaticamente.
           </p>
         </form>
+
+        <div className="space-y-4 rounded-xl border border-emerald-800/70 bg-slate-900 p-5">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-emerald-300">Setup automatico</p>
+            <h2 className="mt-1 text-lg font-semibold text-white">Prepara il motore Serie A</h2>
+            <p className="mt-1 text-sm leading-6 text-slate-400">Un'unica operazione: importa l'archivio pubblico CC0 se manca, esegue quattro finestre walk-forward e addestra il modello finale. Non usa provider a pagamento e non attiva pronostici automatici.</p>
+          </div>
+          <button type="button" onClick={handlePrepareEngine} disabled={busy} className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 disabled:opacity-40">{busy ? 'Preparazione in corso…' : 'Avvia setup automatico'}</button>
+          {engineResult && <div className="space-y-2 rounded-lg border border-slate-700 bg-slate-950/70 p-3 text-sm">
+            <div className="font-semibold text-emerald-300">Modello di ricerca pronto · {engineResult.dataset?.matches ?? 0} risultati · {engineResult.model?.teams ?? 0} squadre</div>
+            <div className="grid grid-cols-2 gap-2 text-xs text-slate-300 sm:grid-cols-4">
+              <div><span className="text-slate-500">Fold</span><strong className="block">{engineResult.validation?.folds_completed ?? 0}</strong></div>
+              <div><span className="text-slate-500">Test valutati</span><strong className="block">{engineResult.validation?.matches_evaluated ?? 0}</strong></div>
+              <div><span className="text-slate-500">Log loss</span><strong className="block">{Number(engineResult.validation?.log_loss ?? 0).toFixed(4)}</strong></div>
+              <div><span className="text-slate-500">Brier skill</span><strong className="block">{(Number(engineResult.validation?.brier_skill_vs_uniform ?? 0) * 100).toFixed(1)}%</strong></div>
+            </div>
+            <p className="text-xs text-amber-300">{engineResult.capabilities?.reason}</p>
+          </div>}
+        </div>
 
         <div className="space-y-4 rounded-xl border border-slate-700 bg-slate-900 p-5">
           <div>
