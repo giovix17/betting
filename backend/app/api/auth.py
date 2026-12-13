@@ -50,16 +50,24 @@ def login(payload: LoginRequest, request: Request, response: Response):
         raise HTTPException(status_code=401, detail="Password non corretta.")
 
     clear_login_failures(client_key)
+    session_token = create_session_token()
     response.set_cookie(
         key=COOKIE_NAME,
-        value=create_session_token(),
+        value=session_token,
         max_age=SESSION_MAX_AGE,
         httponly=True,
         secure=settings.APP_ENV == "production",
         samesite="none" if settings.APP_ENV == "production" else "lax",
         path="/",
     )
-    return {"authenticated": True}
+    # The frontend stores this token in sessionStorage and sends it in the
+    # Authorization header. This avoids relying on third-party cookies on iOS.
+    return {
+        "authenticated": True,
+        "access_token": session_token,
+        "token_type": "Bearer",
+        "expires_in": SESSION_MAX_AGE,
+    }
 
 
 @router.get("/me")
