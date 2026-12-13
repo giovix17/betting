@@ -169,6 +169,18 @@ def get_data_status(db: Session = Depends(get_db)):
         .scalar()
         or 0
     )
+    odds_not_playable_it = (
+        db.query(func.count(OddsSnapshot.id))
+        .filter(OddsSnapshot.playable_it.is_(False))
+        .scalar()
+        or 0
+    )
+    odds_sisal = (
+        db.query(func.count(OddsSnapshot.id))
+        .filter(OddsSnapshot.bookmaker == "sisal")
+        .scalar()
+        or 0
+    )
     duplicate_match_groups = (
         db.query(Match.competition, Match.kickoff, Match.home_team, Match.away_team, func.count(Match.id))
         .group_by(Match.competition, Match.kickoff, Match.home_team, Match.away_team)
@@ -212,6 +224,10 @@ def get_data_status(db: Session = Depends(get_db)):
         warnings.append(f"Rilevate {duplicate_match_rows} righe partita duplicate con stessa competizione, orario e squadre; verifica l'identità degli eventi prima di associare quote.")
     if odds_unknown_age:
         warnings.append(f"{odds_unknown_age} osservazioni quote non hanno un'età verificabile e non dovrebbero essere usate nei confronti di freschezza.")
+    if odds_not_playable_it:
+        warnings.append(f"{odds_not_playable_it} osservazioni archiviate non risultano esplicitamente giocabili in Italia e sono escluse dai confronti.")
+    if odds_total and odds_sisal < odds_total:
+        warnings.append("L'archivio contiene osservazioni di operatori diversi da Sisal: non vengono usate nella vista consumer limitata a Sisal.")
     if odds_total == 0:
         warnings.append("No odds snapshots have been persisted yet.")
     elif odds_recent == 0:
@@ -235,8 +251,8 @@ def get_data_status(db: Session = Depends(get_db)):
                 "status": api_football_provider,
                 "credential_configured": bool(settings.API_FOOTBALL_KEY),
                 "quota_policy": {
-                    "estimated_provider_calls_per_dossier": 7,
-                    "maximum_dossiers_per_process_day": 10,
+                    "estimated_provider_calls_per_dossier": 9,
+                    "maximum_dossiers_per_process_day": 7,
                     "cache_ttl_seconds": 21600,
                     "automatic_polling": False,
                 },
@@ -257,6 +273,8 @@ def get_data_status(db: Session = Depends(get_db)):
             "odds_snapshots_last_24h": odds_recent,
             "odds_snapshots_marked_stale": odds_stale,
             "odds_snapshots_unknown_age": odds_unknown_age,
+            "odds_snapshots_not_playable_it": odds_not_playable_it,
+            "odds_snapshots_sisal": odds_sisal,
             "odds_stale_ratio_pct": stale_ratio_pct,
             "duplicate_match_groups": len(duplicate_match_groups),
             "duplicate_match_rows": duplicate_match_rows,
