@@ -7,6 +7,7 @@ import {
   syncOpenFootballSerieAArchive,
   prepareSerieAResearchEngine,
   runHistoricalBacktest,
+  getOddsAnalytics,
 } from '../services/api';
 
 type Dataset = {
@@ -20,6 +21,26 @@ type Dataset = {
 type Summary = {
   datasets: Dataset[];
   total_matches: number;
+};
+
+type PerformanceAnalytics = {
+  window_hours: number;
+  quotes_observed: number;
+  events_observed: number;
+  bookmakers_observed: number;
+  stale_quotes: number;
+  fresh_quotes: number;
+  complete_1x2_markets: number;
+  latest_observation_at?: string | null;
+  markets: Array<{
+    event_id: string;
+    event: string;
+    league?: string;
+    complete_bookmakers: number;
+    average_overround: number;
+    selections: Record<string, { best_odds: number; best_bookmaker: string; minimum_odds: number; maximum_odds: number; bookmakers_compared: number }>;
+  }>;
+  methodology: string;
 };
 
 type BacktestResult = {
@@ -52,14 +73,27 @@ const Historical = () => {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [engineResult, setEngineResult] = useState<any>(null);
+  const [performance, setPerformance] = useState<PerformanceAnalytics | null>(null);
+  const [performanceError, setPerformanceError] = useState('');
 
   const refreshSummary = async () => {
     const response = await getHistoricalSummary();
     setSummary(response.data);
   };
 
+  const refreshPerformance = async () => {
+    setPerformanceError('');
+    try {
+      const response = await getOddsAnalytics(168);
+      setPerformance(response.data as PerformanceAnalytics);
+    } catch (err) {
+      setPerformanceError(err instanceof Error ? err.message : 'Analisi quote non disponibile.');
+    }
+  };
+
   useEffect(() => {
     refreshSummary().catch(() => setError('Impossibile leggere lo storico: verifica che il backend sia avviato.'));
+    refreshPerformance();
   }, []);
 
   const handleImport = async (event: FormEvent<HTMLFormElement>) => {
@@ -219,6 +253,39 @@ const Historical = () => {
             {activeDataset ? activeDataset.from + ' → ' + activeDataset.to : 'Nessun risultato importato per questa selezione'}
           </p>
         </div>
+      </section>
+
+      <section className="space-y-4 rounded-xl border border-slate-700 bg-slate-900 p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div><p className="text-xs font-semibold uppercase tracking-wider text-cyan-300">Performance Center · osservazioni reali</p><h2 className="mt-1 text-xl font-semibold text-white">Copertura e confronto dei mercati</h2><p className="mt-1 max-w-3xl text-sm text-slate-400">Riepilogo delle quote effettivamente archiviate negli ultimi 7 giorni. Misura copertura, freschezza e differenze di prezzo: non è un ROI né un registro di scommesse.</p></div>
+          <button type="button" onClick={() => void refreshPerformance()} className="rounded-lg border border-slate-600 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800">Aggiorna dati</button>
+        </div>
+        {performanceError && <p role="alert" className="text-sm text-amber-300">{performanceError}</p>}
+        {!performance && !performanceError && <p className="text-sm text-slate-400">Caricamento delle osservazioni archiviate…</p>}
+        {performance && <>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+            <Metric label="Quote archiviate · 7g" value={performance.quotes_observed.toLocaleString('it-IT')} />
+            <Metric label="Eventi" value={performance.events_observed.toLocaleString('it-IT')} />
+            <Metric label="Operatori" value={performance.bookmakers_observed.toString()} />
+            <Metric label="Quote fresche" value={performance.fresh_quotes.toLocaleString('it-IT')} />
+            <Metric label="Quote obsolete" value={performance.stale_quotes.toLocaleString('it-IT')} />
+            <Metric label="Mercati 1X2 completi" value={performance.complete_1x2_markets.toString()} />
+          </div>
+          <div className="overflow-x-auto rounded-lg border border-slate-800">
+            <table className="w-full min-w-[850px] text-left text-xs">
+              <thead className="bg-slate-800/70 text-slate-400"><tr><th className="p-3">Partita</th><th className="p-3">Mercati completi</th><th className="p-3">1 · Miglior prezzo</th><th className="p-3">X · Miglior prezzo</th><th className="p-3">2 · Miglior prezzo</th><th className="p-3">Margine medio</th></tr></thead>
+              <tbody>{performance.markets.slice(0, 20).map(market => <tr key={market.event_id + market.league} className="border-t border-slate-800 text-slate-300">
+                <td className="p-3"><span className="font-semibold text-white">{market.event}</span><span className="block text-slate-500">{market.league || 'Competizione n/d'}</span></td>
+                <td className="p-3">{market.complete_bookmakers}</td>
+                {['HOME','DRAW','AWAY'].map(selection => <td key={selection} className="p-3"><span className="font-semibold text-cyan-200">{market.selections?.[selection]?.best_odds?.toFixed(2) ?? '—'}</span><span className="block text-slate-500">{market.selections?.[selection]?.best_bookmaker || 'n/d'}</span></td>)}
+                <td className="p-3">{(market.average_overround * 100).toFixed(1)}%</td>
+              </tr>)}</tbody>
+            </table>
+            {!performance.markets.length && <p className="p-4 text-sm text-slate-400">Nessun mercato 1X2 completo archiviato nella finestra selezionata. Non vengono ricostruite quote mancanti.</p>}
+          </div>
+          <p className="text-xs leading-5 text-slate-500">{performance.methodology} Ultima osservazione: {performance.latest_observation_at ? new Date(performance.latest_observation_at).toLocaleString('it-IT') : 'non disponibile'}.</p>
+          <p className="text-xs text-amber-200">Il sistema non calcola ancora ROI o profitto: non esiste un registro immutabile di selezioni pre-partita e risultati verificati. Le migliori quote sono prezzi storicamente osservati, non necessariamente disponibili adesso.</p>
+        </>}
       </section>
 
       <section className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
