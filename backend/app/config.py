@@ -47,7 +47,7 @@ class Settings(BaseSettings):
     MIN_VALUE_SCORE: int = Field(default=70, ge=0, le=100)
     MIN_CONFIDENCE: int = Field(default=70, ge=0, le=100)
     MAX_RISK: int = Field(default=7, ge=1, le=10)
-    ODDS_TTL: int = Field(default=300, ge=15, le=86_400)
+    ODDS_TTL: int = Field(default=14_400, ge=15, le=86_400)
 
 
 settings = Settings()
