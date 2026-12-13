@@ -43,7 +43,7 @@ function bestQuotes(items: any[], match?: MatchItem) {
       if (normalizeTeam(item.home_team) !== home || normalizeTeam(item.away_team) !== away) return false;
       const quoteTime = new Date(item.commence_time).getTime();
       if (!Number.isFinite(quoteTime) || Math.abs(quoteTime - kickoff) > 15 * 60 * 1000) return false;
-      const age = Number.isFinite(Number(item.age_seconds))
+      const age = item.age_seconds != null && item.age_seconds !== '' && Number.isFinite(Number(item.age_seconds))
         ? Number(item.age_seconds)
         : item.last_update ? (Date.now() - new Date(item.last_update).getTime()) / 1000 : Infinity;
       return Number.isFinite(age) && age >= 0 && age <= 900
