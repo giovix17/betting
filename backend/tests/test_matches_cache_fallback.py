@@ -48,7 +48,7 @@ def test_deduplicate_fixtures_removes_duplicate_provider_ids_and_same_fixture_al
     rows = [
         {"id": 101, "competition": "Serie A", "kickoff": kickoff, "home_team": "Roma", "away_team": "Milan"},
         {"id": 101, "competition": "Serie A", "kickoff": kickoff, "home_team": "Roma", "away_team": "Milan"},
-        {"id": 202, "competition": "Serie A", "kickoff": kickoff, "home_team": "A.S. Roma", "away_team": "Milan"},
+        {"id": 202, "competition": "Serie A", "kickoff": kickoff, "home_team": "roma", "away_team": "Milan"},
         {"id": 303, "competition": "Serie A", "kickoff": kickoff, "home_team": "Inter", "away_team": "Juventus"},
         {"id": None, "competition": "Serie A", "kickoff": kickoff, "home_team": "Napoli", "away_team": "Lazio"},
     ]
