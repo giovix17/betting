@@ -25,8 +25,14 @@ def test_partial_dossier_uses_only_returned_table_and_form():
     assert result["coverage"]["injuries"] is False
     assert result["coverage"]["xg"] is False
     assert result["recent_form"]["home"]["last_5"]["form"] == "WWDWW"
+    assert result["recent_form"]["home"]["last_5"]["wins"] == 4
+    assert result["recent_form"]["home"]["last_5"]["draws"] == 1
+    assert result["recent_form"]["home"]["last_5"]["losses"] == 0
+    assert result["recent_form"]["home"]["last_5"]["points"] == 13
+    assert result["recent_form"]["home"]["last_5"]["avg_goals_for"] is None
     assert result["recent_form"]["away"]["last_5"]["form"] == "DWWDW"
     assert result["recent_form"]["home"]["last_10"]["played"] == 0
+    assert result["recent_form"]["home"]["last_10"]["avg_goals_for"] is None
     assert result["team_statistics"] == {}
     assert result["head_to_head"] == []
     assert result["fallback"]["active"] is True
