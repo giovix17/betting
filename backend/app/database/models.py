@@ -164,3 +164,17 @@ class HistoricalBacktestRun(Base):
     cutoff_date = Column(DateTime, nullable=False)
     metrics_json = Column(Text, nullable=False)
     status = Column(String(60), nullable=False, default="chronological_holdout_research")
+
+
+class ProviderDailyUsage(Base):
+    """Persistent daily provider-call reservations, shared across service restarts."""
+
+    __tablename__ = "provider_daily_usage"
+    __table_args__ = (
+        UniqueConstraint("provider", "usage_date", name="uq_provider_daily_usage"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    provider = Column(String(80), nullable=False, index=True)
+    usage_date = Column(String(10), nullable=False, index=True)
+    calls = Column(Integer, nullable=False, default=0)

@@ -1,38 +1,57 @@
 """On-demand pre-match dossier assembled from verified provider data."""
-from threading import Lock
-from time import monotonic
+from datetime import datetime, timezone
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from app.collectors.api_football_provider import ApiFootballProvider
 from app.config import settings
 from app.database.db import get_db
-from app.database.models import Match
+from app.database.models import Match, ProviderDailyUsage
 
 router = APIRouter()
 _CACHE: dict[int, tuple[float, dict]] = {}
 _CACHE_TTL = 6 * 60 * 60
-_LOCK = Lock()
-_DAY_CALLS = 0
-_DAY_STARTED = monotonic()
 _MAX_DAILY_PROVIDER_CALLS = 70
+_PROVIDER_CALLS_PER_DOSSIER = 9
 
 
-def _reserve_budget() -> None:
-    global _DAY_CALLS, _DAY_STARTED
-    with _LOCK:
-        now = monotonic()
-        if now - _DAY_STARTED >= 86400:
-            _DAY_CALLS = 0
-            _DAY_STARTED = now
-        if _DAY_CALLS + 9 > _MAX_DAILY_PROVIDER_CALLS:
-            raise HTTPException(
-                status_code=429,
-                detail="Budget prudenziale API-Football raggiunto: massimo 7 dossier completi al giorno per istanza. La quota del provider resta separata.",
-            )
-        _DAY_CALLS += 9
+def _reserve_budget(db: Session, now: datetime | None = None) -> None:
+    """Atomically reserve the dossier's provider-call budget in persistent storage."""
+    usage_date = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).date().isoformat()
+    table = ProviderDailyUsage.__table__
+    dialect = db.get_bind().dialect.name
+    if dialect == "postgresql":
+        insert_statement = pg_insert(table)
+    elif dialect == "sqlite":
+        insert_statement = sqlite_insert(table)
+    else:
+        raise HTTPException(status_code=503, detail="Database dialect does not support atomic provider quota reservations.")
+
+    statement = insert_statement.values(
+        provider="api_football",
+        usage_date=usage_date,
+        calls=_PROVIDER_CALLS_PER_DOSSIER,
+    ).on_conflict_do_update(
+        index_elements=[table.c.provider, table.c.usage_date],
+        set_={"calls": table.c.calls + _PROVIDER_CALLS_PER_DOSSIER},
+        where=table.c.calls + _PROVIDER_CALLS_PER_DOSSIER <= _MAX_DAILY_PROVIDER_CALLS,
+    ).returning(table.c.calls)
+    try:
+        reserved_calls = db.execute(statement).scalar_one_or_none()
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(status_code=503, detail="Impossibile verificare il budget giornaliero API-Football sul database.") from exc
+
+    if reserved_calls is None:
+        raise HTTPException(
+            status_code=429,
+            detail="Budget prudenziale API-Football raggiunto: massimo 7 dossier completi al giorno per data UTC. La quota del provider resta separata.",
+        )
 
 
 @router.get("/{match_id}")
@@ -46,7 +65,7 @@ def get_pre_match_dossier(match_id: int, db: Session = Depends(get_db)):
     now = monotonic()
     if cached and now - cached[0] < _CACHE_TTL:
         return {**cached[1], "cache_hit": True}
-    _reserve_budget()
+    _reserve_budget(db)
     provider_match = {
         "kickoff": match.kickoff.isoformat() if match.kickoff else None,
         "home_team": match.home_team,
