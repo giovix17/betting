@@ -113,7 +113,6 @@ const TodaysBestBets = () => {
   const [maxOdds, setMaxOdds] = useState('');
   const [completeOnly, setCompleteOnly] = useState(false);
   const [profile, setProfile] = useState<AnalysisProfile>('ALL');
-  const [bookmaker, setBookmaker] = useState('ALL');
   const [lastRefresh, setLastRefresh] = useState('');
   const refresh = useCallback(async () => {
     setLoading(true); setError('');
@@ -160,7 +159,6 @@ const TodaysBestBets = () => {
     if (profile === 'HIGH') result = result.filter(item => (item.odds ?? 0) > 4.00 && (item.odds ?? 0) <= 6.00);
     if (profile === 'EXTREME') result = result.filter(item => (item.odds ?? 0) > 6.00);
     if (profile === 'AVOID') result = result.filter(item => item.fairProbability === null);
-    if (bookmaker !== 'ALL') result = result.filter(item => item.bookmaker === bookmaker);
     if (filter !== 'ALL') result = result.filter(item => marketType(item.market || '') === filter);
     if (competition !== 'ALL') result = result.filter(item => item.league === competition);
     if (search.trim()) result = result.filter(item => [item.event, item.home_team, item.away_team, item.league].join(' ').toLowerCase().includes(search.toLowerCase()));
@@ -171,9 +169,8 @@ const TodaysBestBets = () => {
     if (completeOnly) result = result.filter(item => item.fairProbability !== null);
     result.sort((a,b) => sort === 'ODDS' ? (b.odds || 0) - (a.odds || 0) : sort === 'FRESH' ? (a.age_seconds ?? Infinity) - (b.age_seconds ?? Infinity) : new Date(a.commence_time || 0).getTime() - new Date(b.commence_time || 0).getTime());
     return result;
-  }, [board, filter, search, sort, competition, minOdds, maxOdds, completeOnly, profile, bookmaker]);
+  }, [board, filter, search, sort, competition, minOdds, maxOdds, completeOnly, profile]);
   const competitions = useMemo(() => Array.from(new Set((board?.items || []).filter(item => item.bookmaker?.toLowerCase() === 'sisal' && isTopFiveLeague(item.league)).map(item => item.league).filter((value): value is string => Boolean(value)))).sort((a,b) => a.localeCompare(b, 'it')), [board]);
-  const bookmakers = ['sisal'];
   const invalidRange = minOdds.trim() !== '' && maxOdds.trim() !== '' && Number(minOdds) > Number(maxOdds);
   const rejectedRecords = (board?.items || []).filter(item => !item.event_id || !item.commence_time || item.bookmaker?.toLowerCase() !== 'sisal' || !isTopFiveLeague(item.league) || item.is_stale !== false || item.age_seconds === null || item.age_seconds === undefined || item.age_seconds > 900 || item.playable_it !== true || (item.bookmaker_country && !['IT', 'ITALY'].includes(item.bookmaker_country.toUpperCase()))).length;
   const events = new Set(rows.map(item => eventKey(item))).size;
@@ -217,13 +214,12 @@ const TodaysBestBets = () => {
       </div>
       <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
         <input aria-label="Cerca squadra, partita o competizione" className="field-input" value={search} onChange={event => setSearch(event.target.value)} placeholder="Cerca squadra o partita…" />
-        <select aria-label="Filtra bookmaker" className="field-input" value={bookmaker} onChange={event => setBookmaker(event.target.value)}><option value="ALL">Tutti gli operatori</option>{bookmakers.map(value => <option key={value} value={value}>{value}</option>)}</select>
         <select aria-label="Filtra competizione" className="field-input" value={competition} onChange={event => setCompetition(event.target.value)}><option value="ALL">Tutte le competizioni</option>{competitions.map(value => <option key={value} value={value}>{value}</option>)}</select>
         <select aria-label="Filtra mercato" className="field-input" value={filter} onChange={event => setFilter(event.target.value as MarketFilter)}><option value="ALL">Tutti i mercati</option><option value="1X2">1X2</option><option value="TOTALS">Over / Under</option><option value="BTTS">Goal / No Goal</option></select>
         <select aria-label="Ordina quote" className="field-input" value={sort} onChange={event => setSort(event.target.value as typeof sort)}><option value="KICKOFF">Ordina: orario</option><option value="ODDS">Ordina: quota più alta</option><option value="FRESH">Ordina: più recenti</option></select>
         <div className="grid grid-cols-2 gap-2"><input aria-label="Quota minima" className="field-input min-w-0" type="number" min="1.01" step="0.01" value={minOdds} onChange={event => setMinOdds(event.target.value)} placeholder="Quota min."/><input aria-label="Quota massima" className="field-input min-w-0" type="number" min="1.01" step="0.01" value={maxOdds} onChange={event => setMaxOdds(event.target.value)} placeholder="Quota max."/></div>
       </div>
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-3"><label className="flex cursor-pointer items-center gap-2 text-xs text-slate-400"><input type="checkbox" checked={completeOnly} onChange={event => setCompleteOnly(event.target.checked)} className="h-4 w-4 accent-cyan-500"/> Mostra solo mercati completi (no-vig calcolabile)</label><button onClick={() => { setSearch(''); setCompetition('ALL'); setFilter('ALL'); setSort('KICKOFF'); setMinOdds(''); setMaxOdds(''); setCompleteOnly(false); setProfile('ALL'); setBookmaker('ALL'); }} className="text-xs font-semibold text-cyan-300 hover:text-cyan-200">Azzera filtri</button></div>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3"><label className="flex cursor-pointer items-center gap-2 text-xs text-slate-400"><input type="checkbox" checked={completeOnly} onChange={event => setCompleteOnly(event.target.checked)} className="h-4 w-4 accent-cyan-500"/> Mostra solo mercati completi (no-vig calcolabile)</label><button onClick={() => { setSearch(''); setCompetition('ALL'); setFilter('ALL'); setSort('KICKOFF'); setMinOdds(''); setMaxOdds(''); setCompleteOnly(false); setProfile('ALL'); }} className="text-xs font-semibold text-cyan-300 hover:text-cyan-200">Azzera filtri</button></div>
       {invalidRange && <p role="alert" className="mt-3 text-xs text-amber-300">La quota minima non può essere superiore alla quota massima.</p>}
       <div className="mt-4 space-y-3">
         {rows.map((item,index) => <article key={`${eventKey(item)}-${item.bookmaker}-${item.market}-${normalizedLine(item)}-${normalizeSelection(item.selection)}-${index}`} className="rounded-2xl border border-slate-800 bg-slate-950/60 p-4 transition hover:border-slate-600">
