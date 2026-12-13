@@ -7,19 +7,120 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.database.db import get_db
-from app.database.models import Match, HistoricalModelRun, OddsSnapshot
+from app.database.models import HistoricalBacktestRun, HistoricalMatch, Match, HistoricalModelRun, OddsSnapshot
 from app.models.dixon_coles import predict_match_probabilities
 
 router = APIRouter()
 
 
 @router.get("/value-scanner")
-def value_scanner():
-    """Fail closed: no opportunity is emitted without verified inputs and a fitted model."""
+def value_scanner(db: Session = Depends(get_db)):
+    """Explain every scanner prerequisite using persisted evidence; never emit unvalidated signals."""
+    now = datetime.utcnow()
+    odds_cutoff = now - timedelta(minutes=15)
+    historical_count = db.query(HistoricalMatch).count()
+    match_count = db.query(Match).count()
+    fresh_quotes = (
+        db.query(OddsSnapshot)
+        .filter(
+            OddsSnapshot.fetched_at >= odds_cutoff,
+            OddsSnapshot.is_stale.is_(False),
+            OddsSnapshot.age_seconds.isnot(None),
+            OddsSnapshot.age_seconds <= 900,
+            OddsSnapshot.market.in_(["1x2", "h2h", "match_winner"]),
+            OddsSnapshot.odds > 1,
+        )
+        .count()
+    )
+    fresh_bookmakers = (
+        db.query(OddsSnapshot.bookmaker)
+        .filter(
+            OddsSnapshot.fetched_at >= odds_cutoff,
+            OddsSnapshot.is_stale.is_(False),
+            OddsSnapshot.age_seconds.isnot(None),
+            OddsSnapshot.age_seconds <= 900,
+            OddsSnapshot.market.in_(["1x2", "h2h", "match_winner"]),
+            OddsSnapshot.odds > 1,
+        )
+        .distinct()
+        .count()
+    )
+    model_run = (
+        db.query(HistoricalModelRun)
+        .order_by(HistoricalModelRun.trained_at.desc(), HistoricalModelRun.id.desc())
+        .first()
+    )
+    latest_backtest = (
+        db.query(HistoricalBacktestRun)
+        .order_by(HistoricalBacktestRun.created_at.desc(), HistoricalBacktestRun.id.desc())
+        .first()
+    )
+
+    checks = [
+        {
+            "id": "historical_data",
+            "label": "Archivio storico verificato",
+            "status": "pass" if historical_count >= 500 else "fail",
+            "observed": historical_count,
+            "required": 500,
+            "detail": "Partite storiche archiviate con fonte e fingerprint." if historical_count >= 500 else "Servono almeno 500 risultati storici verificati per avviare una valutazione minima.",
+        },
+        {
+            "id": "fresh_odds",
+            "label": "Quote 1X2 fresche",
+            "status": "pass" if fresh_quotes >= 30 and fresh_bookmakers >= 2 else "fail",
+            "observed": fresh_quotes,
+            "required": 30,
+            "bookmakers": fresh_bookmakers,
+            "detail": "Osservazioni non stale raccolte negli ultimi 15 minuti." if fresh_quotes >= 30 and fresh_bookmakers >= 2 else "Servono almeno 30 quote recenti e almeno 2 bookmaker distinti; le quote non verificabili sono escluse.",
+        },
+        {
+            "id": "model",
+            "label": "Modello statistico addestrato",
+            "status": "pass" if model_run and model_run.matches_used >= 500 else "fail",
+            "observed": model_run.matches_used if model_run else 0,
+            "required": 500,
+            "model_status": model_run.model_status if model_run else None,
+            "detail": "Modello disponibile per analisi." if model_run and model_run.matches_used >= 500 else "Nessun modello con almeno 500 partite di training è disponibile.",
+        },
+        {
+            "id": "chronological_validation",
+            "label": "Validazione cronologica out-of-sample",
+            "status": "pass" if latest_backtest and latest_backtest.test_matches_evaluated >= 100 and latest_backtest.status in {"completed", "success", "chronological_holdout_research"} else "fail",
+            "observed": latest_backtest.test_matches_evaluated if latest_backtest else 0,
+            "required": 100,
+            "detail": "Backtest cronologico disponibile; le metriche devono comunque essere esaminate." if latest_backtest and latest_backtest.test_matches_evaluated >= 100 else "Manca un holdout cronologico con almeno 100 partite valutate.",
+        },
+    ]
+    # A successful training or backtest alone does not establish probability calibration.
+    checks.append({
+        "id": "calibration",
+        "label": "Calibrazione probabilità e benchmark",
+        "status": "fail",
+        "observed": None,
+        "required": "Brier score, log loss e confronto baseline documentati",
+        "detail": "Non esiste ancora una validazione di calibrazione approvata: il sistema non può dichiarare value bet.",
+    })
+    ready = all(item["status"] == "pass" for item in checks)
     return {
         "items": [],
-        "status": "DATA_PIPELINE_NOT_READY",
-        "message": "Value scanning is disabled until real bookmaker odds, verified team data, market mapping and calibrated model probabilities are available.",
+        "status": "READY_FOR_REVIEW" if ready else "DATA_PIPELINE_NOT_READY",
+        "message": "Prerequisiti tecnici presenti; revisione quantitativa ancora necessaria prima di qualsiasi utilizzo." if ready else "Lo scanner resta disabilitato. Qui sotto trovi i prerequisiti mancanti e i conteggi realmente presenti nel database.",
+        "generated_at": now.isoformat() + "Z",
+        "checks": checks,
+        "data": {
+            "matches": match_count,
+            "historical_matches": historical_count,
+            "fresh_1x2_quotes_15m": fresh_quotes,
+            "fresh_bookmakers_15m": fresh_bookmakers,
+            "latest_model_run_id": model_run.id if model_run else None,
+            "latest_backtest_id": latest_backtest.id if latest_backtest else None,
+        },
+        "safety": {
+            "signals_emitted": False,
+            "model_calibration_confirmed": False,
+            "note": "Nessun suggerimento di puntata viene generato da questa diagnostica.",
+        },
     }
 
 
