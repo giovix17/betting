@@ -248,6 +248,7 @@ def test_sisal_feed_rejects_quotes_not_explicitly_playable_in_italy(monkeypatch)
     payload = {"odds": [{
         "event_id": "event-not-playable",
         "event": "Roma - Lazio",
+        "league": "Serie A",
         "market": "1x2",
         "bookmakers": [{
             "key": "sisal",
