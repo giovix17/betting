@@ -58,11 +58,11 @@ def _safe_line(value):
 
 
 _TOP_FIVE_LEAGUE_KEYS = {
-    "seriea", "italyseriea", "italianseriea", "serieaitaly", "sa",
-    "premierleague", "englandpremierleague", "englishpremierleague", "premierleagueengland", "epl", "pl",
-    "bundesliga", "germanybundesliga", "bundesligagermany", "bl1",
-    "laliga", "spainlaliga", "laligaspain", "primeradivision", "primeradivisionspain", "pd",
-    "ligue1", "franceligue1", "ligue1france", "fl1",
+    "seriea", "italyseriea", "italianseriea", "serieaitaly", "itseriea", "ita1", "sa",
+    "premierleague", "englandpremierleague", "englishpremierleague", "premierleagueengland", "engpremierleague", "eng1", "epl", "pl",
+    "bundesliga", "germanybundesliga", "bundesligagermany", "gerbundesliga", "ger1", "bl1",
+    "laliga", "spainlaliga", "laligaspain", "esplaliga", "esp1", "primeradivision", "primeradivisionspain", "pd",
+    "ligue1", "franceligue1", "ligue1france", "fraligue1", "fra1", "fl1",
 }
 
 
