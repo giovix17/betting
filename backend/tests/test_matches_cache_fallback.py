@@ -39,3 +39,33 @@ def test_calendar_fallback_returns_none_when_no_local_fixtures_exist():
         result = _cached_calendar_fallback(db, date(2026, 12, 14), date(2026, 12, 20), "HTTP 400")
         assert result is None
     engine.dispose()
+
+
+def test_deduplicate_fixtures_removes_duplicate_provider_ids_and_same_fixture_aliases():
+    from app.api.matches import _deduplicate_fixtures
+
+    kickoff = datetime(2026, 12, 14, 19, 45)
+    rows = [
+        {"id": 101, "competition": "Serie A", "kickoff": kickoff, "home_team": "Roma", "away_team": "Milan"},
+        {"id": 101, "competition": "Serie A", "kickoff": kickoff, "home_team": "Roma", "away_team": "Milan"},
+        {"id": 202, "competition": "Serie A", "kickoff": kickoff, "home_team": "roma", "away_team": "Milan"},
+        {"id": 303, "competition": "Serie A", "kickoff": kickoff, "home_team": "Inter", "away_team": "Juventus"},
+        {"id": None, "competition": "Serie A", "kickoff": kickoff, "home_team": "Napoli", "away_team": "Lazio"},
+    ]
+
+    unique, quality = _deduplicate_fixtures(rows)
+
+    assert [row["id"] for row in unique] == [101, 303]
+    assert quality == {
+        "received": 5,
+        "unique": 2,
+        "duplicate_provider_ids_removed": 1,
+        "duplicate_fixture_keys_removed": 1,
+        "invalid_identity_removed": 1,
+    }
+
+
+def test_fixture_identity_requires_complete_event_identity():
+    from app.api.matches import _fixture_identity
+
+    assert _fixture_identity({"id": 1, "competition": "Serie A", "kickoff": None, "home_team": "Roma", "away_team": "Milan"}) is None

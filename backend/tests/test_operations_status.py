@@ -74,3 +74,33 @@ def test_provider_400_diagnostic_includes_safe_upstream_hint():
 
     assert result["http_status"] == 400
     assert "dateTo must be used with dateFrom" in result["message"]
+
+
+def test_data_status_reports_duplicate_fixtures_and_unknown_quote_age():
+    from datetime import datetime
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.database.models import Base, Match, OddsSnapshot
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        kickoff = datetime(2026, 12, 14, 19, 45)
+        db.add_all([
+            Match(id=501, competition="Serie A", season="2026", kickoff=kickoff, home_team="Roma", away_team="Milan", status="scheduled"),
+            Match(id=502, competition="Serie A", season="2026", kickoff=kickoff, home_team="Roma", away_team="Milan", status="scheduled"),
+            OddsSnapshot(event_id="event-1", event="Roma - Milan", market="1x2", selection="HOME", bookmaker="sisal",
+                         odds=2.0, source="test", fetched_at=datetime.utcnow(), age_seconds=None, is_stale=True),
+        ])
+        db.commit()
+
+        result = operations.get_data_status(db)
+        stored = result["stored_data"]
+
+        assert stored["duplicate_match_groups"] == 1
+        assert stored["duplicate_match_rows"] == 1
+        assert stored["odds_snapshots_unknown_age"] == 1
+        assert stored["odds_stale_ratio_pct"] == 100.0
+        assert any("duplicate" in warning.lower() or "duplicate" in warning.lower() for warning in result["warnings"])
+
+    engine.dispose()
