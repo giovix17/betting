@@ -213,10 +213,10 @@ def test_sisal_feed_marks_future_timestamp_stale_and_skips_missing_event_id(monk
 
     future = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
     payload = {"odds": [
-        {"event_id": "future-event", "event": "Roma - Lazio", "market": "1x2",
+        {"event_id": "future-event", "event": "Roma - Lazio", "league": "Serie A", "market": "1x2",
          "bookmakers": [{"key": "sisal", "playable_it": True, "last_update": future,
                          "outcomes": {"HOME": 2.0}}]},
-        {"event": "No event id", "market": "1x2",
+        {"event": "No event id", "league": "Serie A", "market": "1x2",
          "bookmakers": [{"key": "sisal", "playable_it": True, "last_update": future,
                          "outcomes": {"HOME": 2.0}}]},
     ]}
