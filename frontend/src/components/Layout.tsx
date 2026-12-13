@@ -9,6 +9,7 @@ const navItems = [
   { to: '/dossier', label: 'Dossier prepartita', icon: '▣' },
   { to: '/market-lab', label: 'Market Lab', icon: '◈' },
   { to: '/historical', label: 'Storico & Backtest', icon: '◷' },
+  { to: '/best-bets', label: "Today's Best Bets", icon: '✦' },
   { to: '/value-scanner', label: 'Value Scanner', icon: '⌁' },
   { to: '/tickets', label: 'Calcolatore', icon: '▤' },
   { to: '/settings', label: 'Sistema', icon: '⚙' },
