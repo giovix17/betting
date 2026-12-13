@@ -18,7 +18,7 @@ Piattaforma di ricerca e analisi quantitativa calcistica, con backend FastAPI e 
 | Dixon-Coles MLE | Implementato come funzione di fit/predizione; richiede storico verificato e non è ancora collegato allo scanner |
 | Ensemble calibrato | Non disponibile |
 | Feed partite LIVE | Adapter football-data.org v4 pronto; richiede API key |
-| Dossier prepartita | API-Football v3 on-demand: formazioni, indisponibili, precedenti, classifiche e statistiche quando coperti dal piano; richiede `API_FOOTBALL_KEY` |
+| Dossier prepartita | API-Football v3 on-demand quando disponibile; fallback parziale football-data.org per classifica e forma sintetica, se la competizione è coperta; richiede le rispettive chiavi |
 | Quote Sisal LIVE | Adapter odss-api.com pronto; richiede ODDS_API_KEY; snapshot e storico locale |
 | Value Scanner | Fail-closed fino a dati reali e probabilità validate |
 | Bet Builder | Disabilitato finché non esistono selezioni verificate e correlazioni modellate |
@@ -43,7 +43,7 @@ Le impostazioni sono caricate tramite Pydantic Settings. Conserva i segreti escl
 - ODDS_API_KEY: abilita /api/odds/board con quote Sisal IT tramite l’aggregatore indipendente odss-api.com. Il provider non è affiliato a Sisal; il piano Free consente 500 richieste/mese per uso interno personale, senza redistribuzione. Verifica la licenza prima di esporre dati o segnali a terzi.
 - GEMINI_API_KEY: non utilizzata dall'applicazione. Gemini è disabilitato intenzionalmente perché non è possibile verificare dal backend se il progetto Google abbia la fatturazione attiva.
 - OPENROUTER_API_KEY (opzionale): unico provider AI utilizzato. Sono ammessi esclusivamente `openrouter/free` e modelli con suffisso `:free`; i modelli a pagamento sono bloccati. OpenRouter dichiara il router `openrouter/free` a costo zero, con limiti e disponibilità variabili.
-- Policy AI a costo zero: solo OpenRouter `openrouter/free` o modelli `:free`; nessun fallback, nessun modello a pagamento e nessuna chiamata Gemini. AI_DAILY_REQUEST_LIMIT=10 limita le richieste per processo. L'AI viene chiamata solo su azione esplicita, con cache di 6 ore e contesto massimo 6.000 caratteri.
+- Policy AI a costo zero: solo OpenRouter `openrouter/free` o modelli `:free`; nessun fallback automatico, nessun modello a pagamento e nessuna chiamata Gemini. AI_DAILY_REQUEST_LIMIT=10 è applicato tramite contatore atomico nel database PostgreSQL, condiviso tra worker e riavvii. L'AI viene chiamata solo su azione esplicita, con cache di 6 ore e contesto massimo 6.000 caratteri.
 - DATABASE_URL=sqlite:///./data/betting.sqlite: database locale predefinito. È possibile fornire un URL SQLAlchemy PostgreSQL quando il driver corrispondente è installato.
 
 Per ottenere una chiave gratuita e consultare i limiti e le competizioni disponibili, registrati su [football-data.org](https://www.football-data.org/documentation/quickstart). Configura FOOTBALL_DATA_API_KEY nell’ambiente del backend. La copertura dipende dal piano del provider. Per le quote Sisal, registra una chiave su [odss-api.com](https://odss-api.com/en), configura ODDS_API_KEY e usa /api/odds/board. Il piano gratuito è limitato a 500 richieste mensili e all’uso interno personale. Ogni aggiornamento salva snapshot append-only in SQLite; lo storico è consultabile tramite /api/odds/history/{event_id}. La cronologia storica del provider esterno non è ancora attiva: lo storico locale inizia dalla prima acquisizione.
