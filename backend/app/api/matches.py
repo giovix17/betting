@@ -1,4 +1,6 @@
 from datetime import datetime, timedelta
+import re
+import unicodedata
 from time import monotonic
 from zoneinfo import ZoneInfo
 
@@ -15,6 +17,63 @@ from app.collectors.football_data_provider import FootballDataProvider
 router = APIRouter()
 _STANDINGS_CACHE: dict[str, tuple[float, dict]] = {}
 _STANDINGS_TTL_SECONDS = 6 * 60 * 60
+
+
+def _fixture_text_key(value: str | None) -> str:
+    normalized = unicodedata.normalize("NFKD", str(value or ""))
+    normalized = "".join(char for char in normalized if not unicodedata.combining(char)).lower()
+    return re.sub(r"[^a-z0-9]", "", normalized)
+
+
+def _fixture_identity(item: dict) -> tuple | None:
+    kickoff = item.get("kickoff")
+    home = _fixture_text_key(item.get("home_team"))
+    away = _fixture_text_key(item.get("away_team"))
+    competition = _fixture_text_key(item.get("competition"))
+    if not item.get("id") or not kickoff or not home or not away or not competition:
+        return None
+    if isinstance(kickoff, str):
+        try:
+            kickoff = datetime.fromisoformat(kickoff.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    if not isinstance(kickoff, datetime):
+        return None
+    if kickoff.tzinfo:
+        kickoff = kickoff.replace(tzinfo=None)
+    # Minute precision tolerates formatting differences, not materially different kickoffs.
+    return competition, kickoff.replace(second=0, microsecond=0), home, away
+
+
+def _deduplicate_fixtures(items: list[dict]) -> tuple[list[dict], dict]:
+    unique = []
+    seen_ids = set()
+    seen_fixtures = set()
+    duplicate_ids = 0
+    duplicate_fixtures = 0
+    invalid_identity = 0
+    for item in items:
+        identity = _fixture_identity(item)
+        if identity is None:
+            invalid_identity += 1
+            continue
+        provider_id = str(item["id"])
+        if provider_id in seen_ids:
+            duplicate_ids += 1
+            continue
+        if identity in seen_fixtures:
+            duplicate_fixtures += 1
+            continue
+        seen_ids.add(provider_id)
+        seen_fixtures.add(identity)
+        unique.append(item)
+    return unique, {
+        "received": len(items),
+        "unique": len(unique),
+        "duplicate_provider_ids_removed": duplicate_ids,
+        "duplicate_fixture_keys_removed": duplicate_fixtures,
+        "invalid_identity_removed": invalid_identity,
+    }
 
 
 def _persist_matches(db: Session, items: list[dict]) -> None:
@@ -99,7 +158,10 @@ def _live_calendar(date_from, date_to, db: Session):
         if cached:
             return cached
         raise HTTPException(status_code=502, detail="football-data.org temporaneamente irraggiungibile e nessuna partita è presente nella cache locale.") from exc
-    _persist_matches(db, result["items"])
+    unique_items, quality = _deduplicate_fixtures(result.get("items") or [])
+    _persist_matches(db, unique_items)
+    result["items"] = unique_items
+    result["data_quality"] = quality
     return result
 
 
