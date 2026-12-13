@@ -119,3 +119,30 @@ def test_find_fixture_rejects_team_match_with_wrong_kickoff(monkeypatch):
         assert "orario API-Football non coerente" in str(exc)
     else:
         raise AssertionError("A fixture with a kickoff difference above 15 minutes must be rejected")
+
+
+def test_find_fixture_respects_selected_competition(monkeypatch):
+    provider = ApiFootballProvider("not-a-real-key")
+    kickoff = datetime(2026, 12, 12, 19, 0, tzinfo=timezone.utc)
+    payload = {"response": [
+        {
+            "fixture": {"id": 900, "date": "2026-12-12T19:00:00+00:00"},
+            "teams": {"home": {"name": "Inter"}, "away": {"name": "Juventus"}},
+            "league": {"name": "UEFA Champions League"},
+        },
+        {
+            "fixture": {"id": 901, "date": "2026-12-12T19:00:00+00:00"},
+            "teams": {"home": {"name": "Inter"}, "away": {"name": "Juventus"}},
+            "league": {"name": "Serie A"},
+        },
+    ]}
+    monkeypatch.setattr(provider, "_get", lambda endpoint, params: payload)
+
+    found = provider._find_fixture({
+        "kickoff": kickoff,
+        "home_team": "Inter",
+        "away_team": "Juventus",
+        "competition": "Serie A",
+    })
+
+    assert found["fixture"]["id"] == 901
