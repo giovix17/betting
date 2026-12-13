@@ -66,7 +66,7 @@ def value_scanner(db: Session = Depends(get_db)):
             "observed": fresh_quotes,
             "required": 30,
             "bookmakers": fresh_bookmakers,
-            "detail": "Osservazioni non stale raccolte negli ultimi 15 minuti." if fresh_quotes >= 30 and fresh_bookmakers >= 2 else "Servono almeno 30 quote recenti e almeno 2 bookmaker distinti; le quote non verificabili sono escluse.",
+            "detail": "Osservazioni non stale raccolte negli ultimi 15 minuti." if fresh_quotes >= 30 and fresh_bookmakers >= 2 else "Servono almeno 30 quote recenti e almeno 2 bookmaker distinti. La configurazione corrente è Sisal-only, quindi il requisito multi-bookmaker non è ancora soddisfatto.",
         },
         {
             "id": "model",
