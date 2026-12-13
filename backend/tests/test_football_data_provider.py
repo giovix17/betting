@@ -29,7 +29,8 @@ def test_provider_reports_empty_date_range_and_requested_competitions(monkeypatc
     assert result["diagnostics"] == {
         "requested_date": "2026-12-12",
         "requested_date_to": "2026-12-18",
-        "competitions_requested": ["SA", "PL"],
+        "competitions_requested": [],
+        "competition_filter": "omitted: provider plan returns all competitions available to this account",
         "upstream_match_count": 0,
         "normalized_match_count": 0,
         "records_skipped": 0,
@@ -37,7 +38,6 @@ def test_provider_reports_empty_date_range_and_requested_competitions(monkeypatc
     assert captured["params"] == {
         "dateFrom": "2026-12-12",
         "dateTo": "2026-12-18",
-        "competitions": "SA,PL",
     }
     assert captured["headers"]["X-Auth-Token"] == "token"
 
