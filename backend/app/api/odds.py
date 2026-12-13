@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.collectors.mock_provider import MockOddsProvider
-from app.collectors.sisal_odds_feed import SisalOddsFeed
+from app.collectors.sisal_odds_feed import SisalOddsFeed, _is_top_five_league
 from app.config import settings
 from app.database.db import get_db
 from app.database.models import OddsSnapshot
@@ -261,6 +261,7 @@ def get_odds_analytics_overview(
         .limit(10000)
         .all()
     )
+    rows = [row for row in rows if _is_top_five_league(row.league)]
     markets = _build_market_analytics(rows)
     event_ids = {row.event_id for row in rows}
     bookmakers = {row.bookmaker for row in rows}
