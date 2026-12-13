@@ -228,3 +228,14 @@ def test_sisal_feed_marks_future_timestamp_stale_and_skips_missing_event_id(monk
     assert len(result["items"]) == 1
     assert result["items"][0]["is_stale"] is True
     assert result["items"][0]["age_seconds"] is None
+
+
+def test_ticket_builder_endpoint_returns_explicit_safe_disabled_state():
+    from app.api.tickets import build_ticket
+
+    result = build_ticket(mode="CONSERVATIVE")
+
+    assert result["status"] == "disabled"
+    assert result["ticket_created"] is False
+    assert result["selections"] == []
+    assert result["reason_code"] == "NO_VERIFIED_CALIBRATED_CANDIDATES"
