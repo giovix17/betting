@@ -79,6 +79,7 @@ const Dossier = () => {
         const list = (calendar.value.data.items ?? []) as MatchItem[];
         setMatches(list);
         if (list.length) setSelectedId(list[0].id);
+        if (calendar.value.data?.data_mode === 'STALE_CACHE') setError(calendar.value.data.warning ?? 'Calendario locale non aggiornato dal provider.');
       } else setError((calendar.reason as any)?.response?.data?.detail ?? 'Calendario non raggiungibile.');
       if (odds.status === 'fulfilled') setQuotes(odds.value.data.items ?? []);
       else setQuoteError((odds.reason as any)?.response?.data?.detail ?? 'Feed quote non disponibile.');
