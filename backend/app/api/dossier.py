@@ -81,6 +81,8 @@ def _fallback_dossier(match: Match, reason: str) -> dict:
         raise HTTPException(status_code=503, detail=f"Fallback non disponibile. {detail} API-Football: {reason}") from exc
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=503, detail=f"Entrambi i provider sono temporaneamente irraggiungibili. API-Football: {reason}") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail=f"Risposta football-data.org non valida o non coerente: {exc}") from exc
     result = build_partial_dossier({
         "id": match.id, "competition": match.competition,
         "kickoff": match.kickoff.isoformat() if match.kickoff else None,
