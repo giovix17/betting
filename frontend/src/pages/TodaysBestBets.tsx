@@ -17,7 +17,7 @@ const isTopFiveLeague = (value?: string) => {
   const key = (value || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
   return new Set([
     'seriea', 'italyseriea', 'italianseriea', 'sa',
-    'premierleague', 'englandpremierleague', 'epl', 'pl',
+    'premierleague', 'englandpremierleague', 'englishpremierleague', 'epl', 'pl',
     'bundesliga', 'germanybundesliga', 'bl1',
     'laliga', 'spainlaliga', 'primeradivision', 'pd',
     'ligue1', 'franceligue1', 'fl1',
@@ -232,7 +232,7 @@ const TodaysBestBets = () => {
           </div>
           <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-2 lg:grid-cols-5">
             <div className="rounded-xl bg-slate-900 p-3"><p className="text-[10px] uppercase text-slate-500">Prob. no-vig</p><p className="mt-1 text-sm font-semibold text-slate-200">{fmtPct(item.fairProbability)}</p></div>
-            <div className="rounded-xl bg-slate-900 p-3"><p className="text-[10px] uppercase text-slate-500">Quota equa mercato</p><p className="mt-1 text-sm font-semibold text-slate-200">{item.fairOdds !== null ? item.fairOdds.toFixed(2) : '—'}</p></div><div className="rounded-xl bg-slate-900 p-3"><p className="text-[10px] uppercase text-slate-500">Miglior quota nel feed</p><p className="mt-1 text-sm font-semibold text-cyan-200">{item.bestOdds !== null ? item.bestOdds.toFixed(2) : '—'}</p><p className="text-[10px] text-slate-500">{item.bestBookmaker || '—'} · {item.bookmakerCount} operatori</p></div>
+            <div className="rounded-xl bg-slate-900 p-3"><p className="text-[10px] uppercase text-slate-500">Quota equa mercato</p><p className="mt-1 text-sm font-semibold text-slate-200">{item.fairOdds !== null ? item.fairOdds.toFixed(2) : '—'}</p></div><div className="rounded-xl bg-slate-900 p-3"><p className="text-[10px] uppercase text-slate-500">Quota Sisal osservata</p><p className="mt-1 text-sm font-semibold text-cyan-200">{item.bestOdds !== null ? item.bestOdds.toFixed(2) : '—'}</p><p className="text-[10px] text-slate-500">{item.bestBookmaker || '—'} · {item.bookmakerCount} {item.bookmakerCount === 1 ? 'operatore' : 'operatori'}</p></div>
             <div className="rounded-xl bg-slate-900 p-3"><p className="text-[10px] uppercase text-slate-500">Vantaggio modello</p><p className="mt-1 text-sm font-semibold text-amber-300">Non disponibile</p></div>
             <div className="rounded-xl bg-slate-900 p-3"><p className="text-[10px] uppercase text-slate-500">Affidabilità</p><p className="mt-1 text-sm font-semibold text-amber-300">Non validata</p></div>
           </div>
