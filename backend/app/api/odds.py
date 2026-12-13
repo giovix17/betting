@@ -403,12 +403,17 @@ def get_odds_history(
     limit: int = Query(default=200, ge=1, le=1000),
     db: Session = Depends(get_db),
 ):
-    query = db.query(OddsSnapshot).filter(OddsSnapshot.event_id == event_id)
+    query = db.query(OddsSnapshot).filter(
+        OddsSnapshot.event_id == event_id,
+        OddsSnapshot.bookmaker == "sisal",
+        OddsSnapshot.playable_it.is_(True),
+    )
     if market:
         query = query.filter(OddsSnapshot.market == market)
     if selection:
         query = query.filter(OddsSnapshot.selection == selection.upper())
     rows = query.order_by(OddsSnapshot.fetched_at.desc()).limit(limit).all()
+    rows = [row for row in rows if _is_top_five_league(row.league)]
     return {
         "event_id": event_id,
         "count": len(rows),
@@ -446,14 +451,19 @@ def get_market_movement(
     db: Session = Depends(get_db),
 ):
     """Return observed opening/latest movements; no extrapolation from a single quote."""
-    query = db.query(OddsSnapshot).filter(OddsSnapshot.event_id == event_id)
+    if bookmaker and bookmaker.lower() != "sisal":
+        raise HTTPException(status_code=422, detail="In questa versione sono disponibili soltanto osservazioni Sisal.")
+    query = db.query(OddsSnapshot).filter(
+        OddsSnapshot.event_id == event_id,
+        OddsSnapshot.bookmaker == "sisal",
+        OddsSnapshot.playable_it.is_(True),
+    )
     if market:
         query = query.filter(OddsSnapshot.market == market)
     if selection:
         query = query.filter(OddsSnapshot.selection == selection.upper())
-    if bookmaker:
-        query = query.filter(OddsSnapshot.bookmaker == bookmaker.lower())
     rows = query.order_by(OddsSnapshot.fetched_at.desc()).limit(limit).all()
+    rows = [row for row in rows if _is_top_five_league(row.league)]
     grouped = defaultdict(list)
     for row in rows:
         key = (row.bookmaker, row.market, row.line, row.selection)
