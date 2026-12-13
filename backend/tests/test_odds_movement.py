@@ -100,3 +100,26 @@ def test_market_analytics_ignores_unknown_outcomes_and_non_1x2_markets():
         for selection, price in [("OVER", 2.0), ("UNDER", 2.0)]
     ]
     assert _build_market_analytics(rows) == []
+
+
+def test_snapshot_freshness_expires_even_when_persisted_stale_flag_is_false():
+    from datetime import timezone
+    from app.api.odds import _snapshot_is_current
+
+    now = datetime.now(timezone.utc)
+    fresh = SimpleNamespace(
+        bookmaker="sisal", playable_it=True, is_stale=False,
+        last_update=now.isoformat(),
+    )
+    old = SimpleNamespace(
+        bookmaker="sisal", playable_it=True, is_stale=False,
+        last_update=(now - timedelta(minutes=16)).isoformat(),
+    )
+    unavailable = SimpleNamespace(
+        bookmaker="sisal", playable_it=False, is_stale=False,
+        last_update=now.isoformat(),
+    )
+
+    assert _snapshot_is_current(fresh, now) is True
+    assert _snapshot_is_current(old, now) is False
+    assert _snapshot_is_current(unavailable, now) is False
