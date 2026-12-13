@@ -223,3 +223,40 @@ def test_api_football_error_diagnostic_does_not_expose_api_key(monkeypatch):
         assert "Invalid token" in str(exc)
     else:
         raise AssertionError("Provider errors must be surfaced")
+
+
+def test_optional_preserves_structured_api_football_error(monkeypatch):
+    provider = ApiFootballProvider("not-a-real-key")
+
+    def rejected(endpoint, params):
+        raise ValueError(
+            f"API-Football [{endpoint}] ha rifiutato la richiesta "
+            "(fixture=123): Free plans do not have access to this season."
+        )
+
+    monkeypatch.setattr(provider, "_get", rejected)
+
+    rows, error = provider._optional("fixtures/lineups", {"fixture": 123})
+
+    assert rows == []
+    assert error is not None
+    assert "fixtures/lineups" in error
+    assert "Free plans do not have access to this season." in error
+
+
+def test_optional_reports_http_status_and_endpoint(monkeypatch):
+    import httpx
+
+    provider = ApiFootballProvider("not-a-real-key")
+    request = httpx.Request("GET", "https://example.test/fixtures/lineups")
+    response = httpx.Response(403, request=request)
+
+    def rejected(endpoint, params):
+        raise httpx.HTTPStatusError("forbidden", request=request, response=response)
+
+    monkeypatch.setattr(provider, "_get", rejected)
+
+    rows, error = provider._optional("fixtures/lineups", {"fixture": 123})
+
+    assert rows == []
+    assert error == "API-Football [fixtures/lineups]: errore HTTP 403."
