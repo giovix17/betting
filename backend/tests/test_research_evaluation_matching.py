@@ -1,4 +1,4 @@
-from app.api.analysis import _canonical_team, _event_matches, _resolve_model_team, _team_key
+from app.api.analysis import _canonical_team, _event_matches, _market_consensus_from_bookmaker_quotes, _resolve_model_team, _team_key
 
 
 def test_team_key_removes_club_prefixes_and_accents():
@@ -35,3 +35,39 @@ def test_model_team_resolution_accepts_unique_known_aliases_only():
 def test_model_team_resolution_prefers_exact_dataset_name():
     teams = {"Inter": {}, "Internazionale": {}}
     assert _resolve_model_team("Inter", teams) == "Inter"
+
+
+def test_market_consensus_uses_only_complete_same_bookmaker_triples():
+    from datetime import datetime, timedelta
+    from types import SimpleNamespace
+
+    now = datetime(2026, 12, 13, 12, 0)
+    quotes = {
+        "complete": {
+            "HOME": SimpleNamespace(odds=2.0, fetched_at=now),
+            "DRAW": SimpleNamespace(odds=4.0, fetched_at=now + timedelta(seconds=30)),
+            "AWAY": SimpleNamespace(odds=4.0, fetched_at=now + timedelta(seconds=60)),
+        },
+        "partial": {
+            "HOME": SimpleNamespace(odds=2.0, fetched_at=now),
+            "DRAW": SimpleNamespace(odds=3.0, fetched_at=now),
+        },
+        "incoherent": {
+            "HOME": SimpleNamespace(odds=2.0, fetched_at=now),
+            "DRAW": SimpleNamespace(odds=3.0, fetched_at=now + timedelta(minutes=8)),
+            "AWAY": SimpleNamespace(odds=4.0, fetched_at=now + timedelta(minutes=9)),
+        },
+    }
+
+    consensus, complete = _market_consensus_from_bookmaker_quotes(quotes)
+
+    assert complete == 1
+    assert consensus["HOME"] == 0.5
+    assert consensus["DRAW"] == 0.25
+    assert consensus["AWAY"] == 0.25
+
+
+def test_market_consensus_returns_none_without_complete_bookmaker_triples():
+    consensus, complete = _market_consensus_from_bookmaker_quotes({"partial": {"HOME": object()}})
+    assert complete == 0
+    assert consensus == {"HOME": None, "DRAW": None, "AWAY": None}
