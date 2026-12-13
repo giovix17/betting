@@ -21,11 +21,11 @@ type Dossier = {
 const topFiveLeagueCode = (value?: string) => {
   const key = (value ?? '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
   const aliases: Record<string, string> = {
-    sa: 'SA', seriea: 'SA', italyseriea: 'SA', italianseriea: 'SA', serieaitaly: 'SA',
-    pl: 'PL', epl: 'PL', premierleague: 'PL', englandpremierleague: 'PL', englishpremierleague: 'PL', premierleagueengland: 'PL',
-    bl1: 'BL1', bundesliga: 'BL1', germanybundesliga: 'BL1', bundesligagermany: 'BL1',
-    pd: 'PD', laliga: 'PD', spainlaliga: 'PD', laligaspain: 'PD', primeradivision: 'PD', primeradivisionspain: 'PD',
-    fl1: 'FL1', ligue1: 'FL1', franceligue1: 'FL1', ligue1france: 'FL1',
+    sa: 'SA', seriea: 'SA', italyseriea: 'SA', italianseriea: 'SA', serieaitaly: 'SA', itseriea: 'SA', ita1: 'SA',
+    pl: 'PL', epl: 'PL', premierleague: 'PL', englandpremierleague: 'PL', englishpremierleague: 'PL', premierleagueengland: 'PL', engpremierleague: 'PL', eng1: 'PL',
+    bl1: 'BL1', bundesliga: 'BL1', germanybundesliga: 'BL1', bundesligagermany: 'BL1', gerbundesliga: 'BL1', ger1: 'BL1',
+    pd: 'PD', laliga: 'PD', spainlaliga: 'PD', laligaspain: 'PD', esplaliga: 'PD', esp1: 'PD', primeradivision: 'PD', primeradivisionspain: 'PD',
+    fl1: 'FL1', ligue1: 'FL1', franceligue1: 'FL1', ligue1france: 'FL1', fraligue1: 'FL1', fra1: 'FL1',
   };
   return aliases[key] ?? null;
 };
