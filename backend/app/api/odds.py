@@ -472,12 +472,14 @@ def get_market_movement(
     movements = []
     for (book, market_name, line, outcome), observations in grouped.items():
         latest = max(observations, key=lambda row: row.fetched_at)
+        summary = _summarize_market_movement(observations)
+        summary["latest_is_stale"] = not _snapshot_is_current(latest)
         movements.append({
             "bookmaker": book,
             "market": market_name,
             "line": line,
             "selection": outcome,
-            **_summarize_market_movement(observations),
+            **summary,
         })
     movements.sort(key=lambda item: (item["market"], item["selection"], item["bookmaker"]))
     return {
