@@ -10,6 +10,7 @@ type Dossier = {
   head_to_head?: any[];
   standings?: any[];
   team_statistics?: Record<string, any>;
+  recent_form?: Record<string, any>;
   coverage?: Record<string, any>;
   source?: string;
   fetched_at?: string;
@@ -106,6 +107,7 @@ const Dossier = () => {
       head_to_head: 'Scontri diretti',
       injuries: 'Indisponibili',
       lineups: 'Formazioni ufficiali',
+      recent_form: 'Forma ultime 10 partite',
       xg: 'Expected goals (xG)',
     };
     return Object.entries(labels).map(([key, label]) => ({
@@ -139,8 +141,8 @@ const Dossier = () => {
 
   return <div className="space-y-5">
     <header className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-      <div><p className="eyebrow">Match intelligence · on demand</p><h1 className="page-title">Dossier prepartita</h1><p className="mt-2 max-w-3xl text-sm text-slate-400">Un'unica scheda per precedenti, statistiche stagionali, indisponibili, formazioni pubblicate e confronto quote. I dati vengono richiesti solo quando premi il pulsante.</p></div>
-      <div className="rounded-xl border border-emerald-900/60 bg-emerald-950/20 px-4 py-3 text-xs text-emerald-200">Piano gratuito · cache 6 ore · massimo 10 dossier completi al giorno · nessun polling</div>
+      <div><p className="eyebrow">Match intelligence · on demand</p><h1 className="page-title">Dossier prepartita</h1><p className="mt-2 max-w-3xl text-sm text-slate-400">Un'unica scheda per forma recente, statistiche stagionali, precedenti, indisponibili, formazioni pubblicate e confronto quote. I dati vengono richiesti solo quando premi il pulsante.</p></div>
+      <div className="rounded-xl border border-emerald-900/60 bg-emerald-950/20 px-4 py-3 text-xs text-emerald-200">Piano gratuito · cache 6 ore · massimo 7 dossier completi al giorno · nessun polling</div>
     </header>
 
     <section className="panel">
@@ -204,6 +206,35 @@ const Dossier = () => {
       </section>
 
       <section className="panel space-y-3"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="section-title">Statistiche stagionali</h2><span className="text-xs text-slate-500">Fonte: API-Football · {data.cache_hit ? 'cache' : 'richiesta live'}</span></div><div className="grid gap-3 lg:grid-cols-2"><StatGrid title={selected?.home_team ?? 'Casa'} data={data.team_statistics?.home}/><StatGrid title={selected?.away_team ?? 'Trasferta'} data={data.team_statistics?.away}/></div></section>
+
+      <section className="panel space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="eyebrow">Rendimento recente</p><h2 className="section-title mt-1">Confronto forma ultime 5 e 10 partite</h2></div><span className="text-xs text-slate-500">Solo gare concluse · API-Football</span></div>
+        <div className="grid gap-3 lg:grid-cols-2">
+          {([['home', selected?.home_team ?? 'Casa'], ['away', selected?.away_team ?? 'Trasferta']] as [string,string][]).map(([side,teamName]) => {
+            const form = data.recent_form?.[side];
+            const five = form?.last_5;
+            const ten = form?.last_10;
+            return <div key={side} className="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold text-white">{teamName}</h3><span className="text-xs text-slate-500">{ten?.played ?? 0} gare trovate</span></div>
+              {form?.available ? <>
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  {([['Ultime 5',five],['Ultime 10',ten]] as [string,any][]).map(([label,stats]) => <div key={label} className="rounded-lg bg-slate-900 p-3">
+                    <div className="text-xs text-slate-500">{label} · W-D-L</div>
+                    <div className="mt-1 text-lg font-bold text-white">{stats?.wins ?? 0}-{stats?.draws ?? 0}-{stats?.losses ?? 0}</div>
+                    <div className="mt-1 font-mono text-sm tracking-widest text-cyan-300">{stats?.form || '—'}</div>
+                    <div className="mt-1 text-[11px] text-slate-500">{stats?.points ?? 0} punti · {stats?.goals_for ?? 0} GF / {stats?.goals_against ?? 0} GS</div>
+                  </div>)}
+                </div>
+                <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {([['Media gol fatti',ten?.avg_goals_for],['Media gol subiti',ten?.avg_goals_against],['Over 1.5',ten?.over_15_pct],['Over 2.5',ten?.over_25_pct],['Over 3.5',ten?.over_35_pct],['Goal (BTTS)',ten?.btts_pct],['Clean sheet',ten?.clean_sheet_pct]] as [string,number|null|undefined][]).map(([label,value]) => <div key={label} className="rounded-lg border border-slate-800 p-2"><div className="text-[11px] text-slate-500">{label}</div><div className="mt-1 text-sm font-semibold text-slate-100">{value == null ? '—' : label.startsWith('Media') ? Number(value).toFixed(2) : `${value.toLocaleString('it-IT')}%`}</div></div>)}
+                </div>
+                <details className="mt-3"><summary className="cursor-pointer text-xs text-cyan-300">Visualizza ultime partite ({form.matches?.length ?? 0})</summary><div className="mt-2 space-y-1">{(form.matches ?? []).slice(0,5).map((match:any,index:number) => <div key={index} className="flex items-center justify-between gap-2 border-b border-slate-800 py-2 text-xs"><div className="min-w-0"><span className="text-slate-500">{match.date ? new Date(match.date).toLocaleDateString('it-IT') : '—'} · {match.venue}</span><div className="truncate text-slate-300">vs {match.opponent ?? 'Avversario n/d'}</div></div><div className="shrink-0 text-right"><strong className={match.result === 'W' ? 'text-emerald-300' : match.result === 'L' ? 'text-rose-300' : 'text-slate-300'}>{match.result}</strong><div className="text-slate-500">{match.goals_for}-{match.goals_against}</div></div></div>)}</div></details>
+              </> : <p className="mt-3 text-sm text-slate-500">Forma recente non disponibile: il provider non ha restituito risultati conclusi per questa squadra. Nessuna statistica viene stimata.</p>}
+            </div>;
+          })}
+        </div>
+        <p className="text-[11px] leading-5 text-slate-500">Le percentuali Over e Goal sono frequenze osservate nelle partite concluse disponibili, non probabilità previsionali. Se il campione è inferiore a 5 o 10 gare, il numero effettivo è indicato nella scheda.</p>
+      </section>
 
       <section className="panel"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="section-title">Classifica del campionato</h2><span className="text-xs text-slate-500">Stagione {data.fixture?.season ?? 'n/d'} · API-Football</span></div>{(data.standings ?? []).length ? <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[720px] text-xs"><thead className="border-b border-slate-700 text-slate-500"><tr><th className="px-2 py-2 text-left">#</th><th className="px-2 py-2 text-left">Squadra</th><th className="px-2 py-2">PG</th><th className="px-2 py-2">V</th><th className="px-2 py-2">N</th><th className="px-2 py-2">P</th><th className="px-2 py-2">GF-GS</th><th className="px-2 py-2">DR</th><th className="px-2 py-2">PT</th><th className="px-2 py-2">Forma</th></tr></thead><tbody>{data.standings!.map((row:any,index:number) => <tr key={row.rank ?? index} className={row.team === selected?.home_team || row.team === selected?.away_team ? 'border-b border-slate-800 bg-cyan-950/30' : 'border-b border-slate-800/70'}><td className="px-2 py-2 text-slate-500">{row.rank ?? '—'}</td><td className="px-2 py-2 font-medium text-slate-200">{row.team ?? '—'}</td><td className="px-2 py-2 text-center">{row.played ?? '—'}</td><td className="px-2 py-2 text-center">{row.won ?? '—'}</td><td className="px-2 py-2 text-center">{row.drawn ?? '—'}</td><td className="px-2 py-2 text-center">{row.lost ?? '—'}</td><td className="px-2 py-2 text-center">{row.goals_for ?? '—'}-{row.goals_against ?? '—'}</td><td className="px-2 py-2 text-center">{row.goal_difference ?? '—'}</td><td className="px-2 py-2 text-center font-bold text-white">{row.points ?? '—'}</td><td className="px-2 py-2 font-mono text-cyan-300">{row.form ?? 'n/d'}</td></tr>)}</tbody></table></div> : <p className="mt-2 text-sm text-slate-500">Classifica non restituita per questa competizione o stagione.</p>}</section>
 
