@@ -29,6 +29,11 @@ class FootballDataProvider:
         )
         response.raise_for_status()
         payload = response.json()
+        returned_code = str((payload.get("competition") or {}).get("code") or "").upper()
+        if returned_code and returned_code != code:
+            raise ValueError(
+                f"football-data.org ha restituito la competizione {returned_code} invece di {code}."
+            )
         standings = payload.get("standings") or []
         total = next((item for item in standings if item.get("type") == "TOTAL"), None)
         table = (total or (standings[0] if standings else {})).get("table") or []
