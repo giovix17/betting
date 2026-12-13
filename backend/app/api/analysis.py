@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.database.db import get_db
 from app.database.models import HistoricalBacktestRun, HistoricalMatch, Match, HistoricalModelRun, OddsSnapshot
 from app.collectors.sisal_odds_feed import _is_top_five_league
+from app.api.odds import _snapshot_is_current
 from app.models.dixon_coles import predict_match_probabilities
 
 router = APIRouter()
@@ -21,33 +22,23 @@ def value_scanner(db: Session = Depends(get_db)):
     odds_cutoff = now - timedelta(minutes=15)
     historical_count = db.query(HistoricalMatch).count()
     match_count = db.query(Match).count()
-    fresh_quotes = (
+    fresh_rows = (
         db.query(OddsSnapshot)
         .filter(
             OddsSnapshot.fetched_at >= odds_cutoff,
-            OddsSnapshot.is_stale.is_(False),
-            OddsSnapshot.age_seconds.isnot(None),
-            OddsSnapshot.age_seconds <= 900,
             OddsSnapshot.market.in_(["1x2", "h2h", "match_winner"]),
             OddsSnapshot.bookmaker == "sisal",
             OddsSnapshot.playable_it.is_(True),
             OddsSnapshot.odds > 1,
         )
-        .count()
+        .all()
     )
-    fresh_bookmakers = (
-        db.query(OddsSnapshot.bookmaker)
-        .filter(
-            OddsSnapshot.fetched_at >= odds_cutoff,
-            OddsSnapshot.is_stale.is_(False),
-            OddsSnapshot.age_seconds.isnot(None),
-            OddsSnapshot.age_seconds <= 900,
-            OddsSnapshot.market.in_(["1x2", "h2h", "match_winner"]),
-            OddsSnapshot.odds > 1,
-        )
-        .distinct()
-        .count()
-    )
+    fresh_rows = [
+        row for row in fresh_rows
+        if _is_top_five_league(row.league) and _snapshot_is_current(row)
+    ]
+    fresh_quotes = len(fresh_rows)
+    fresh_bookmakers = len({row.bookmaker for row in fresh_rows})
     model_run = (
         db.query(HistoricalModelRun)
         .order_by(HistoricalModelRun.trained_at.desc(), HistoricalModelRun.id.desc())
