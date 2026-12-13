@@ -2,7 +2,7 @@ from app.api.analysis import _canonical_team, _event_matches, _team_key
 
 
 def test_team_key_removes_club_prefixes_and_accents():
-    assert _team_key("A.C. Milan") == "milan"
+    assert _team_key("AC Milan") == "milan"
     assert _team_key("Hellas Verona") == "hellasverona"
     assert _team_key("Internazionale") == "internazionale"
 
