@@ -61,6 +61,13 @@ class ApiFootballProvider:
         "sassuolocalcio": "sassuolo",
     }
 
+    @classmethod
+    def suspension_state(cls) -> tuple[bool, str | None]:
+        """Return the shared account circuit state without making a provider call."""
+        with cls._suspension_lock:
+            active = monotonic() < cls._suspended_until
+            return active, cls._suspension_message if active else None
+
     def __init__(self, api_key: str, timeout: float = 12.0):
         if not api_key or not api_key.strip():
             raise ValueError("API_FOOTBALL_KEY is required")
@@ -177,6 +184,9 @@ class ApiFootballProvider:
             if not isinstance(response, list):
                 return [], f"API-Football [{endpoint}]: formato risposta non riconosciuto."
             return response, None
+        except ApiFootballAccountSuspended:
+            # Account suspension is global: let the dossier layer switch provider.
+            raise
         except httpx.HTTPStatusError as exc:
             status = exc.response.status_code if exc.response is not None else "sconosciuto"
             return [], f"API-Football [{endpoint}]: errore HTTP {status}."
