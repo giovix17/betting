@@ -220,7 +220,7 @@ def test_api_football_error_diagnostic_does_not_expose_api_key(monkeypatch):
         provider._get("fixtures", {"date": "2026-12-13"})
     except ValueError as exc:
         assert secret not in str(exc)
-        assert "Invalid token" in str(exc)
+        assert "chiave configurata" in str(exc)
     else:
         raise AssertionError("Provider errors must be surfaced")
 
