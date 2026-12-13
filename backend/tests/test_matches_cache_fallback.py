@@ -1,0 +1,41 @@
+from datetime import date, datetime
+
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+from app.api.matches import _cached_calendar_fallback
+from app.database.models import Base, Match
+
+
+def test_calendar_fallback_returns_only_persisted_fixtures_and_marks_them_stale():
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        db.add_all([
+            Match(id=101, competition="Serie A", season="2026", kickoff=datetime(2026, 12, 14, 19, 45),
+                  home_team="Roma", away_team="Milan", status="scheduled"),
+            Match(id=102, competition="Serie A", season="2026", kickoff=datetime(2026, 12, 20, 19, 45),
+                  home_team="Inter", away_team="Juventus", status="scheduled"),
+            Match(id=103, competition="Serie A", season="2026", kickoff=datetime(2026, 12, 22, 19, 45),
+                  home_team="Napoli", away_team="Lazio", status="scheduled"),
+        ])
+        db.commit()
+
+        result = _cached_calendar_fallback(db, date(2026, 12, 14), date(2026, 12, 20), "HTTP 400")
+
+        assert result["data_mode"] == "STALE_CACHE"
+        assert result["is_stale"] is True
+        assert result["upstream_error"] == "HTTP 400"
+        assert [item["id"] for item in result["items"]] == [101, 102]
+        assert all(item["is_stale"] for item in result["items"])
+        assert "non è registrata" in result["warning"]
+    engine.dispose()
+
+
+def test_calendar_fallback_returns_none_when_no_local_fixtures_exist():
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        result = _cached_calendar_fallback(db, date(2026, 12, 14), date(2026, 12, 20), "HTTP 400")
+        assert result is None
+    engine.dispose()
