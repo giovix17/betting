@@ -28,6 +28,10 @@ type OddsItem = {
   age_seconds?: number | null;
   is_stale?: boolean;
   playable_it?: boolean;
+  bookmaker_country?: string;
+  scope?: string;
+  period?: string;
+  line?: number | null;
 };
 type OutcomeQuote = { odds: number; bookmaker: string; updated?: string; age?: number | null };
 type MatchQuotes = Record<'HOME' | 'DRAW' | 'AWAY', OutcomeQuote | null>;
@@ -70,25 +74,34 @@ function findQuotes(match: MatchItem, odds: OddsItem[]): MatchQuotes {
   const home = normalizeTeam(match.home_team);
   const away = normalizeTeam(match.away_team);
   const kickoff = match.kickoff ? new Date(match.kickoff).getTime() : null;
+  if (kickoff === null || !Number.isFinite(kickoff)) return result;
+
   for (const item of odds) {
-    if (!item.home_team || !item.away_team) continue;
+    if (!item.event_id || !item.home_team || !item.away_team || !item.commence_time) continue;
+    if (String(item.bookmaker ?? '').toLowerCase() !== 'sisal') continue;
+    if (item.playable_it !== true || (item.bookmaker_country && !['IT', 'ITALY'].includes(item.bookmaker_country.toUpperCase()))) continue;
+    if (String(item.market ?? '').toLowerCase() !== '1x2') continue;
+    if ((item.scope && item.scope !== 'match') || (item.period && item.period !== 'full_time') || item.line != null) continue;
+    if (item.is_stale !== false) continue;
     if (normalizeTeam(item.home_team) !== home || normalizeTeam(item.away_team) !== away) continue;
-    if (kickoff !== null && item.commence_time) {
-      const quoteTime = new Date(item.commence_time).getTime();
-      if (!Number.isFinite(quoteTime) || Math.abs(quoteTime - kickoff) > 12 * 60 * 60 * 1000) continue;
-    } else {
-      continue;
-    }
+
+    const quoteTime = new Date(item.commence_time).getTime();
+    if (!Number.isFinite(quoteTime) || Math.abs(quoteTime - kickoff) > 15 * 60 * 1000) continue;
+    const age = Number.isFinite(Number(item.age_seconds))
+      ? Number(item.age_seconds)
+      : item.last_update ? (Date.now() - new Date(item.last_update).getTime()) / 1000 : Infinity;
+    if (!Number.isFinite(age) || age < 0 || age > 900) continue;
+
     const selection = outcomeKey(item.selection);
     const price = Number(item.odds);
-    if (!selection || !Number.isFinite(price) || price <= 1 || item.is_stale === true) continue;
+    if (!selection || !Number.isFinite(price) || price <= 1) continue;
     const previous = result[selection];
     if (!previous || price > previous.odds) {
       result[selection] = {
         odds: price,
-        bookmaker: item.bookmaker ?? 'Bookmaker n/d',
+        bookmaker: 'Sisal',
         updated: item.last_update,
-        age: item.age_seconds,
+        age,
       };
     }
   }
@@ -175,7 +188,7 @@ const Matches = () => {
     setLoadingOdds(true);
     setOddsError('');
     try {
-      const response = await getSisalOddsBoard(undefined, '1x2', 1000);
+      const response = await getSisalOddsBoard(undefined, '1x2', 5000);
       setOdds((response.data.items ?? []) as OddsItem[]);
       if (response.data.mock) setOddsError('Feed sintetico: non usare queste quote.');
     } catch (error: any) {
@@ -251,7 +264,7 @@ const Matches = () => {
     }
     return count;
   }, [visibleMatches, odds]);
-  const freshOdds = odds.filter(item => item.is_stale !== true).length;
+  const freshOdds = odds.filter(item => item.bookmaker?.toLowerCase() === 'sisal' && item.playable_it === true && item.is_stale === false && Number.isFinite(Number(item.age_seconds)) && Number(item.age_seconds) <= 900).length;
   const staleOdds = odds.length - freshOdds;
 
   return <div className="space-y-6">
@@ -271,7 +284,7 @@ const Matches = () => {
 
     <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4"><div className="text-xs text-slate-500">Partite nel periodo</div><div className="mt-2 text-3xl font-bold tabular-nums">{matches.length}</div><div className="mt-1 text-xs text-slate-500">{calendarMeta.date_from ?? '—'} → {calendarMeta.date_to ?? '—'}</div></div>
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4"><div className="text-xs text-slate-500">Incontri con quote abbinate</div><div className="mt-2 text-3xl font-bold tabular-nums">{matchedQuoteEvents}</div><div className="mt-1 text-xs text-slate-500">Abbinamento squadre + orario</div></div>
+      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4"><div className="text-xs text-slate-500">Incontri con quote abbinate</div><div className="mt-2 text-3xl font-bold tabular-nums">{matchedQuoteEvents}</div><div className="mt-1 text-xs text-slate-500">Sisal · squadre + orario entro 15 min</div></div>
       <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4"><div className="text-xs text-slate-500">Quote ricevute</div><div className="mt-2 text-3xl font-bold tabular-nums">{odds.length}</div><div className="mt-1 text-xs text-slate-500">{freshOdds} recenti · {staleOdds} obsolete / non verificate</div></div>
       <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4"><div className="text-xs text-slate-500">Ultimo aggiornamento</div><div className="mt-2 text-2xl font-bold tabular-nums">{lastRefresh || '—'}</div><div className="mt-1 text-xs text-slate-500">Ora locale del browser</div></div>
     </section>
@@ -307,9 +320,9 @@ const Matches = () => {
               <div className="text-center text-xs font-semibold uppercase tracking-widest text-slate-600">{match.status?.toLowerCase() === 'finished' && match.home_score != null ? <span className="text-xl tabular-nums text-white">{match.home_score} – {match.away_score ?? '—'}</span> : 'VS'}</div>
               <div className="text-lg font-semibold text-white">{match.away_team}</div>
             </div>
-            <div className="mb-2 flex items-center justify-between gap-2"><h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">Migliori quote 1X2 ricevute</h3><span className="text-[11px] text-slate-600">Solo prezzi recenti · {quotes.HOME || quotes.DRAW || quotes.AWAY ? 'confronto disponibile' : 'nessun prezzo abbinato'}</span></div>
+            <div className="mb-2 flex items-center justify-between gap-2"><h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">Quote Sisal 1X2 osservate</h3><span className="text-[11px] text-slate-600">Solo quote Sisal, giocabili in Italia e aggiornate · {quotes.HOME || quotes.DRAW || quotes.AWAY ? 'prezzi verificati dal feed' : 'nessun prezzo abbinato'}</span></div>
             <div className="grid grid-cols-3 gap-2"><QuoteCell label="1 · Casa" quote={quotes.HOME}/><QuoteCell label="X · Pareggio" quote={quotes.DRAW}/><QuoteCell label="2 · Trasferta" quote={quotes.AWAY}/></div>
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500"><span>Fonte calendario: football-data.org</span><span>{quotes.HOME || quotes.DRAW || quotes.AWAY ? 'Fonte quote: ODSS · bookmaker indicato per ciascun esito' : 'Quote non disponibili o non abbinabili con certezza'}</span></div>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500"><span>Fonte calendario: football-data.org</span><span>{quotes.HOME || quotes.DRAW || quotes.AWAY ? 'Fonte quote: aggregatore ODSS · Sisal' : 'Quote non disponibili o non abbinabili con certezza'}</span></div>
           </article>;
         })}
       </div>
