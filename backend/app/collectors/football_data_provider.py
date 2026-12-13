@@ -3,7 +3,7 @@
 The free feed supplies fixtures/results and standings only. It does not provide
 xG, injuries or confirmed lineups. All timestamps remain timezone-aware UTC.
 """
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import httpx
 
@@ -43,6 +43,7 @@ class FootballDataProvider:
             rows.append({
                 "position": item.get("position"),
                 "team": team.get("name"),
+                "team_id": team.get("id"),
                 "played": item.get("playedGames"),
                 "won": item.get("won"),
                 "drawn": item.get("draw"),
@@ -62,6 +63,75 @@ class FootballDataProvider:
             "source": "football-data.org",
             "fetched_at": datetime.now(timezone.utc).isoformat(),
         }
+
+    def get_team_recent_matches(
+        self,
+        team_id: int,
+        *,
+        before: datetime,
+        competition_code: str,
+        days_back: int = 365,
+    ) -> list[dict]:
+        """Fetch completed matches for a team and retain only the requested league."""
+        if not isinstance(team_id, int) or team_id <= 0:
+            raise ValueError("Invalid football-data.org team id")
+        if before.tzinfo is None:
+            before = before.replace(tzinfo=timezone.utc)
+        end_date = before.astimezone(timezone.utc).date()
+        start_date = end_date - timedelta(days=max(30, min(days_back, 730)))
+        response = httpx.get(
+            f"{self.BASE_URL}/teams/{team_id}/matches",
+            params={
+                "dateFrom": start_date.isoformat(),
+                "dateTo": end_date.isoformat(),
+                "status": "FINISHED",
+                "limit": 100,
+            },
+            headers={"X-Auth-Token": self.api_key},
+            timeout=self.timeout,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        rows = []
+        requested_code = competition_code.strip().upper()
+        for item in payload.get("matches") or []:
+            competition = item.get("competition") or {}
+            if str(competition.get("code") or "").upper() != requested_code:
+                continue
+            raw_date = item.get("utcDate")
+            if not raw_date:
+                continue
+            try:
+                kickoff = datetime.fromisoformat(raw_date.replace("Z", "+00:00"))
+            except (TypeError, ValueError):
+                continue
+            if kickoff.tzinfo is None:
+                kickoff = kickoff.replace(tzinfo=timezone.utc)
+            if kickoff >= before:
+                continue
+            score = (item.get("score") or {}).get("fullTime") or {}
+            home_goals = score.get("home")
+            away_goals = score.get("away")
+            if home_goals is None or away_goals is None:
+                continue
+            home = item.get("homeTeam") or {}
+            away = item.get("awayTeam") or {}
+            is_home = str(home.get("id")) == str(team_id)
+            is_away = str(away.get("id")) == str(team_id)
+            if not (is_home or is_away):
+                continue
+            scored, conceded = (home_goals, away_goals) if is_home else (away_goals, home_goals)
+            result = "W" if scored > conceded else "D" if scored == conceded else "L"
+            rows.append({
+                "date": kickoff.isoformat(),
+                "opponent": (away if is_home else home).get("name"),
+                "venue": "Casa" if is_home else "Trasferta",
+                "result": result,
+                "goals_for": int(scored),
+                "goals_against": int(conceded),
+            })
+        rows.sort(key=lambda row: row["date"], reverse=True)
+        return rows[:10]
 
     def get_matches(self, match_date: date | None = None, date_to: date | None = None):
         date_from = match_date or datetime.now(timezone.utc).date()

@@ -220,7 +220,7 @@ def test_api_football_error_diagnostic_does_not_expose_api_key(monkeypatch):
         provider._get("fixtures", {"date": "2026-12-13"})
     except ValueError as exc:
         assert secret not in str(exc)
-        assert "Invalid token" in str(exc)
+        assert "chiave configurata" in str(exc)
     else:
         raise AssertionError("Provider errors must be surfaced")
 
@@ -324,3 +324,34 @@ def test_suspension_state_reports_open_circuit(monkeypatch):
     active, message = ApiFootballProvider.suspension_state()
     assert active is True
     assert message == "Account sospeso"
+
+
+def test_api_football_invalid_application_key_is_classified(monkeypatch):
+    from app.collectors.api_football_provider import ApiFootballInvalidKey
+
+    provider = ApiFootballProvider("not-a-real-key")
+
+    class Response:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"errors": {"token": "Error/Missing application key."}, "response": []}
+
+    monkeypatch.setattr("app.collectors.api_football_provider.httpx.get", lambda *args, **kwargs: Response())
+    try:
+        provider.validate_credentials()
+    except ApiFootballInvalidKey as exc:
+        assert "API_FOOTBALL_KEY" in str(exc)
+        assert "RapidAPI" in str(exc)
+    else:
+        raise AssertionError("Invalid API-Football application keys must fail the no-quota preflight")
+
+
+def test_api_football_valid_status_preflight(monkeypatch):
+    provider = ApiFootballProvider("valid-test-key")
+    monkeypatch.setattr(
+        provider, "_get",
+        lambda endpoint, params: {"response": {"account": {"email": "test@example.com"}, "requests": {}}},
+    )
+    provider.validate_credentials()

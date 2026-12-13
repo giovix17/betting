@@ -35,38 +35,86 @@ def competition_code(value: str | None) -> str | None:
         return COMPETITION_CODES[key]
     return key.upper() if key in {"sa", "pl", "bl1", "pd", "fl1"} else None
 
-def build_partial_dossier(match: dict, standings_payload: dict, *, fallback_reason: str) -> dict:
+def build_partial_dossier(
+    match: dict,
+    standings_payload: dict,
+    *,
+    fallback_reason: str,
+    recent_results: dict[str, list[dict]] | None = None,
+) -> dict:
     table = standings_payload.get("table") or []
     by_team = {_team_key(row.get("team")): row for row in table if row.get("team")}
 
-    def form_block(row):
+    def form_block(row, results):
+        completed = [
+            item for item in (results or [])
+            if item.get("result") in {"W", "D", "L"}
+            and item.get("goals_for") is not None
+            and item.get("goals_against") is not None
+        ]
+        completed.sort(key=lambda item: item.get("date") or "", reverse=True)
+
+        def summarize(sample):
+            count = len(sample)
+            wins = sum(item["result"] == "W" for item in sample)
+            draws = sum(item["result"] == "D" for item in sample)
+            losses = sum(item["result"] == "L" for item in sample)
+            goals_for = sum(int(item["goals_for"]) for item in sample)
+            goals_against = sum(int(item["goals_against"]) for item in sample)
+            return {
+                "played": count, "wins": wins, "draws": draws, "losses": losses,
+                "points": wins * 3 + draws, "goals_for": goals_for,
+                "goals_against": goals_against,
+                "avg_goals_for": round(goals_for / count, 2) if count else None,
+                "avg_goals_against": round(goals_against / count, 2) if count else None,
+                "over_15_pct": round(sum(int(x["goals_for"]) + int(x["goals_against"]) >= 2 for x in sample) / count * 100, 1) if count else None,
+                "over_25_pct": round(sum(int(x["goals_for"]) + int(x["goals_against"]) >= 3 for x in sample) / count * 100, 1) if count else None,
+                "over_35_pct": round(sum(int(x["goals_for"]) + int(x["goals_against"]) >= 4 for x in sample) / count * 100, 1) if count else None,
+                "btts_pct": round(sum(int(x["goals_for"]) > 0 and int(x["goals_against"]) > 0 for x in sample) / count * 100, 1) if count else None,
+                "clean_sheet_pct": round(sum(int(x["goals_against"]) == 0 for x in sample) / count * 100, 1) if count else None,
+                "form": "".join(item["result"] for item in reversed(sample)),
+            }
+
+        if completed:
+            last_5 = completed[:5]
+            last_10 = completed[:10]
+            return {
+                "available": True,
+                "last_5": summarize(last_5),
+                "last_10": summarize(last_10),
+                "matches": completed[:10],
+            }
+
+        # Some account tiers expose a form string in standings. Use it only
+        # when actually returned; never infer goals or match-level metrics.
         raw = str((row or {}).get("form") or "")
         tokens = [token.strip().upper() for token in raw.replace(",", " ").split()]
         tokens = [token for token in tokens if token in {"W", "D", "L"}][-5:]
-        played = len(tokens)
-        wins = tokens.count("W")
-        draws = tokens.count("D")
-        losses = tokens.count("L")
-        last_5 = {
-            "played": played, "wins": wins, "draws": draws, "losses": losses,
-            "points": wins * 3 + draws, "goals_for": None, "goals_against": None,
-            "avg_goals_for": None, "avg_goals_against": None,
-            "over_15_pct": None, "over_25_pct": None, "over_35_pct": None,
-            "btts_pct": None, "clean_sheet_pct": None, "form": "".join(tokens),
+        wins, draws, losses = tokens.count("W"), tokens.count("D"), tokens.count("L")
+        return {
+            "available": bool(tokens),
+            "last_5": {
+                "played": len(tokens), "wins": wins, "draws": draws, "losses": losses,
+                "points": wins * 3 + draws, "goals_for": None, "goals_against": None,
+                "avg_goals_for": None, "avg_goals_against": None,
+                "over_15_pct": None, "over_25_pct": None, "over_35_pct": None,
+                "btts_pct": None, "clean_sheet_pct": None, "form": "".join(tokens),
+            },
+            "last_10": {
+                "played": 0, "wins": 0, "draws": 0, "losses": 0, "points": 0,
+                "goals_for": None, "goals_against": None, "avg_goals_for": None,
+                "avg_goals_against": None, "over_15_pct": None, "over_25_pct": None,
+                "over_35_pct": None, "btts_pct": None, "clean_sheet_pct": None, "form": "",
+            },
+            "matches": [],
         }
-        last_10 = {
-            "played": 0, "wins": 0, "draws": 0, "losses": 0, "points": 0,
-            "goals_for": None, "goals_against": None, "avg_goals_for": None,
-            "avg_goals_against": None, "over_15_pct": None, "over_25_pct": None,
-            "over_35_pct": None, "btts_pct": None, "clean_sheet_pct": None, "form": "",
-        }
-        return {"available": bool(tokens), "last_5": last_5, "last_10": last_10, "matches": []}
 
-    home_form = form_block(by_team.get(_team_key(match.get("home_team"))))
-    away_form = form_block(by_team.get(_team_key(match.get("away_team"))))
+    recent_results = recent_results or {}
+    home_form = form_block(by_team.get(_team_key(match.get("home_team"))), recent_results.get("home"))
+    away_form = form_block(by_team.get(_team_key(match.get("away_team"))), recent_results.get("away"))
     warnings = [
         f"API-Football non disponibile: {fallback_reason}",
-        "Fallback football-data.org: sono disponibili soltanto classifica e forma sintetica fornita dal provider.",
+        "Fallback football-data.org: classifica ufficiale e forma recente ricostruita dai risultati conclusi disponibili per ciascuna squadra. La forma può essere parziale se il provider non restituisce abbastanza partite.",
         "Formazioni, indisponibili, xG, scontri diretti e statistiche avanzate non sono forniti da questa fonte e restano non disponibili.",
     ]
     standings = [{
@@ -97,5 +145,5 @@ def build_partial_dossier(match: dict, standings_payload: dict, *, fallback_reas
         "fetched_at": datetime.now(timezone.utc).isoformat(),
         "notice": "Dossier parziale: dati mancanti non stimati né generati dall'AI.",
         "fallback": {"active": True, "provider": "football-data.org", "reason": fallback_reason,
-                     "coverage": "standings_and_provider_form_only"},
+                     "coverage": "standings_and_recent_team_results"},
     }

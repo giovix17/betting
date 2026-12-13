@@ -260,7 +260,7 @@ const Dossier = () => {
       head_to_head: 'Scontri diretti',
       injuries: 'Indisponibili',
       lineups: 'Formazioni ufficiali',
-      recent_form: data.fallback?.active ? 'Forma sintetica ultime 5' : 'Forma ultime 10 partite',
+      recent_form: data.fallback?.active ? 'Forma recente da risultati (ultime 5/10)' : 'Forma ultime 10 partite',
       xg: 'Expected goals (xG)',
     };
     return Object.entries(labels).map(([key, label]) => ({
@@ -394,7 +394,7 @@ const Dossier = () => {
       </details>
 
       <section className="panel space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="eyebrow">Rendimento recente</p><h2 className="section-title mt-1">{data.fallback?.active ? 'Forma sintetica fornita dal provider' : 'Confronto forma ultime 5 e 10 partite'}</h2></div><span className="text-xs text-slate-500">{data.fallback?.active ? 'Solo esiti W-D-L in classifica · nessun dettaglio delle gare' : 'Solo gare concluse · API-Football'}</span></div>
+        <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="eyebrow">Rendimento recente</p><h2 className="section-title mt-1">{data.fallback?.active ? 'Forma recente ricostruita dai risultati conclusi' : 'Confronto forma ultime 5 e 10 partite'}</h2></div><span className="text-xs text-slate-500">{data.fallback?.active ? 'Risultati conclusi della stessa competizione · dati e punteggi effettivi' : 'Solo gare concluse · API-Football'}</span></div>
         <div className="grid gap-3 lg:grid-cols-2">
           {([['home', selected?.home_team ?? 'Casa'], ['away', selected?.away_team ?? 'Trasferta']] as [string,string][]).map(([side,teamName]) => {
             const form = data.recent_form?.[side];

@@ -13,6 +13,10 @@ class ApiFootballAccountSuspended(ValueError):
     """Raised when API-Football explicitly suspends the configured account."""
 
 
+class ApiFootballInvalidKey(ValueError):
+    """Raised when API-Football rejects the configured application key."""
+
+
 class ApiFootballProvider:
     BASE_URL = "https://v3.football.api-sports.io"
     # A suspension is account-wide, not a fixture-level failure. Stop sending
@@ -74,6 +78,13 @@ class ApiFootballProvider:
         self.api_key = api_key.strip()
         self.timeout = timeout
 
+    def validate_credentials(self) -> None:
+        """Check the account key against the provider status endpoint before quota reservation."""
+        payload = self._get("status", {})
+        response = payload.get("response") or {}
+        if not isinstance(response, dict) or not response:
+            raise ValueError("API-Football status endpoint did not return account details.")
+
     def _get(self, endpoint: str, params: dict) -> dict:
         with self._suspension_lock:
             if monotonic() < self._suspended_until:
@@ -110,6 +121,10 @@ class ApiFootballProvider:
                 + (f" ({safe_params})" if safe_params else "")
                 + (f": {details}" if details else ": risposta errors vuota.")
             )
+            if "missing application key" in diagnostic.lower() or "error/missing application key" in diagnostic.lower() or "invalid token" in diagnostic.lower():
+                raise ApiFootballInvalidKey(
+                    "API-Football rifiuta la chiave configurata. Verifica che API_FOOTBALL_KEY contenga una chiave API-Sports valida generata dal dashboard API-Football, non una chiave RapidAPI o un valore segnaposto."
+                )
             if "account is suspended" in diagnostic.lower() or "your account is suspended" in diagnostic.lower():
                 with self._suspension_lock:
                     self.__class__._suspended_until = monotonic() + self.SUSPENSION_COOLDOWN_SECONDS

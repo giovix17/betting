@@ -45,3 +45,35 @@ def test_partial_dossier_does_not_claim_missing_team_form_is_available():
     assert result["coverage"]["recent_form"] is False
     assert result["recent_form"]["home"]["available"] is False
     assert result["recent_form"]["away"]["available"] is False
+
+
+def test_partial_dossier_derives_full_form_and_goal_metrics_from_recent_results():
+    match = {"competition": "Serie A", "home_team": "Inter", "away_team": "Juventus"}
+    table = {"competition": "Serie A", "table": [
+        {"team": "Inter", "team_id": 100, "position": 1, "points": 30},
+        {"team": "Juventus", "team_id": 101, "position": 2, "points": 28},
+    ]}
+    recent = {
+        "home": [
+            {"date": "2026-12-10", "result": "W", "goals_for": 2, "goals_against": 1},
+            {"date": "2026-12-05", "result": "D", "goals_for": 1, "goals_against": 1},
+            {"date": "2026-11-30", "result": "L", "goals_for": 0, "goals_against": 2},
+        ],
+        "away": [
+            {"date": "2026-12-09", "result": "W", "goals_for": 1, "goals_against": 0},
+            {"date": "2026-12-01", "result": "W", "goals_for": 3, "goals_against": 1},
+        ],
+    }
+    result = build_partial_dossier(
+        match, table, fallback_reason="API key non valida", recent_results=recent
+    )
+
+    home = result["recent_form"]["home"]
+    assert result["coverage"]["recent_form"] is True
+    assert home["last_5"]["played"] == 3
+    assert home["last_5"]["form"] == "LDW"
+    assert home["last_5"]["points"] == 4
+    assert home["last_5"]["avg_goals_for"] == 1.0
+    assert home["last_5"]["avg_goals_against"] == 1.33
+    assert home["last_5"]["btts_pct"] == 66.7
+    assert len(home["matches"]) == 3

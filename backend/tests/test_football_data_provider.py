@@ -112,6 +112,7 @@ def test_provider_normalizes_standings_and_form(monkeypatch):
     result = FootballDataProvider("token").get_standings("SA")
     assert result["competition"] == "Serie A"
     assert result["table"][0]["team"] == "Inter"
+    assert result["table"][0]["team_id"] == 100
     assert result["table"][0]["form"] == "W,W,D,W,W"
     assert result["table"][0]["points"] == 38
 
@@ -163,3 +164,47 @@ def test_provider_rejects_standings_for_a_different_competition(monkeypatch):
     )
     with pytest.raises(ValueError, match="invece di SA"):
         FootballDataProvider("token").get_standings("SA")
+
+
+def test_provider_fetches_recent_finished_team_matches_and_filters_competition(monkeypatch):
+    from datetime import datetime, timezone
+
+    captured = {}
+    payload = {"matches": [
+        {
+            "utcDate": "2026-12-10T19:45:00Z", "status": "FINISHED",
+            "competition": {"code": "SA"},
+            "homeTeam": {"id": 100, "name": "Inter"}, "awayTeam": {"id": 101, "name": "Milan"},
+            "score": {"fullTime": {"home": 2, "away": 1}},
+        },
+        {
+            "utcDate": "2026-12-08T19:45:00Z", "status": "FINISHED",
+            "competition": {"code": "CL"},
+            "homeTeam": {"id": 102, "name": "Bayern"}, "awayTeam": {"id": 100, "name": "Inter"},
+            "score": {"fullTime": {"home": 0, "away": 1}},
+        },
+        {
+            "utcDate": "2026-12-13T20:00:00Z", "status": "FINISHED",
+            "competition": {"code": "SA"},
+            "homeTeam": {"id": 100, "name": "Inter"}, "awayTeam": {"id": 103, "name": "Lazio"},
+            "score": {"fullTime": {"home": 3, "away": 0}},
+        },
+    ]}
+
+    def fake_get(url, *, params, headers, timeout):
+        captured.update(url=url, params=params, headers=headers)
+        return FakeResponse(payload)
+
+    monkeypatch.setattr("app.collectors.football_data_provider.httpx.get", fake_get)
+    before = datetime(2026, 12, 13, 19, 0, tzinfo=timezone.utc)
+    rows = FootballDataProvider("token").get_team_recent_matches(
+        100, before=before, competition_code="SA"
+    )
+
+    assert captured["url"].endswith("/teams/100/matches")
+    assert captured["params"]["status"] == "FINISHED"
+    assert captured["headers"]["X-Auth-Token"] == "token"
+    assert len(rows) == 1
+    assert rows[0]["result"] == "W"
+    assert rows[0]["goals_for"] == 2
+    assert rows[0]["goals_against"] == 1
