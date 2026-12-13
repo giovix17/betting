@@ -137,6 +137,8 @@ const Matches = () => {
   const [competition, setCompetition] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [quoteFilter, setQuoteFilter] = useState('ALL');
+  const [favoriteOnly, setFavoriteOnly] = useState(false);
+  const [favoriteIds, setFavoriteIds] = useState<number[]>(() => { try { return JSON.parse(window.localStorage.getItem('betting_favorite_matches') || '[]'); } catch { return []; } });
   const [loadingMatches, setLoadingMatches] = useState(false);
   const [loadingOdds, setLoadingOdds] = useState(false);
   const [calendarError, setCalendarError] = useState('');
@@ -179,6 +181,9 @@ const Matches = () => {
       setLoadingOdds(false);
     }
   }, []);
+
+  useEffect(() => { try { window.localStorage.setItem('betting_favorite_matches', JSON.stringify(favoriteIds)); } catch { /* Favorites remain usable for the current session when storage is unavailable. */ } }, [favoriteIds]);
+  const toggleFavorite = (id: number) => setFavoriteIds(current => current.includes(id) ? current.filter(value => value !== id) : [...current, id]);
 
   useEffect(() => { void loadCalendar(); }, [loadCalendar]);
   useEffect(() => { void loadOdds(); }, [loadOdds]);
@@ -231,8 +236,9 @@ const Matches = () => {
       if (quoteFilter === 'WITHOUT_QUOTES') return !hasQuotes;
       return true;
     })
+    .filter(match => !favoriteOnly || favoriteIds.includes(match.id))
     .sort((a, b) => (a.kickoff ?? '').localeCompare(b.kickoff ?? '')),
-  [matches, competition, search, statusFilter, quoteFilter, odds]);
+  [matches, competition, search, statusFilter, quoteFilter, odds, favoriteOnly, favoriteIds]);
   const matchedQuoteEvents = useMemo(() => {
     let count = 0;
     for (const match of visibleMatches) {
@@ -255,6 +261,7 @@ const Matches = () => {
         <button className="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-200 hover:bg-slate-800" onClick={() => void loadCalendar()} disabled={loadingMatches}>{loadingMatches ? 'Carico calendario…' : 'Aggiorna partite'}</button>
         <button className="rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-500" onClick={() => void loadOdds()} disabled={loadingOdds}>{loadingOdds ? 'Carico quote…' : 'Aggiorna quote'}</button>
         <button className="rounded-lg border border-slate-700 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-40" onClick={() => exportMatchesCsv(visibleMatches, odds)} disabled={!visibleMatches.length} title="Esporta le partite attualmente filtrate con le quote abbinate">Esporta CSV</button>
+        <button className={`rounded-lg border px-4 py-2 text-sm font-medium transition ${favoriteOnly ? 'border-amber-500/60 bg-amber-500/10 text-amber-200' : 'border-slate-700 text-slate-300 hover:bg-slate-800'}`} onClick={() => setFavoriteOnly(value => !value)} aria-pressed={favoriteOnly}>★ {favoriteOnly ? 'Mostra tutte' : `Preferiti (${favoriteIds.length})`}</button>
       </div>
     </section>
 
@@ -289,6 +296,7 @@ const Matches = () => {
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
               <div className="flex flex-wrap items-center gap-2"><span className="rounded-md bg-slate-800 px-2 py-1 text-xs font-medium text-slate-300">{match.competition ?? 'Competizione n/d'}</span>{match.matchday ? <span className="text-xs text-slate-500">Giornata {match.matchday}</span> : null}<span className="text-xs text-slate-500">{statusLabel(match.status)}</span></div>
               <div className="text-right"><div className="text-sm font-bold text-cyan-300">{formatKickoff(match.kickoff)}</div><div className="text-xs capitalize text-slate-500">{formatDay(match.kickoff)}</div></div>
+              <button onClick={() => toggleFavorite(match.id)} aria-label={favoriteIds.includes(match.id) ? 'Rimuovi dai preferiti' : 'Aggiungi ai preferiti'} aria-pressed={favoriteIds.includes(match.id)} className={`rounded-lg border px-2.5 py-2 text-xs transition ${favoriteIds.includes(match.id) ? 'border-amber-500/50 bg-amber-500/10 text-amber-200' : 'border-slate-700 text-slate-500 hover:text-amber-200'}`}>{favoriteIds.includes(match.id) ? '★ Salvata' : '☆ Salva'}</button>
             </div>
             <div className="grid items-center gap-3 py-4 md:grid-cols-[1fr_auto_1fr]">
               <div className="text-lg font-semibold text-white md:text-right">{match.home_team}</div>
