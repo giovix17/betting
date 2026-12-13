@@ -32,7 +32,7 @@ def _team_key(value: str) -> str:
 
 
 _TEAM_ALIASES = {
-    "inter": {"inter", "internazionale", "intermilan", "fcinternazionalemilano"},
+    "inter": {"inter", "internazionale", "intermilan", "internazionalemilano", "fcinternazionalemilano"},
     "milan": {"milan", "acmilan"},
     "roma": {"roma", "asroma"},
     "lazio": {"lazio", "sslazio"},
