@@ -62,3 +62,12 @@ def test_auth_configuration_rejects_short_login_password(monkeypatch):
     monkeypatch.setattr(security.settings, "SESSION_SECRET", "s" * 48)
     monkeypatch.setattr(security.settings, "FRONTEND_ORIGIN", "https://example.onrender.com")
     assert not security.auth_is_configured()
+
+
+def test_signed_session_is_usable_as_bearer_for_mobile_safari(monkeypatch):
+    monkeypatch.setattr(security.settings, "SESSION_SECRET", "s" * 48)
+    now = int(time.time())
+    token = security.create_session_token(now=now)
+    assert security.verify_session_token(token, now=now)
+    assert security.verify_session_token(token, now=now + 60)
+    assert not security.verify_session_token(token, now=now + security.SESSION_MAX_AGE + 1)
