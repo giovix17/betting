@@ -328,8 +328,7 @@ class ApiFootballProvider:
             "team_statistics": team_stats,
             "recent_form": recent_form,
             "coverage": {
-                "lineups": bool(lineup_by_team),
-                "injuries": bool(injuries),
+                "lineups": len(lineup_by_team) == 2,
                 "head_to_head": bool(recent_h2h),
                 "standings": bool(standings_rows),
                 "team_statistics": bool(team_stats.get("home")) and bool(team_stats.get("away")),
