@@ -11,6 +11,15 @@ import httpx
 
 class ApiFootballProvider:
     BASE_URL = "https://v3.football.api-sports.io"
+    COMPETITION_ALIASES = {
+        "premierleague": "premierleague",
+        "bundesliga": "bundesliga",
+        "seriea": "seriea",
+        "ligue1": "ligue1",
+        "primera division": "laliga",
+        "primera division de espana": "laliga",
+        "laliga": "laliga",
+    }
     TEAM_ALIASES = {
         "internazionalemilano": "inter",
         "internazionale": "inter",
@@ -60,12 +69,19 @@ class ApiFootballProvider:
         payload = self._get("fixtures", {"date": local_date, "timezone": "Europe/Rome"})
         home = self._norm(match["home_team"])
         away = self._norm(match["away_team"])
+        raw_competition = re.sub(r"[^a-z0-9 ]+", "", unicodedata.normalize("NFKD", str(match.get("competition") or "")).lower())
+        expected_competition = self.COMPETITION_ALIASES.get(raw_competition.replace(" ", ""))
         exact = []
         for item in payload.get("response") or []:
             teams = item.get("teams") or {}
             candidate_home = self._norm((teams.get("home") or {}).get("name", ""))
             candidate_away = self._norm((teams.get("away") or {}).get("name", ""))
-            if candidate_home == home and candidate_away == away:
+            league = (item.get("league") or {}).get("name") or ""
+            candidate_competition = re.sub(r"[^a-z0-9]+", "", unicodedata.normalize("NFKD", str(league)).lower())
+            candidate_competition = self.COMPETITION_ALIASES.get(candidate_competition, candidate_competition)
+            if candidate_home == home and candidate_away == away and (
+                expected_competition is None or candidate_competition == expected_competition
+            ):
                 exact.append(item)
         if not exact:
             raise LookupError("Partita non trovata su API-Football con corrispondenza esatta delle squadre. Nessun dato è stato associato.")
