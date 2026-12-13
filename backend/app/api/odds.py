@@ -96,7 +96,7 @@ def _observation_changed(previous: OddsSnapshot | None, item: dict) -> bool:
     if abs(float(previous.odds) - float(item["odds"])) > 1e-9:
         return True
     return (
-        previous.last_update,
+        getattr(previous, "last_update", None),
         previous.bookmaker_country,
         bool(previous.is_exchange),
         previous.derived_from,
