@@ -29,9 +29,10 @@ def test_provider_reports_empty_date_range_and_requested_competitions(monkeypatc
     assert result["diagnostics"] == {
         "requested_date": "2026-12-12",
         "requested_date_to": "2026-12-18",
-        "competitions_requested": [],
-        "competition_filter": "omitted: provider plan returns all competitions available to this account",
+        "competitions_requested": ["PL", "SA"],
+        "competition_filter": "client-side allowlist: top five European domestic leagues only",
         "upstream_match_count": 0,
+        "eligible_competition_match_count": 0,
         "normalized_match_count": 0,
         "records_skipped": 0,
     }
@@ -113,3 +114,37 @@ def test_provider_normalizes_standings_and_form(monkeypatch):
     assert result["table"][0]["team"] == "Inter"
     assert result["table"][0]["form"] == "W,W,D,W,W"
     assert result["table"][0]["points"] == 38
+
+
+def test_provider_filters_out_competitions_outside_top_five_allowlist(monkeypatch):
+    payload = {"matches": [
+        {
+            "id": 101, "utcDate": "2026-12-13T19:00:00Z", "status": "SCHEDULED",
+            "homeTeam": {"name": "Inter"}, "awayTeam": {"name": "Milan"},
+            "competition": {"name": "Serie A", "code": "SA"},
+            "season": {"startDate": "2026-08-01"},
+        },
+        {
+            "id": 102, "utcDate": "2026-12-13T20:00:00Z", "status": "SCHEDULED",
+            "homeTeam": {"name": "Celtic"}, "awayTeam": {"name": "Rangers"},
+            "competition": {"name": "Scottish Premiership", "code": "SC"},
+            "season": {"startDate": "2026-08-01"},
+        },
+        {
+            "id": 103, "utcDate": "2026-12-13T21:00:00Z", "status": "SCHEDULED",
+            "homeTeam": {"name": "Real Madrid"}, "awayTeam": {"name": "Barcelona"},
+            "competition": {"name": "Champions League", "code": "CL"},
+            "season": {"startDate": "2026-08-01"},
+        },
+    ]}
+    monkeypatch.setattr(
+        "app.collectors.football_data_provider.httpx.get",
+        lambda *args, **kwargs: FakeResponse(payload),
+    )
+
+    result = FootballDataProvider("token", "SA,PL,BL1,PD,FL1").get_matches(date(2026, 12, 13))
+
+    assert [item["id"] for item in result["items"]] == [101]
+    assert result["diagnostics"]["upstream_match_count"] == 3
+    assert result["diagnostics"]["eligible_competition_match_count"] == 1
+    assert result["diagnostics"]["records_skipped"] == 2

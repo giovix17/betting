@@ -76,15 +76,56 @@ def _deduplicate_fixtures(items: list[dict]) -> tuple[list[dict], dict]:
     }
 
 
-def _persist_matches(db: Session, items: list[dict]) -> None:
-    for match_data in items:
+def _persist_matches(db: Session, items: list[dict]) -> list[dict]:
+    """Upsert by provider ID, then reconcile an existing canonical fixture identity."""
+    persisted = []
+    for original in items:
+        match_data = dict(original)
         db_values = {key: value for key, value in match_data.items() if key in {
             "id", "competition", "season", "date", "kickoff", "home_team", "away_team", "status"
         }}
         if db_values.get("kickoff") and db_values["kickoff"].tzinfo:
-            db_values["kickoff"] = db_values["kickoff"].replace(tzinfo=None)
-        db.merge(Match(**db_values))
+            db_values["kickoff"] = db_values["kickoff"].astimezone(ZoneInfo("UTC")).replace(tzinfo=None)
+
+        row = db.get(Match, int(db_values["id"]))
+        if row is None:
+            kickoff = db_values.get("kickoff")
+            if kickoff is not None:
+                candidates = (
+                    db.query(Match)
+                    .filter(
+                        Match.competition == db_values.get("competition"),
+                        Match.kickoff >= kickoff - timedelta(minutes=1),
+                        Match.kickoff <= kickoff + timedelta(minutes=1),
+                    )
+                    .all()
+                )
+                target_identity = (
+                    _fixture_text_key(db_values.get("competition")),
+                    kickoff.replace(second=0, microsecond=0),
+                    _fixture_text_key(db_values.get("home_team")),
+                    _fixture_text_key(db_values.get("away_team")),
+                )
+                row = next((candidate for candidate in candidates if _fixture_identity({
+                    "id": candidate.id,
+                    "competition": candidate.competition,
+                    "kickoff": candidate.kickoff,
+                    "home_team": candidate.home_team,
+                    "away_team": candidate.away_team,
+                }) == target_identity), None)
+
+        if row is None:
+            row = Match(**db_values)
+            db.add(row)
+        else:
+            for key, value in db_values.items():
+                if key != "id":
+                    setattr(row, key, value)
+            match_data["id"] = row.id
+        persisted.append(match_data)
+
     db.commit()
+    return persisted
 
 
 def _cached_calendar_fallback(db: Session, date_from, date_to, reason: str):
@@ -159,8 +200,7 @@ def _live_calendar(date_from, date_to, db: Session):
             return cached
         raise HTTPException(status_code=502, detail="football-data.org temporaneamente irraggiungibile e nessuna partita è presente nella cache locale.") from exc
     unique_items, quality = _deduplicate_fixtures(result.get("items") or [])
-    _persist_matches(db, unique_items)
-    result["items"] = unique_items
+    result["items"] = _persist_matches(db, unique_items)
     result["data_quality"] = quality
     return result
 

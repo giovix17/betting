@@ -1,6 +1,6 @@
 from collections import defaultdict
 from copy import deepcopy
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import math
 import threading
 import time
@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.collectors.mock_provider import MockOddsProvider
-from app.collectors.sisal_odds_feed import SisalOddsFeed
+from app.collectors.sisal_odds_feed import SisalOddsFeed, _is_top_five_league
 from app.config import settings
 from app.database.db import get_db
 from app.database.models import OddsSnapshot
@@ -36,6 +36,32 @@ def _odds_cache_key(league: str | None, markets: str, limit: int) -> tuple:
     )
 
 
+def _refresh_quote_freshness(payload: dict, now: datetime | None = None) -> dict:
+    """Recalculate quote age on every response, including cache hits."""
+    current = now or datetime.now(timezone.utc)
+    for item in payload.get("items") or []:
+        raw = item.get("last_update")
+        age_seconds = None
+        if raw:
+            try:
+                updated = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+                if updated.tzinfo is None:
+                    updated = updated.replace(tzinfo=timezone.utc)
+                age = (current - updated.astimezone(timezone.utc)).total_seconds()
+                if age >= -120:
+                    age_seconds = max(0.0, age)
+            except (TypeError, ValueError):
+                age_seconds = None
+        item["age_seconds"] = age_seconds
+        item["is_stale"] = (
+            age_seconds is None
+            or age_seconds > 900
+            or item.get("playable_it") is not True
+        )
+    payload["freshness_checked_at"] = current.isoformat()
+    return payload
+
+
 def _get_cached_odds_response(key: tuple, now: float | None = None) -> dict | None:
     current = time.monotonic() if now is None else now
     ttl = settings.ODDS_TTL
@@ -51,7 +77,7 @@ def _get_cached_odds_response(key: tuple, now: float | None = None) -> dict | No
     payload["cache_hit"] = True
     payload["cache_age_seconds"] = round(age, 1)
     payload["cache_ttl_seconds"] = ttl
-    return payload
+    return _refresh_quote_freshness(payload)
 
 
 def _store_odds_response(key: tuple, payload: dict, now: float | None = None) -> None:
@@ -70,11 +96,13 @@ def _observation_changed(previous: OddsSnapshot | None, item: dict) -> bool:
     if abs(float(previous.odds) - float(item["odds"])) > 1e-9:
         return True
     return (
+        getattr(previous, "last_update", None),
         previous.bookmaker_country,
         bool(previous.is_exchange),
         previous.derived_from,
         bool(previous.playable_it),
     ) != (
+        item.get("last_update"),
         item.get("bookmaker_country"),
         bool(item.get("is_exchange", False)),
         item.get("derived_from"),
@@ -122,13 +150,33 @@ def _normalize_1x2_selection(selection: str) -> str | None:
     return aliases.get(normalized)
 
 
+def _snapshot_is_current(row, now: datetime | None = None) -> bool:
+    """Stored freshness flags expire; re-check the provider timestamp at read time."""
+    if row.bookmaker != "sisal" or row.playable_it is not True or row.is_stale is not False or not row.last_update:
+        return False
+    current = now or datetime.now(timezone.utc)
+    try:
+        updated = datetime.fromisoformat(str(row.last_update).replace("Z", "+00:00"))
+        if updated.tzinfo is None:
+            updated = updated.replace(tzinfo=timezone.utc)
+        age = (current - updated.astimezone(timezone.utc)).total_seconds()
+    except (TypeError, ValueError):
+        return False
+    return -120 <= age <= 900
+
 def _build_market_analytics(rows):
     """Compare only complete 1X2 books; never infer missing outcomes or prices."""
     latest_by_key = {}
     for row in sorted(rows, key=lambda item: item.fetched_at or datetime.min, reverse=True):
         selection = _normalize_1x2_selection(row.selection)
         market = str(row.market or "").strip().lower()
-        if selection is None or market not in {"1x2", "h2h", "match_winner"}:
+        if (
+            selection is None
+            or market not in {"1x2", "h2h", "match_winner"}
+            or str(row.bookmaker or "").lower() != "sisal"
+            or row.playable_it is not True
+            or not _snapshot_is_current(row)
+        ):
             continue
         key = (row.event_id, row.league, row.market, row.line, row.bookmaker, selection)
         latest_by_key.setdefault(key, row)
@@ -208,15 +256,17 @@ def get_odds_analytics_overview(
     since = datetime.utcnow() - timedelta(hours=hours)
     rows = (
         db.query(OddsSnapshot)
-        .filter(OddsSnapshot.fetched_at >= since)
+        .filter(OddsSnapshot.fetched_at >= since, OddsSnapshot.bookmaker == "sisal")
         .order_by(OddsSnapshot.fetched_at.desc())
         .limit(10000)
         .all()
     )
+    rows = [row for row in rows if _is_top_five_league(row.league)]
     markets = _build_market_analytics(rows)
     event_ids = {row.event_id for row in rows}
     bookmakers = {row.bookmaker for row in rows}
-    stale = sum(1 for row in rows if row.is_stale or row.age_seconds is None)
+    fresh = sum(1 for row in rows if _snapshot_is_current(row))
+    stale = len(rows) - fresh
     latest = max((row.fetched_at for row in rows if row.fetched_at), default=None)
     return {
         "window_hours": hours,
@@ -226,7 +276,7 @@ def get_odds_analytics_overview(
         "events_observed": len(event_ids),
         "bookmakers_observed": len(bookmakers),
         "stale_quotes": stale,
-        "fresh_quotes": len(rows) - stale,
+        "fresh_quotes": fresh,
         "complete_1x2_markets": len(markets),
         "markets": markets,
         "methodology": "Overround and no-vig probabilities are calculated only for complete HOME/DRAW/AWAY triples from the same bookmaker and market snapshot window. No missing price is inferred. Best prices are compared only among complete books. Stored snapshots are observations, not guaranteed currently executable prices.",
@@ -271,6 +321,7 @@ def get_sisal_odds_board(
 
     fetched_at = datetime.utcnow()
     items = result["items"]
+    result["items"] = items = _refresh_quote_freshness(result).get("items", items)
     event_ids = {str(item.get("event_id")) for item in items if item.get("event_id")}
     latest_by_key = {}
     if event_ids:
@@ -341,7 +392,7 @@ def get_sisal_odds_board(
     result["cache_age_seconds"] = 0
     result["cache_ttl_seconds"] = settings.ODDS_TTL
     _store_odds_response(cache_key, result)
-    return result
+    return _refresh_quote_freshness(result)
 
 
 @router.get("/history/{event_id}")

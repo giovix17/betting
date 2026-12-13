@@ -6,6 +6,8 @@ redistribute odds or value signals to other users without the required licence.
 """
 from datetime import datetime, timedelta, timezone
 import math
+import re
+import unicodedata
 
 import httpx
 
@@ -53,6 +55,30 @@ def _safe_line(value):
         return parsed if math.isfinite(parsed) else None
     except (TypeError, ValueError):
         return None
+
+
+_TOP_FIVE_LEAGUE_KEYS = {
+    "seriea", "italyseriea", "italianseriea", "serieaitaly", "itseriea", "ita1", "sa",
+    "premierleague", "englandpremierleague", "englishpremierleague", "premierleagueengland", "engpremierleague", "eng1", "epl", "pl",
+    "bundesliga", "germanybundesliga", "bundesligagermany", "gerbundesliga", "ger1", "bl1",
+    "laliga", "spainlaliga", "laligaspain", "esplaliga", "esp1", "primeradivision", "primeradivisionspain", "pd",
+    "ligue1", "franceligue1", "ligue1france", "fraligue1", "fra1", "fl1",
+}
+
+
+def _is_top_five_league(value: str | None) -> bool:
+    normalized = unicodedata.normalize("NFKD", str(value or ""))
+    normalized = "".join(ch for ch in normalized if not unicodedata.combining(ch)).lower()
+    key = re.sub(r"[^a-z0-9]", "", normalized)
+    return key in _TOP_FIVE_LEAGUE_KEYS
+
+
+def _as_bool(value) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return value == 1
+    return str(value or "").strip().lower() in {"1", "true", "yes", "y", "on"}
 
 
 class SisalOddsFeed:
@@ -105,11 +131,15 @@ class SisalOddsFeed:
         requested_books = {value.strip().lower() for value in self.bookmakers.split(",") if value.strip()}
 
         for row in payload.get("odds", []):
-            if not row.get("event_id"):
+            if not row.get("event_id") or not _is_top_five_league(row.get("league")):
                 continue
             for book in row.get("bookmakers", []):
                 book_key = str(book.get("key", "")).strip().lower()
                 if book_key not in requested_books:
+                    continue
+                playable_it = _as_bool(book.get("playable_it"))
+                country = str(book.get("country") or "").strip().upper()
+                if not playable_it or (country and country not in {"IT", "ITALY"}):
                     continue
                 suspended = {str(value).upper() for value in book.get("suspended", [])}
                 last_update = book.get("last_update")
@@ -151,12 +181,12 @@ class SisalOddsFeed:
                         "bookmaker": book_key,
                         "bookmaker_family": book.get("family"),
                         "bookmaker_country": book.get("country"),
-                        "is_exchange": bool(book.get("is_exchange", False)),
+                        "is_exchange": _as_bool(book.get("is_exchange", False)),
                         "derived_from": book.get("derived_from"),
                         "last_update": last_update,
                         "age_seconds": age_seconds,
                         "is_stale": is_stale,
-                        "playable_it": bool(book.get("playable_it", False)),
+                        "playable_it": playable_it,
                         "source": "odss-api.com",
                     }
                     identity = (item["event_id"], item["bookmaker"], item["market"], item["line"], item["selection"])

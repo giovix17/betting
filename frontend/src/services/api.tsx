@@ -63,13 +63,13 @@ const attachSession = (client: AxiosInstance) => {
     return config;
   });
 };
-const api = axios.create({ baseURL: apiBaseUrl, timeout: 25000, withCredentials: true });
-const authApi = axios.create({ baseURL: apiOrigin, timeout: 20000, withCredentials: true });
+const api = axios.create({ baseURL: apiBaseUrl, timeout: 60000, withCredentials: true });
+const authApi = axios.create({ baseURL: apiOrigin, timeout: 60000, withCredentials: true });
 attachSession(api);
 attachSession(authApi);
 // /health is public and does not need a session cookie. Keeping this probe
 // credential-free avoids unnecessary credentialed-CORS coupling.
-const healthApi = axios.create({ baseURL: apiOrigin, timeout: 10000, withCredentials: false });
+const healthApi = axios.create({ baseURL: apiOrigin, timeout: 60000, withCredentials: false });
 
 export const login = async (password: string) => {
   if (isDemoMode) return demoResponse({ authenticated: true });

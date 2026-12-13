@@ -69,3 +69,27 @@ def test_fixture_identity_requires_complete_event_identity():
     from app.api.matches import _fixture_identity
 
     assert _fixture_identity({"id": 1, "competition": "Serie A", "kickoff": None, "home_team": "Roma", "away_team": "Milan"}) is None
+
+
+def test_persist_matches_reuses_existing_database_identity_when_provider_id_changes():
+    from app.api.matches import _persist_matches
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    kickoff = datetime(2026, 12, 14, 19, 45)
+    with Session(engine) as db:
+        db.add(Match(
+            id=101, competition="Serie A", season="2026", kickoff=kickoff,
+            home_team="Roma", away_team="Milan", status="scheduled",
+        ))
+        db.commit()
+
+        result = _persist_matches(db, [{
+            "id": 202, "competition": "Serie A", "season": "2026",
+            "kickoff": kickoff, "home_team": "roma", "away_team": "Milan",
+            "status": "scheduled",
+        }])
+
+        assert result[0]["id"] == 101
+        assert db.query(Match).count() == 1
+    engine.dispose()

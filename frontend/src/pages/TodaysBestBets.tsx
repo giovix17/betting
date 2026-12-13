@@ -6,12 +6,23 @@ type Quote = {
   commence_time?: string; league?: string; market?: string; line?: number | null;
   selection?: string; odds?: number; bookmaker?: string; last_update?: string;
   age_seconds?: number | null; is_stale?: boolean; playable_it?: boolean;
-  source?: string; fetched_at?: string;
+  source?: string; fetched_at?: string; bookmaker_country?: string; scope?: string; period?: string;
 };
 type BoardResponse = { items?: Quote[]; returned?: number; fetched_at?: string; source?: string; mock?: boolean; license_notice?: string; rate_limit_remaining?: string | null };
 type MarketFilter = 'ALL' | '1X2' | 'TOTALS' | 'BTTS';
-type AnalysisProfile = 'ALL' | 'PRUDENT' | 'BALANCED' | 'INTERESTING' | 'HIGH' | 'AVOID';
+type AnalysisProfile = 'ALL' | 'PRUDENT' | 'BALANCED' | 'INTERESTING' | 'HIGH' | 'EXTREME' | 'AVOID';
 type MarketRow = Quote & { fairProbability: number | null; fairOdds: number | null; bestOdds: number | null; bestBookmaker: string | null; bookmakerCount: number };
+
+const isTopFiveLeague = (value?: string) => {
+  const key = (value || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  return new Set([
+    'seriea', 'italyseriea', 'italianseriea', 'serieaitaly', 'itseriea', 'ita1', 'sa',
+    'premierleague', 'englandpremierleague', 'englishpremierleague', 'premierleagueengland', 'engpremierleague', 'eng1', 'epl', 'pl',
+    'bundesliga', 'germanybundesliga', 'bundesligagermany', 'gerbundesliga', 'ger1', 'bl1',
+    'laliga', 'spainlaliga', 'laligaspain', 'esplaliga', 'esp1', 'primeradivision', 'primeradivisionspain', 'pd',
+    'ligue1', 'franceligue1', 'ligue1france', 'fraligue1', 'fra1', 'fl1',
+  ]).has(key);
+};
 
 const marketType = (value: string) => {
   const v = (value || '').toLowerCase().replace(/[\s_-]+/g, '');
@@ -102,7 +113,6 @@ const TodaysBestBets = () => {
   const [maxOdds, setMaxOdds] = useState('');
   const [completeOnly, setCompleteOnly] = useState(false);
   const [profile, setProfile] = useState<AnalysisProfile>('ALL');
-  const [bookmaker, setBookmaker] = useState('ALL');
   const [lastRefresh, setLastRefresh] = useState('');
   const refresh = useCallback(async () => {
     setLoading(true); setError('');
@@ -118,8 +128,10 @@ const TodaysBestBets = () => {
   const rows = useMemo<MarketRow[]>(() => {
     // Strict identity: records without provider event ID or kickoff are excluded.
     const all = (board?.items || []).filter(item =>
-      Boolean(item.event_id && item.commence_time) && Boolean(item.bookmaker?.trim()) &&
-      item.playable_it === true && item.is_stale !== true &&
+      Boolean(item.event_id && item.commence_time) && item.bookmaker?.toLowerCase() === 'sisal' &&
+      isTopFiveLeague(item.league) && item.playable_it === true && item.is_stale === false &&
+      (!item.bookmaker_country || ['IT', 'ITALY'].includes(item.bookmaker_country.toUpperCase())) &&
+      (!item.scope || item.scope === 'match') && (!item.period || item.period === 'full_time') &&
       item.age_seconds !== null && item.age_seconds !== undefined && item.age_seconds <= 900 &&
       typeof item.odds === 'number' && Number.isFinite(item.odds) && item.odds > 1
     );
@@ -144,9 +156,9 @@ const TodaysBestBets = () => {
     if (profile === 'PRUDENT') result = result.filter(item => (item.odds ?? 0) <= 1.60);
     if (profile === 'BALANCED') result = result.filter(item => (item.odds ?? 0) > 1.60 && (item.odds ?? 0) <= 2.50);
     if (profile === 'INTERESTING') result = result.filter(item => (item.odds ?? 0) > 2.50 && (item.odds ?? 0) <= 4.00);
-    if (profile === 'HIGH') result = result.filter(item => (item.odds ?? 0) > 4.00);
+    if (profile === 'HIGH') result = result.filter(item => (item.odds ?? 0) > 4.00 && (item.odds ?? 0) <= 6.00);
+    if (profile === 'EXTREME') result = result.filter(item => (item.odds ?? 0) > 6.00);
     if (profile === 'AVOID') result = result.filter(item => item.fairProbability === null);
-    if (bookmaker !== 'ALL') result = result.filter(item => item.bookmaker === bookmaker);
     if (filter !== 'ALL') result = result.filter(item => marketType(item.market || '') === filter);
     if (competition !== 'ALL') result = result.filter(item => item.league === competition);
     if (search.trim()) result = result.filter(item => [item.event, item.home_team, item.away_team, item.league].join(' ').toLowerCase().includes(search.toLowerCase()));
@@ -157,11 +169,10 @@ const TodaysBestBets = () => {
     if (completeOnly) result = result.filter(item => item.fairProbability !== null);
     result.sort((a,b) => sort === 'ODDS' ? (b.odds || 0) - (a.odds || 0) : sort === 'FRESH' ? (a.age_seconds ?? Infinity) - (b.age_seconds ?? Infinity) : new Date(a.commence_time || 0).getTime() - new Date(b.commence_time || 0).getTime());
     return result;
-  }, [board, filter, search, sort, competition, minOdds, maxOdds, completeOnly, profile, bookmaker]);
-  const competitions = useMemo(() => Array.from(new Set((board?.items || []).map(item => item.league).filter((value): value is string => Boolean(value)))).sort((a,b) => a.localeCompare(b, 'it')), [board]);
-  const bookmakers = useMemo(() => Array.from(new Set((board?.items || []).map(item => item.bookmaker).filter((value): value is string => Boolean(value)))).sort((a,b) => a.localeCompare(b, 'it')), [board]);
+  }, [board, filter, search, sort, competition, minOdds, maxOdds, completeOnly, profile]);
+  const competitions = useMemo(() => Array.from(new Set((board?.items || []).filter(item => item.bookmaker?.toLowerCase() === 'sisal' && isTopFiveLeague(item.league)).map(item => item.league).filter((value): value is string => Boolean(value)))).sort((a,b) => a.localeCompare(b, 'it')), [board]);
   const invalidRange = minOdds.trim() !== '' && maxOdds.trim() !== '' && Number(minOdds) > Number(maxOdds);
-  const rejectedRecords = (board?.items || []).filter(item => !item.event_id || !item.commence_time || item.is_stale === true || item.age_seconds === null || item.age_seconds === undefined || item.age_seconds > 900 || item.playable_it !== true).length;
+  const rejectedRecords = (board?.items || []).filter(item => !item.event_id || !item.commence_time || item.bookmaker?.toLowerCase() !== 'sisal' || !isTopFiveLeague(item.league) || item.is_stale !== false || item.age_seconds === null || item.age_seconds === undefined || item.age_seconds > 900 || item.playable_it !== true || (item.bookmaker_country && !['IT', 'ITALY'].includes(item.bookmaker_country.toUpperCase()))).length;
   const events = new Set(rows.map(item => eventKey(item))).size;
   const completeMarkets = new Set(rows.filter(item => item.fairProbability !== null).map(item => marketGroupKey(item))).size;
   const fmtPct = (value: number | null) => value === null ? 'Non calcolabile' : `${(value * 100).toFixed(1)}%`;
@@ -176,7 +187,7 @@ const TodaysBestBets = () => {
       </div>
       <div className="relative mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[
-          ['Quote osservate', rows.length.toString(), 'feed aggregato · flag Italia · max 15 min'],
+          ['Quote osservate', rows.length.toString(), 'Sisal · top 5 · flag Italia · max 15 min'],
           ['Partite coperte', events.toString(), 'Eventi con almeno una quota valida'],
           ['Mercati completi', completeMarkets.toString(), 'Mercati con tutti gli esiti univoci'],
           ['Ultima lettura', lastRefresh || '—', board?.fetched_at ? fmtTime(board.fetched_at) : 'Sincronizzazione manuale']
@@ -195,21 +206,20 @@ const TodaysBestBets = () => {
         <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Profili di esplorazione · fasce quota indicative</p>
         <div className="mt-2 flex flex-wrap gap-2">
           {([
-            ['ALL','Tutte'],['PRUDENT','Prudente · ≤1,60'],['BALANCED','Equilibrato · 1,61–2,50'],
-            ['INTERESTING','Quota interessante · 2,51–4,00'],['HIGH','Quota alta · >4,00'],['AVOID','Da evitare · mercato incompleto']
+            ['ALL','Tutte'],['PRUDENT','Quote basse · ≤1,60'],['BALANCED','Quote medie · 1,61–2,50'],
+            ['INTERESTING','Quote medio-alte · 2,51–4,00'],['HIGH','Quote alte · 4,01–6,00'],['EXTREME','Quota pazza · >6,00'],['AVOID','Non valutabili · mercato incompleto']
           ] as [AnalysisProfile,string][]).map(([value,label]) => <button key={value} onClick={() => setProfile(value)} className={'rounded-lg border px-3 py-2 text-xs transition ' + (profile === value ? 'border-cyan-500/60 bg-cyan-500/10 text-cyan-200' : 'border-slate-700 text-slate-400 hover:border-slate-500')}>{label}</button>)}
         </div>
-        <p className="mt-2 text-xs text-slate-500">Le fasce classificano soltanto il prezzo decimale: non rappresentano probabilità, sicurezza o consigli di puntata. “Da evitare” raccoglie mercati per cui non è calcolabile una probabilità no-vig completa.</p>
+        <p className="mt-2 text-xs text-slate-500">Le fasce classificano soltanto il prezzo decimale: non rappresentano probabilità, sicurezza o consigli di puntata. “Non valutabili” raccoglie mercati per cui non è calcolabile una probabilità no-vig completa.</p>
       </div>
-      <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
         <input aria-label="Cerca squadra, partita o competizione" className="field-input" value={search} onChange={event => setSearch(event.target.value)} placeholder="Cerca squadra o partita…" />
-        <select aria-label="Filtra bookmaker" className="field-input" value={bookmaker} onChange={event => setBookmaker(event.target.value)}><option value="ALL">Tutti gli operatori</option>{bookmakers.map(value => <option key={value} value={value}>{value}</option>)}</select>
         <select aria-label="Filtra competizione" className="field-input" value={competition} onChange={event => setCompetition(event.target.value)}><option value="ALL">Tutte le competizioni</option>{competitions.map(value => <option key={value} value={value}>{value}</option>)}</select>
         <select aria-label="Filtra mercato" className="field-input" value={filter} onChange={event => setFilter(event.target.value as MarketFilter)}><option value="ALL">Tutti i mercati</option><option value="1X2">1X2</option><option value="TOTALS">Over / Under</option><option value="BTTS">Goal / No Goal</option></select>
         <select aria-label="Ordina quote" className="field-input" value={sort} onChange={event => setSort(event.target.value as typeof sort)}><option value="KICKOFF">Ordina: orario</option><option value="ODDS">Ordina: quota più alta</option><option value="FRESH">Ordina: più recenti</option></select>
         <div className="grid grid-cols-2 gap-2"><input aria-label="Quota minima" className="field-input min-w-0" type="number" min="1.01" step="0.01" value={minOdds} onChange={event => setMinOdds(event.target.value)} placeholder="Quota min."/><input aria-label="Quota massima" className="field-input min-w-0" type="number" min="1.01" step="0.01" value={maxOdds} onChange={event => setMaxOdds(event.target.value)} placeholder="Quota max."/></div>
       </div>
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-3"><label className="flex cursor-pointer items-center gap-2 text-xs text-slate-400"><input type="checkbox" checked={completeOnly} onChange={event => setCompleteOnly(event.target.checked)} className="h-4 w-4 accent-cyan-500"/> Mostra solo mercati completi (no-vig calcolabile)</label><button onClick={() => { setSearch(''); setCompetition('ALL'); setFilter('ALL'); setSort('KICKOFF'); setMinOdds(''); setMaxOdds(''); setCompleteOnly(false); setProfile('ALL'); setBookmaker('ALL'); }} className="text-xs font-semibold text-cyan-300 hover:text-cyan-200">Azzera filtri</button></div>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3"><label className="flex cursor-pointer items-center gap-2 text-xs text-slate-400"><input type="checkbox" checked={completeOnly} onChange={event => setCompleteOnly(event.target.checked)} className="h-4 w-4 accent-cyan-500"/> Mostra solo mercati completi (no-vig calcolabile)</label><button onClick={() => { setSearch(''); setCompetition('ALL'); setFilter('ALL'); setSort('KICKOFF'); setMinOdds(''); setMaxOdds(''); setCompleteOnly(false); setProfile('ALL'); }} className="text-xs font-semibold text-cyan-300 hover:text-cyan-200">Azzera filtri</button></div>
       {invalidRange && <p role="alert" className="mt-3 text-xs text-amber-300">La quota minima non può essere superiore alla quota massima.</p>}
       <div className="mt-4 space-y-3">
         {rows.map((item,index) => <article key={`${eventKey(item)}-${item.bookmaker}-${item.market}-${normalizedLine(item)}-${normalizeSelection(item.selection)}-${index}`} className="rounded-2xl border border-slate-800 bg-slate-950/60 p-4 transition hover:border-slate-600">
@@ -222,7 +232,7 @@ const TodaysBestBets = () => {
           </div>
           <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-2 lg:grid-cols-5">
             <div className="rounded-xl bg-slate-900 p-3"><p className="text-[10px] uppercase text-slate-500">Prob. no-vig</p><p className="mt-1 text-sm font-semibold text-slate-200">{fmtPct(item.fairProbability)}</p></div>
-            <div className="rounded-xl bg-slate-900 p-3"><p className="text-[10px] uppercase text-slate-500">Quota equa mercato</p><p className="mt-1 text-sm font-semibold text-slate-200">{item.fairOdds !== null ? item.fairOdds.toFixed(2) : '—'}</p></div><div className="rounded-xl bg-slate-900 p-3"><p className="text-[10px] uppercase text-slate-500">Miglior quota nel feed</p><p className="mt-1 text-sm font-semibold text-cyan-200">{item.bestOdds !== null ? item.bestOdds.toFixed(2) : '—'}</p><p className="text-[10px] text-slate-500">{item.bestBookmaker || '—'} · {item.bookmakerCount} operatori</p></div>
+            <div className="rounded-xl bg-slate-900 p-3"><p className="text-[10px] uppercase text-slate-500">Quota equa mercato</p><p className="mt-1 text-sm font-semibold text-slate-200">{item.fairOdds !== null ? item.fairOdds.toFixed(2) : '—'}</p></div><div className="rounded-xl bg-slate-900 p-3"><p className="text-[10px] uppercase text-slate-500">Quota Sisal osservata</p><p className="mt-1 text-sm font-semibold text-cyan-200">{item.bestOdds !== null ? item.bestOdds.toFixed(2) : '—'}</p><p className="text-[10px] text-slate-500">{item.bestBookmaker || '—'} · {item.bookmakerCount} {item.bookmakerCount === 1 ? 'operatore' : 'operatori'}</p></div>
             <div className="rounded-xl bg-slate-900 p-3"><p className="text-[10px] uppercase text-slate-500">Vantaggio modello</p><p className="mt-1 text-sm font-semibold text-amber-300">Non disponibile</p></div>
             <div className="rounded-xl bg-slate-900 p-3"><p className="text-[10px] uppercase text-slate-500">Affidabilità</p><p className="mt-1 text-sm font-semibold text-amber-300">Non validata</p></div>
           </div>
@@ -232,7 +242,7 @@ const TodaysBestBets = () => {
       </div>
     </section>
     <section className="grid gap-4 lg:grid-cols-2">
-      <div className="panel"><h2 className="section-title">Controllo qualità del feed</h2><p className="mt-3 text-sm text-slate-400">{rejectedRecords} record esclusi per identità incompleta, flag Italia assente o quota non aggiornata. Nessun record escluso viene promosso come opportunità.</p><p className="mt-2 text-xs text-slate-500">Operatori effettivamente restituiti: {bookmakers.join(', ') || 'nessuno'}. Il confronto multi-bookmaker si attiva solo se il provider restituisce più operatori nel piano e nella configurazione correnti.</p></div><div className="panel"><h2 className="section-title">Perché una quota può non essere confrontabile</h2><ul className="mt-3 space-y-2 text-sm text-slate-400"><li>• Quota assente, sospesa, non giocabile in Italia o più vecchia di 15 minuti.</li><li>• Manca almeno un esito necessario al calcolo no-vig.</li><li>• Esiti duplicati o non riconosciuti: il mercato viene escluso dal calcolo.</li><li>• Evento, bookmaker, mercato o linea non coincidono.</li><li>• Probabilità del modello non calibrata o dati statistici insufficienti.</li></ul></div>
+      <div className="panel"><h2 className="section-title">Controllo qualità del feed</h2><p className="mt-3 text-sm text-slate-400">{rejectedRecords} record esclusi per identità incompleta, bookmaker fuori perimetro, campionato non incluso, flag Italia assente o quota non aggiornata. Nessun record escluso viene promosso come opportunità.</p><p className="mt-2 text-xs text-slate-500">Perimetro attuale: Sisal e i cinque principali campionati. Il confronto con altri operatori resta disattivato finché non viene autorizzato e configurato un provider aggiuntivo.</p></div><div className="panel"><h2 className="section-title">Perché una quota può non essere confrontabile</h2><ul className="mt-3 space-y-2 text-sm text-slate-400"><li>• Quota assente, sospesa, non giocabile in Italia o più vecchia di 15 minuti.</li><li>• Manca almeno un esito necessario al calcolo no-vig.</li><li>• Esiti duplicati o non riconosciuti: il mercato viene escluso dal calcolo.</li><li>• Evento, bookmaker, mercato o linea non coincidono.</li><li>• Probabilità del modello non calibrata o dati statistici insufficienti.</li></ul></div>
       <div className="panel"><h2 className="section-title">Storico e rendimento</h2><p className="mt-3 text-sm leading-6 text-slate-400">Lo storico delle analisi dovrà registrare selezioni prima del calcio d'inizio, con quota, timestamp e stake immutabili. Ogni esito dovrà essere verificato. Al momento non esistono segnali calibrati da registrare: mostrare un ROI ora sarebbe fuorviante.</p><div className="mt-4 grid grid-cols-3 gap-2">{[['Vinte','—'],['Perse','—'],['ROI','—']].map(([label,value])=><div key={label} className="rounded-xl bg-slate-950 p-3"><p className="text-xs text-slate-500">{label}</p><p className="mt-1 text-lg font-semibold text-slate-300">{value}</p></div>)}</div></div>
     </section>
     <p className="text-xs leading-5 text-slate-600">Fonte quote: ODSS API e operatori effettivamente restituiti dal feed, con filtro Italia. La licenza Free è per analisi personale interna: non redistribuire prezzi o segnali a terzi. Le scommesse comportano rischio di perdita.</p>

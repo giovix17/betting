@@ -22,7 +22,7 @@ class Settings(BaseSettings):
     SESSION_SECRET: Optional[str] = None
     DATA_MODE: Literal["DISABLED", "MOCK", "LIVE"] = "DISABLED"
     FOOTBALL_DATA_API_KEY: Optional[str] = None
-    FOOTBALL_DATA_COMPETITIONS: str = "SA,PL,BL1,PD,FL1,CL"
+    FOOTBALL_DATA_COMPETITIONS: str = "SA,PL,BL1,PD,FL1"
     API_FOOTBALL_KEY: Optional[str] = None
     ODDS_API_KEY: Optional[str] = None
     ODDS_API_BOOKMAKERS: str = "sisal"
@@ -47,7 +47,7 @@ class Settings(BaseSettings):
     MIN_VALUE_SCORE: int = Field(default=70, ge=0, le=100)
     MIN_CONFIDENCE: int = Field(default=70, ge=0, le=100)
     MAX_RISK: int = Field(default=7, ge=1, le=10)
-    ODDS_TTL: int = Field(default=14_400, ge=15, le=86_400)
+    ODDS_TTL: int = Field(default=120, ge=15, le=86_400)
 
 
 settings = Settings()
