@@ -63,6 +63,14 @@ def _canonical_team(value: str) -> str:
     return key
 
 
+def _resolve_model_team(team_name: str, fitted_teams: dict) -> str | None:
+    """Resolve only exact or unique curated aliases; ambiguous mappings are rejected."""
+    if team_name in fitted_teams:
+        return team_name
+    canonical = _canonical_team(team_name)
+    candidates = [name for name in fitted_teams if _canonical_team(name) == canonical]
+    return candidates[0] if len(candidates) == 1 else None
+
 def _event_matches(home_team: str, away_team: str, event_label: str) -> bool:
     """Match an event only when both normalized participants match in home-away order."""
     label = str(event_label or "").strip()
@@ -110,16 +118,17 @@ def research_evaluation(match_id: int, db: Session = Depends(get_db)):
         }
 
     fitted = json.loads(model_run.model_json)
-    try:
-        probabilities = predict_match_probabilities(fitted, match.home_team, match.away_team)
-    except KeyError:
+    model_home = _resolve_model_team(match.home_team, fitted.get("teams", {}))
+    model_away = _resolve_model_team(match.away_team, fitted.get("teams", {}))
+    if not model_home or not model_away or model_home == model_away:
         return {
             "status": "TEAM_MAPPING_UNAVAILABLE",
             "model_run_id": model_run.id,
-            "message": "Una o entrambe le squadre non coincidono esattamente con il dataset storico. Nessuna corrispondenza approssimativa viene forzata.",
+            "message": "Una o entrambe le squadre non hanno una corrispondenza esatta o univoca nel dataset storico. Nessun abbinamento approssimativo viene forzato.",
             "probabilities": None,
             "market_comparison": [],
         }
+    probabilities = predict_match_probabilities(fitted, model_home, model_away)
 
     market_rows = []
     if match.kickoff:
@@ -137,7 +146,6 @@ def research_evaluation(match_id: int, db: Session = Depends(get_db)):
             .limit(5000)
             .all()
         )
-        home_key, away_key = _team_key(match.home_team), _team_key(match.away_team)
         best = {}
         for quote in candidates:
             observed_at = quote.fetched_at
