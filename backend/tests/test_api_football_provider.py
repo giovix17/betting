@@ -177,3 +177,49 @@ def test_find_fixture_matches_parma_fiorentina_with_calendar_provider_names(monk
     })
 
     assert found["fixture"]["id"] == 5584931
+
+
+
+def test_api_football_errors_preserve_endpoint_and_provider_reason(monkeypatch):
+    provider = ApiFootballProvider("not-a-real-key")
+
+    class Response:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"errors": {"plan": "Free plans do not have access to this season."}}
+
+    monkeypatch.setattr("app.collectors.api_football_provider.httpx.get", lambda *args, **kwargs: Response())
+
+    try:
+        provider._get("fixtures", {"date": "2026-12-13", "timezone": "Europe/Rome"})
+    except ValueError as exc:
+        message = str(exc)
+        assert "fixtures" in message
+        assert "date=2026-12-13" in message
+        assert "Free plans do not have access to this season." in message
+    else:
+        raise AssertionError("Provider errors must be surfaced with their diagnostic")
+
+
+def test_api_football_error_diagnostic_does_not_expose_api_key(monkeypatch):
+    secret = "top-secret-test-key"
+    provider = ApiFootballProvider(secret)
+
+    class Response:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"errors": {"token": "Invalid token"}}
+
+    monkeypatch.setattr("app.collectors.api_football_provider.httpx.get", lambda *args, **kwargs: Response())
+
+    try:
+        provider._get("fixtures", {"date": "2026-12-13"})
+    except ValueError as exc:
+        assert secret not in str(exc)
+        assert "Invalid token" in str(exc)
+    else:
+        raise AssertionError("Provider errors must be surfaced")
