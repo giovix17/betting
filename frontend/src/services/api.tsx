@@ -84,6 +84,7 @@ export const logout = async () => {
   finally { writeSessionToken(null); }
 };
 export const getHealth = () => isDemoMode ? demoResponse({ status: 'ok', authentication_configured: true, data_mode: 'DEMO', live_match_provider: false, live_odds_provider: false, value_scanner_enabled: false, dixon_coles_fitted: false }) : healthApi.get('/health');
+export const getReadiness = () => isDemoMode ? demoResponse({ status: 'demo', database: 'not_checked' }) : healthApi.get('/ready');
 export const getDataStatus = () => isDemoMode ? demoResponse({ data_mode: 'DEMO', providers: {}, stored_data: { matches: 0, historical_matches: 0, odds_snapshots_total: 0, odds_snapshots_last_24h: 0, odds_snapshots_marked_stale: 0, odds_sources: [] }, capabilities: { provider_reachability_verified: false, value_scanner_enabled: false, bet_builder_enabled: false, model_predictions_validated: false, note: 'La preview usa dati sintetici e non interroga provider live.' }, warnings: ['Modalità preview: i dati sintetici non rappresentano partite o quote reali.'] }) : api.get('/operations/data-status');
 export const probeLiveData = () => isDemoMode ? demoUnavailable() : api.post('/operations/probe', null, { timeout: 90000 });
 export const getTodayMatches = () => isDemoMode ? demoResponse({ items: demoMatches, data_mode: 'DEMO', warning: 'PREVIEW: calendario e squadre sintetici, non sono eventi reali.' }) : api.get('/matches/today');
