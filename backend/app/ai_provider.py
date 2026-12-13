@@ -64,6 +64,10 @@ def provider_status(db: Session | None = None) -> dict:
     configured["gemini"]["callable"] = False
     configured["gemini"]["free_tier_note"] = "Disabilitato intenzionalmente: non viene chiamato per garantire l'assenza di addebiti anche se il progetto Google ha billing attivo."
     configured["openrouter"]["callable"] = active is not None
+    try:
+        daily_requests_used = _usage_count(db)
+    except Exception as exc:
+        raise AIProviderError("Impossibile leggere il contatore AI persistente dal database.", 503) from exc
     return {
         "enabled": active is not None,
         "selection": selected,
@@ -71,7 +75,7 @@ def provider_status(db: Session | None = None) -> dict:
         "providers": configured,
         "daily_request_limit": settings.AI_DAILY_REQUEST_LIMIT,
         "context_limit_chars": settings.AI_MAX_CONTEXT_CHARS,
-        "daily_requests_used": _usage_count(db),
+        "daily_requests_used": daily_requests_used,
         "fallback_enabled": False,
         "notice": "L'AI interpreta esclusivamente il contesto fornito: non verifica autonomamente notizie, formazioni, quote o risultati e non produce pronostici o probabilità.",
     }
