@@ -1,4 +1,4 @@
-import axios from 'axios';
+import axios, { AxiosInstance } from 'axios';
 
 
 export const isDemoMode = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('demo') === '1';
@@ -56,7 +56,7 @@ const writeSessionToken = (token?: string | null) => {
     else window.sessionStorage.removeItem(SESSION_TOKEN_KEY);
   } catch { /* Private browsing may disable storage; the HttpOnly cookie remains a fallback. */ }
 };
-const attachSession = (client: typeof axios) => {
+const attachSession = (client: AxiosInstance) => {
   client.interceptors.request.use(config => {
     const token = readSessionToken();
     if (token) config.headers.set('Authorization', `Bearer ${token}`);
