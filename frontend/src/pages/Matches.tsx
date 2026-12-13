@@ -108,12 +108,41 @@ const QuoteCell = ({ label, quote }: { label: string; quote: OutcomeQuote | null
   </div>
 );
 
+const exportMatchesCsv = (matches: MatchItem[], odds: OddsItem[]) => {
+  const columns = ['data_ora_italiana', 'competizione', 'squadra_casa', 'squadra_trasferta', 'stato', 'quota_1', 'bookmaker_1', 'quota_x', 'bookmaker_x', 'quota_2', 'bookmaker_2'];
+  const escapeCsv = (value: unknown) => {
+    const raw = String(value ?? '');
+    const safe = ['=', '+', '-', '@', '\t', '\r'].includes(raw.charAt(0)) ? "'" + raw : raw;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
+  const rows = matches.map(match => {
+    const quotes = findQuotes(match, odds);
+    return [
+      match.kickoff ? new Date(match.kickoff).toLocaleString('it-IT', { timeZone: ITALY_TZ }) : '',
+      match.competition ?? '', match.home_team, match.away_team, statusLabel(match.status),
+      quotes.HOME?.odds ?? '', quotes.HOME?.bookmaker ?? '',
+      quotes.DRAW?.odds ?? '', quotes.DRAW?.bookmaker ?? '',
+      quotes.AWAY?.odds ?? '', quotes.AWAY?.bookmaker ?? '',
+    ].map(escapeCsv).join(';');
+  });
+  const csv = '\uFEFF' + [columns.map(escapeCsv).join(';'), ...rows].join('\r\n');
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `betting-matches-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(link); link.click(); link.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
 const Matches = () => {
   const [matches, setMatches] = useState<MatchItem[]>([]);
   const [odds, setOdds] = useState<OddsItem[]>([]);
   const [days, setDays] = useState(7);
   const [search, setSearch] = useState('');
   const [competition, setCompetition] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [quoteFilter, setQuoteFilter] = useState('ALL');
+  const [favoriteOnly, setFavoriteOnly] = useState(false);
+  const [favoriteIds, setFavoriteIds] = useState<number[]>(() => { try { return JSON.parse(window.localStorage.getItem('betting_favorite_matches') || '[]'); } catch { return []; } });
   const [loadingMatches, setLoadingMatches] = useState(false);
   const [loadingOdds, setLoadingOdds] = useState(false);
   const [calendarError, setCalendarError] = useState('');
@@ -157,6 +186,9 @@ const Matches = () => {
     }
   }, []);
 
+  useEffect(() => { try { window.localStorage.setItem('betting_favorite_matches', JSON.stringify(favoriteIds)); } catch { /* Favorites remain usable for the current session when storage is unavailable. */ } }, [favoriteIds]);
+  const toggleFavorite = (id: number) => setFavoriteIds(current => current.includes(id) ? current.filter(value => value !== id) : [...current, id]);
+
   useEffect(() => { void loadCalendar(); }, [loadCalendar]);
   useEffect(() => { void loadOdds(); }, [loadOdds]);
 
@@ -191,8 +223,26 @@ const Matches = () => {
   const visibleMatches = useMemo(() => matches
     .filter(match => competition === 'ALL' || match.competition === competition)
     .filter(match => !search || `${match.home_team} ${match.away_team} ${match.competition ?? ''}`.toLowerCase().includes(search.toLowerCase()))
+    .filter(match => {
+      const status = (match.status ?? '').toUpperCase();
+      if (statusFilter === 'UPCOMING') return !['FINISHED', 'AWARDED', 'IN_PLAY', 'PAUSED', 'LIVE', 'POSTPONED', 'SUSPENDED', 'CANCELLED'].includes(status);
+      if (statusFilter === 'LIVE') return ['IN_PLAY', 'PAUSED', 'LIVE'].includes(status);
+      if (statusFilter === 'FINISHED') return ['FINISHED', 'AWARDED'].includes(status);
+      if (statusFilter === 'POSTPONED') return ['POSTPONED', 'SUSPENDED', 'CANCELLED'].includes(status);
+      return true;
+    })
+    .filter(match => {
+      const q = findQuotes(match, odds);
+      const hasQuotes = Boolean(q.HOME || q.DRAW || q.AWAY);
+      const hasCompleteMarket = Boolean(q.HOME && q.DRAW && q.AWAY);
+      if (quoteFilter === 'WITH_QUOTES') return hasQuotes;
+      if (quoteFilter === 'COMPLETE_1X2') return hasCompleteMarket;
+      if (quoteFilter === 'WITHOUT_QUOTES') return !hasQuotes;
+      return true;
+    })
+    .filter(match => !favoriteOnly || favoriteIds.includes(match.id))
     .sort((a, b) => (a.kickoff ?? '').localeCompare(b.kickoff ?? '')),
-  [matches, competition, search]);
+  [matches, competition, search, statusFilter, quoteFilter, odds, favoriteOnly, favoriteIds]);
   const matchedQuoteEvents = useMemo(() => {
     let count = 0;
     for (const match of visibleMatches) {
@@ -214,6 +264,8 @@ const Matches = () => {
       <div className="flex flex-wrap gap-2">
         <button className="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-200 hover:bg-slate-800" onClick={() => void loadCalendar()} disabled={loadingMatches}>{loadingMatches ? 'Carico calendario…' : 'Aggiorna partite'}</button>
         <button className="rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-500" onClick={() => void loadOdds()} disabled={loadingOdds}>{loadingOdds ? 'Carico quote…' : 'Aggiorna quote'}</button>
+        <button className="rounded-lg border border-slate-700 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-40" onClick={() => exportMatchesCsv(visibleMatches, odds)} disabled={!visibleMatches.length} title="Esporta le partite attualmente filtrate con le quote abbinate">Esporta CSV</button>
+        <button className={`rounded-lg border px-4 py-2 text-sm font-medium transition ${favoriteOnly ? 'border-amber-500/60 bg-amber-500/10 text-amber-200' : 'border-slate-700 text-slate-300 hover:bg-slate-800'}`} onClick={() => setFavoriteOnly(value => !value)} aria-pressed={favoriteOnly}>★ {favoriteOnly ? 'Mostra tutte' : `Preferiti (${favoriteIds.length})`}</button>
       </div>
     </section>
 
@@ -229,10 +281,12 @@ const Matches = () => {
     <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-4 sm:p-5">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div><h2 className="text-lg font-semibold text-white">Programma delle partite</h2><p className="mt-1 text-xs text-slate-500">Fuso orario: Europe/Rome · ordinamento per calcio d'inizio</p></div>
-        <div className="grid gap-2 sm:grid-cols-3">
+        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
           <label className="text-xs text-slate-400">Orizzonte<select className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" value={days} onChange={event => setDays(Number(event.target.value))}><option value={3}>Prossimi 3 giorni</option><option value={7}>Prossimi 7 giorni</option><option value={14}>Prossimi 14 giorni</option></select></label>
           <label className="text-xs text-slate-400">Competizione<select className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" value={competition} onChange={event => setCompetition(event.target.value)}><option value="ALL">Tutte</option>{competitions.map(value => <option key={value} value={value}>{value}</option>)}</select></label>
           <label className="text-xs text-slate-400">Cerca squadra<input className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-600" value={search} onChange={event => setSearch(event.target.value)} placeholder="Es. Inter, Roma…" /></label>
+          <label className="text-xs text-slate-400">Stato partita<select className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" value={statusFilter} onChange={event => setStatusFilter(event.target.value)}><option value="ALL">Tutti gli stati</option><option value="UPCOMING">Programmate</option><option value="LIVE">In corso</option><option value="FINISHED">Terminate</option><option value="POSTPONED">Rinviate / annullate</option></select></label>
+          <label className="text-xs text-slate-400">Copertura quote<select className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" value={quoteFilter} onChange={event => setQuoteFilter(event.target.value)}><option value="ALL">Tutte le partite</option><option value="WITH_QUOTES">Con almeno una quota</option><option value="COMPLETE_1X2">Mercato 1X2 completo</option><option value="WITHOUT_QUOTES">Senza quote abbinate</option></select></label>
         </div>
       </div>
 
@@ -246,6 +300,7 @@ const Matches = () => {
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
               <div className="flex flex-wrap items-center gap-2"><span className="rounded-md bg-slate-800 px-2 py-1 text-xs font-medium text-slate-300">{match.competition ?? 'Competizione n/d'}</span>{match.matchday ? <span className="text-xs text-slate-500">Giornata {match.matchday}</span> : null}<span className="text-xs text-slate-500">{statusLabel(match.status)}</span></div>
               <div className="text-right"><div className="text-sm font-bold text-cyan-300">{formatKickoff(match.kickoff)}</div><div className="text-xs capitalize text-slate-500">{formatDay(match.kickoff)}</div></div>
+              <button onClick={() => toggleFavorite(match.id)} aria-label={favoriteIds.includes(match.id) ? 'Rimuovi dai preferiti' : 'Aggiungi ai preferiti'} aria-pressed={favoriteIds.includes(match.id)} className={`rounded-lg border px-2.5 py-2 text-xs transition ${favoriteIds.includes(match.id) ? 'border-amber-500/50 bg-amber-500/10 text-amber-200' : 'border-slate-700 text-slate-500 hover:text-amber-200'}`}>{favoriteIds.includes(match.id) ? '★ Salvata' : '☆ Salva'}</button>
             </div>
             <div className="grid items-center gap-3 py-4 md:grid-cols-[1fr_auto_1fr]">
               <div className="text-lg font-semibold text-white md:text-right">{match.home_team}</div>
