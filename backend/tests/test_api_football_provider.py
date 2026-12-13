@@ -146,3 +146,34 @@ def test_find_fixture_respects_selected_competition(monkeypatch):
     })
 
     assert found["fixture"]["id"] == 901
+
+
+
+def test_team_name_aliases_match_football_data_names_to_api_football_names():
+    assert ApiFootballProvider._norm("Parma Calcio 1913") == ApiFootballProvider._norm("Parma")
+    assert ApiFootballProvider._norm("ACF Fiorentina") == ApiFootballProvider._norm("Fiorentina")
+
+
+def test_find_fixture_matches_parma_fiorentina_with_calendar_provider_names(monkeypatch):
+    provider = ApiFootballProvider("not-a-real-key")
+    kickoff = datetime(2026, 12, 13, 16, 0, tzinfo=timezone.utc)
+    payload = {
+        "response": [{
+            "fixture": {"id": 5584931, "date": "2026-12-13T17:00:00+01:00"},
+            "teams": {
+                "home": {"id":  101, "name": "Parma"},
+                "away": {"id": 102, "name": "Fiorentina"},
+            },
+            "league": {"name": "Serie A"},
+        }]
+    }
+    monkeypatch.setattr(provider, "_get", lambda endpoint, params: payload)
+
+    found = provider._find_fixture({
+        "kickoff": kickoff,
+        "home_team": "Parma Calcio 1913",
+        "away_team": "ACF Fiorentina",
+        "competition": "Serie A",
+    })
+
+    assert found["fixture"]["id"] == 5584931
