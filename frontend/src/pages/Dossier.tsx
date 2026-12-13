@@ -1,12 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { getCalendar, getSisalOddsBoard, getResearchEvaluation, getPreMatchDossier } from '../services/api';
+import { getCalendar, getSisalOddsBoard, getPreMatchDossier } from '../services/api';
 
 type MatchItem = { id: number; competition?: string; kickoff?: string; home_team: string; away_team: string; status?: string };
 type Dossier = {
   match?: MatchItem;
   fixture?: { league?: string; season?: number; status?: string; referee?: string; venue?: string; city?: string };
   lineups?: { status?: string; note?: string; teams?: Record<string, any> };
-  injuries?: { items?: any[]; count?: number };
+  injuries?: { items?: any[]; count?: number; status?: string; note?: string };
   head_to_head?: any[];
   standings?: any[];
   team_statistics?: Record<string, any>;
@@ -24,10 +24,10 @@ function bestQuotes(items: any[], match?: MatchItem) {
   if (!match?.kickoff) return [];
   const normalizeTeam = (value?: string) => (value ?? '')
     .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[\\u0300-\\u036f]/g, '')
     .toLowerCase()
-    .replace(/^(fc|ac|as|afc|ssc|us)\s+/, '')
-    .replace(/\b(fc|cf|sc|calcio|club)\b/g, '')
+    .replace(/^(fc|ac|as|afc|ssc|us)\\s+/, '')
+    .replace(/\\b(fc|cf|sc|calcio|club)\\b/g, '')
     .replace(/[^a-z0-9]/g, '');
   const home = normalizeTeam(match.home_team);
   const away = normalizeTeam(match.away_team);
@@ -35,10 +35,18 @@ function bestQuotes(items: any[], match?: MatchItem) {
   const selections = ['HOME', 'DRAW', 'AWAY'];
   return selections.map(selection => {
     const candidates = items.filter(item => {
-      if (!item.home_team || !item.away_team || !item.commence_time || item.is_stale === true) return false;
+      if (!item.event_id || !item.home_team || !item.away_team || !item.commence_time) return false;
+      if (String(item.bookmaker ?? '').toLowerCase() !== 'sisal' || item.playable_it !== true) return false;
+      if (item.bookmaker_country && !['IT', 'ITALY'].includes(String(item.bookmaker_country).toUpperCase())) return false;
+      if (String(item.market ?? '').toLowerCase() !== '1x2' || item.is_stale !== false) return false;
+      if ((item.scope && item.scope !== 'match') || (item.period && item.period !== 'full_time') || item.line != null) return false;
       if (normalizeTeam(item.home_team) !== home || normalizeTeam(item.away_team) !== away) return false;
       const quoteTime = new Date(item.commence_time).getTime();
-      return Number.isFinite(quoteTime) && Math.abs(quoteTime - kickoff) <= 12 * 60 * 60 * 1000
+      if (!Number.isFinite(quoteTime) || Math.abs(quoteTime - kickoff) > 15 * 60 * 1000) return false;
+      const age = Number.isFinite(Number(item.age_seconds))
+        ? Number(item.age_seconds)
+        : item.last_update ? (Date.now() - new Date(item.last_update).getTime()) / 1000 : Infinity;
+      return Number.isFinite(age) && age >= 0 && age <= 900
         && String(item.selection).toUpperCase() === selection && Number(item.odds) > 1;
     }).sort((a,b) => Number(b.odds)-Number(a.odds));
     return { selection, item: candidates[0] };
@@ -98,12 +106,11 @@ const Dossier = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [quoteError, setQuoteError] = useState('');
-  const [research, setResearch] = useState<any>(null);
   const [matchSearch, setMatchSearch] = useState('');
   const [competitionFilter, setCompetitionFilter] = useState('ALL');
 
   useEffect(() => {
-    Promise.allSettled([getCalendar(14), getSisalOddsBoard(undefined, '1x2', 1000)]).then(([calendar, odds]) => {
+    Promise.allSettled([getCalendar(14), getSisalOddsBoard(undefined, '1x2', 5000)]).then(([calendar, odds]) => {
       if (calendar.status === 'fulfilled') {
         const list = (calendar.value.data.items ?? []) as MatchItem[];
         setMatches(list);
@@ -146,22 +153,14 @@ const Dossier = () => {
 
   const loadDossier = async () => {
     if (!selectedId) return;
-    setLoading(true); setError(''); setData(null); setResearch(null);
+    setLoading(true); setError(''); setData(null);
     try {
-      const [dossierResult, researchResult] = await Promise.allSettled([
-        getPreMatchDossier(Number(selectedId)),
-        getResearchEvaluation(Number(selectedId)),
-      ]);
+      const dossierResult = await getPreMatchDossier(Number(selectedId)).then(value => ({ status: 'fulfilled' as const, value }), reason => ({ status: 'rejected' as const, reason }));
       if (dossierResult.status === 'fulfilled') {
         setData(dossierResult.value.data);
       } else {
         const dossierError = dossierResult.reason as any;
         setError((dossierError?.response?.status === 401 ? 'Sessione scaduta o non valida. Esci e accedi nuovamente: il dossier ora usa la stessa sessione autenticata del resto dell’app.' : dossierError?.response?.status === 403 ? 'Richiesta bloccata dal controllo di sicurezza del backend. Verifica l’origine autorizzata.' : dossierError?.response?.data?.detail ?? (dossierError?.message === 'Network Error' ? 'Connessione al backend non riuscita: controlla rete, CORS e stato Render.' : dossierError?.message)) ?? 'Dossier sportivo non disponibile.');
-      }
-      if (researchResult.status === 'fulfilled') {
-        setResearch(researchResult.value.data);
-      } else {
-        setResearch({ status: 'UNAVAILABLE', message: 'Modello quantitativo non disponibile: verifica che il dataset Serie A sia stato preparato nello Storico & Backtest.' });
       }
     } finally { setLoading(false); }
   };
@@ -169,7 +168,7 @@ const Dossier = () => {
   return <div className="space-y-5">
     <header className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
       <div><p className="eyebrow">Match intelligence · on demand</p><h1 className="page-title">Dossier prepartita</h1><p className="mt-2 max-w-3xl text-sm text-slate-400">Un'unica scheda per forma recente, statistiche stagionali, precedenti, indisponibili, formazioni pubblicate e confronto quote. I dati vengono richiesti solo quando premi il pulsante.</p></div>
-      <div className="rounded-xl border border-emerald-900/60 bg-emerald-950/20 px-4 py-3 text-xs text-emerald-200">Piano gratuito · cache 6 ore · massimo 7 dossier completi al giorno · nessun polling</div>
+      <div className="rounded-xl border border-emerald-900/60 bg-emerald-950/20 px-4 py-3 text-xs text-emerald-200">Richiesta manuale · cache 6 ore · massimo 7 dossier al giorno per istanza</div>
     </header>
 
     <section className="panel">
@@ -189,21 +188,10 @@ const Dossier = () => {
     {error && <div role="alert" className="rounded-xl border border-amber-800 bg-amber-950/30 p-4 text-sm text-amber-200">{error}</div>}
     {quoteError && <div className="rounded-xl border border-slate-800 p-3 text-xs text-slate-400">Quote: {quoteError}</div>}
 
-    {research && <section className="panel space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="section-title">Modello quantitativo · valutazione di ricerca</h2><span className="pill-warning">Non è un pronostico</span></div>
-      {research.probabilities ? <>
-        <p className="text-xs text-slate-500">Dixon-Coles · {research.training_matches ?? 0} risultati storici · addestrato fino al {research.trained_through ?? "n/d"} · run #{research.model_run_id}</p>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {([["Vittoria casa",research.probabilities.home_win],["Pareggio",research.probabilities.draw],["Vittoria ospite",research.probabilities.away_win],["Entrambe segnano",research.probabilities.btts]] as [string,number][]).map(([label,value]) => <div key={label} className="rounded-lg border border-slate-800 bg-slate-950/60 p-3"><span className="text-xs text-slate-500">{label}</span><strong className="mt-1 block text-xl text-white">{(value*100).toLocaleString("it-IT",{maximumFractionDigits:1})}%</strong></div>)}
-        </div>
-        {research.market_comparison?.length > 0 ? <div className="overflow-x-auto"><p className="text-xs text-slate-500">Consenso senza margine: {research.market_consensus?.complete_bookmakers ?? 0} bookmaker con tripla 1X2 completa. “Prezzo vs mercato” misura solo quanto la quota osservata supera o meno la quota equa implicita nel consenso: non è una previsione né prova di profitto.</p><table className="w-full min-w-[680px] text-xs"><thead className="text-slate-500"><tr><th className="py-2 text-left">Esito</th><th className="text-right">Miglior quota</th><th className="text-right">Quota equa mercato</th><th className="text-right">Prezzo vs mercato</th><th className="text-right">Prob. modello</th><th className="text-right">Mercato no-vig</th><th className="text-right">Differenza</th><th className="text-right">Quota modello</th><th className="text-right">EV esplorativo</th></tr></thead><tbody>{research.market_comparison.map((row:any)=><tr key={row.selection} className="border-t border-slate-800"><td className="py-2 text-slate-300">{row.selection}<span className="block text-slate-600">{row.bookmaker}</span></td><td className="text-right">{Number(row.odds).toFixed(2)}</td><td className="text-right">{row.market_fair_odds?.toFixed(2) ?? "—"}</td><td className={`text-right font-semibold ${row.price_vs_market_fair_pct > 0 ? "text-emerald-300" : "text-slate-400"}`}>{row.price_vs_market_fair_pct == null ? "—" : (row.price_vs_market_fair_pct > 0 ? "+" : "") + row.price_vs_market_fair_pct.toFixed(1) + "%"}</td><td className="text-right">{(row.model_probability*100).toFixed(1)}%</td><td className="text-right">{row.market_no_vig_probability == null ? "—" : (row.market_no_vig_probability*100).toFixed(1)+"%"}</td><td className={`text-right ${row.model_vs_market_delta_pp > 0 ? "text-amber-300" : "text-slate-400"}`}>{row.model_vs_market_delta_pp == null ? "—" : (row.model_vs_market_delta_pp>0?"+":"")+row.model_vs_market_delta_pp.toFixed(1)+" pp"}</td><td className="text-right">{row.model_fair_odds?.toFixed(2) ?? "—"}</td><td className={`text-right font-semibold ${row.exploratory_expected_return>0?"text-amber-300":"text-slate-400"}`}>{(row.exploratory_expected_return*100).toFixed(1)}%</td></tr>)}</tbody></table></div> : <p className="text-sm text-slate-500">Quote fresche non abbinate in modo affidabile a questa partita.</p>}
-        <p className="text-xs leading-5 text-amber-300">{research.warning}</p>
-      </> : <p className="text-sm text-slate-400">{research.message ?? "Modello non disponibile."}</p>}
-    </section>}
     <section className="panel">
-      <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="section-title">Confronto quote 1X2</h2><span className="text-xs text-slate-500">Miglior prezzo ricevuto per esito · feed ODSS, non Sisal ufficiale</span></div>
+      <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="section-title">Confronto quote 1X2</h2><span className="text-xs text-slate-500">Quote Sisal osservate · aggregatore indipendente ODSS, non API ufficiale Sisal</span></div>
       <div className="mt-3 grid grid-cols-3 gap-2">{quoteRows.map(row => <div key={row.selection} className="rounded-xl border border-slate-800 bg-slate-950/70 p-3"><div className="text-xs text-slate-500">{row.selection === 'HOME' ? '1 · Casa' : row.selection === 'DRAW' ? 'X · Pareggio' : '2 · Trasferta'}</div><div className="mt-1 text-xl font-bold text-emerald-300">{row.item ? Number(row.item.odds).toFixed(2) : '—'}</div><div className="mt-1 truncate text-xs text-slate-400">{row.item?.bookmaker ?? 'Prezzo non disponibile'}</div>{row.item?.fetched_at && <div className="mt-1 text-[10px] text-slate-600">Rilevata {new Date(row.item.fetched_at).toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'})}</div>}</div>)}</div>
-      <p className="mt-2 text-xs text-slate-500">I prezzi sono mostrati solo se il feed li associa al testo della partita e li marca non obsoleti. Verifica sempre bookmaker, mercato e orario prima di considerarli utilizzabili.</p>
+      <p className="mt-2 text-xs text-slate-500">Mostriamo solo quote 1X2 attribuite a Sisal, marcate giocabili in Italia e aggiornate entro 15 minuti, con squadre e calcio d'inizio coerenti entro 15 minuti. Il feed è un aggregatore: il prezzo va ricontrollato presso Sisal prima di qualsiasi utilizzo.</p>
     </section>
 
     {!data && !loading && <section className="panel"><h2 className="section-title">Informazioni sportive</h2><p className="mt-2 text-sm text-slate-400">Scegli una partita e premi “Genera dossier completo”. Per proteggere il piano gratuito, il sistema non interroga API-Football all'apertura della pagina.</p></section>}
@@ -213,7 +201,7 @@ const Dossier = () => {
         <div className="panel"><div className="text-xs text-slate-500">Competizione API-Football</div><div className="mt-2 font-semibold text-white">{data.fixture?.league ?? 'n/d'}</div><div className="text-xs text-slate-500">Stagione {data.fixture?.season ?? 'n/d'}</div></div>
         <div className="panel"><div className="text-xs text-slate-500">Precedenti trovati</div><div className="mt-2 text-2xl font-bold text-white">{data.head_to_head?.length ?? 0}</div><div className="text-xs text-slate-500">Ultimi incontri diretti restituiti</div></div>
         <div className="panel"><div className="text-xs text-slate-500">Indisponibili / dubbi</div><div className="mt-2 text-2xl font-bold text-white">{data.injuries?.count ?? 0}</div><div className="text-xs text-slate-500">Dati provider, non dedotti</div></div>
-        <div className="panel"><div className="text-xs text-slate-500">Formazioni pubblicate</div><div className="mt-2 text-2xl font-bold text-white">{data.lineups?.status === 'available' ? 'Sì' : 'Non ancora'}</div><div className="text-xs text-slate-500">Non sono probabili formazioni</div></div>
+        <div className="panel"><div className="text-xs text-slate-500">Formazioni pubblicate</div><div className="mt-2 text-2xl font-bold text-white">{data.lineups?.status === 'available' ? 'Entrambe' : data.lineups?.status === 'partial' ? 'Parziali' : 'Non disponibili'}</div><div className="text-xs text-slate-500">Non sono probabili formazioni</div></div>
       </section>
 
       <section className="panel space-y-4">
@@ -266,9 +254,9 @@ const Dossier = () => {
 
       <section className="panel"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="section-title">Classifica del campionato</h2><span className="text-xs text-slate-500">Stagione {data.fixture?.season ?? 'n/d'} · API-Football</span></div>{(data.standings ?? []).length ? <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[720px] text-xs"><thead className="border-b border-slate-700 text-slate-500"><tr><th className="px-2 py-2 text-left">#</th><th className="px-2 py-2 text-left">Squadra</th><th className="px-2 py-2">PG</th><th className="px-2 py-2">V</th><th className="px-2 py-2">N</th><th className="px-2 py-2">P</th><th className="px-2 py-2">GF-GS</th><th className="px-2 py-2">DR</th><th className="px-2 py-2">PT</th><th className="px-2 py-2">Forma</th></tr></thead><tbody>{data.standings!.map((row:any,index:number) => <tr key={row.rank ?? index} className={row.team === selected?.home_team || row.team === selected?.away_team ? 'border-b border-slate-800 bg-cyan-950/30' : 'border-b border-slate-800/70'}><td className="px-2 py-2 text-slate-500">{row.rank ?? '—'}</td><td className="px-2 py-2 font-medium text-slate-200">{row.team ?? '—'}</td><td className="px-2 py-2 text-center">{row.played ?? '—'}</td><td className="px-2 py-2 text-center">{row.won ?? '—'}</td><td className="px-2 py-2 text-center">{row.drawn ?? '—'}</td><td className="px-2 py-2 text-center">{row.lost ?? '—'}</td><td className="px-2 py-2 text-center">{row.goals_for ?? '—'}-{row.goals_against ?? '—'}</td><td className="px-2 py-2 text-center">{row.goal_difference ?? '—'}</td><td className="px-2 py-2 text-center font-bold text-white">{row.points ?? '—'}</td><td className="px-2 py-2 font-mono text-cyan-300">{row.form ?? 'n/d'}</td></tr>)}</tbody></table></div> : <p className="mt-2 text-sm text-slate-500">Classifica non restituita per questa competizione o stagione.</p>}</section>
 
-      <section className="panel"><h2 className="section-title">Indisponibili e giocatori in dubbio</h2>{(data.injuries?.items ?? []).length ? <div className="mt-3 space-y-2">{data.injuries!.items!.map((item:any,index:number) => <div key={index} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 p-3"><div><div className="font-medium text-slate-200">{item.player ?? 'Giocatore n/d'}</div><div className="text-xs text-slate-500">{item.team ?? 'Squadra n/d'} · {item.reason ?? 'Motivazione non specificata'}</div></div><span className="text-xs text-amber-300">{item.status === 'questionable' ? 'In dubbio' : 'Indisponibile'}</span></div>)}</div> : <p className="mt-2 text-sm text-slate-500">Nessun indisponibile restituito dal provider. Non equivale a conferma che entrambe le rose siano al completo.</p>}</section>
+      <section className="panel"><h2 className="section-title">Indisponibili e giocatori in dubbio</h2>{(data.injuries?.items ?? []).length ? <div className="mt-3 space-y-2">{data.injuries!.items!.map((item:any,index:number) => <div key={index} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 p-3"><div><div className="font-medium text-slate-200">{item.player ?? 'Giocatore n/d'}</div><div className="text-xs text-slate-500">{item.team ?? 'Squadra n/d'} · {item.reason ?? 'Motivazione non specificata'}</div></div><span className="text-xs text-amber-300">{item.status === 'questionable' ? 'In dubbio' : 'Indisponibile'}</span></div>)}</div> : <p className="mt-2 text-sm text-slate-500">{data.injuries?.note ?? 'Il provider non ha restituito segnalazioni verificabili. Non equivale a conferma che entrambe le rose siano al completo.'}</p>}</section>
 
-      <section className="panel"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="section-title">Formazioni e moduli</h2><span className="text-xs text-slate-500">{data.lineups?.status === 'available' ? 'Pubblicate dal provider' : 'Non ancora pubblicate'}</span></div><p className="mt-2 text-xs text-slate-500">{data.lineups?.note}</p><div className="mt-3 grid gap-3 lg:grid-cols-2">{Object.values(data.lineups?.teams ?? {}).map((team:any,index:number) => <div key={index} className="rounded-xl border border-slate-800 bg-slate-950/60 p-4"><div className="flex justify-between gap-2"><strong className="text-white">{team.team}</strong><span className="text-cyan-300">{team.formation ?? 'Modulo n/d'}</span></div><div className="mt-1 text-xs text-slate-500">Allenatore: {team.coach ?? 'n/d'}</div><div className="mt-3 grid grid-cols-2 gap-2">{(team.startXI ?? []).map((p:any,i:number) => <div key={i} className="rounded bg-slate-900 px-2 py-1 text-xs text-slate-300">{p.number ?? ''} {p.name ?? 'n/d'} <span className="text-slate-500">{p.position ?? ''}</span></div>)}</div></div>)}</div></section>
+      <section className="panel"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="section-title">Formazioni e moduli</h2><span className="text-xs text-slate-500">{data.lineups?.status === 'available' ? 'Pubblicate per entrambe' : data.lineups?.status === 'partial' ? 'Disponibili per una squadra' : data.lineups?.status === 'unavailable' ? 'Fonte non disponibile' : 'Non restituite dal provider'}</span></div><p className="mt-2 text-xs text-slate-500">{data.lineups?.note}</p><div className="mt-3 grid gap-3 lg:grid-cols-2">{Object.values(data.lineups?.teams ?? {}).map((team:any,index:number) => <div key={index} className="rounded-xl border border-slate-800 bg-slate-950/60 p-4"><div className="flex justify-between gap-2"><strong className="text-white">{team.team}</strong><span className="text-cyan-300">{team.formation ?? 'Modulo n/d'}</span></div><div className="mt-1 text-xs text-slate-500">Allenatore: {team.coach ?? 'n/d'}</div><div className="mt-3 grid grid-cols-2 gap-2">{(team.startXI ?? []).map((p:any,i:number) => <div key={i} className="rounded bg-slate-900 px-2 py-1 text-xs text-slate-300">{p.number ?? ''} {p.name ?? 'n/d'} <span className="text-slate-500">{p.position ?? ''}</span></div>)}</div></div>)}</div></section>
 
       <section className="panel"><h2 className="section-title">Precedenti diretti</h2>{(data.head_to_head ?? []).length ? <div className="mt-3 overflow-x-auto"><table className="w-full text-sm"><thead className="text-xs text-slate-500"><tr><th className="py-2 text-left">Data</th><th className="py-2 text-left">Partita</th><th className="py-2 text-right">Risultato</th></tr></thead><tbody>{data.head_to_head!.map((item:any,index:number) => <tr key={index} className="border-t border-slate-800"><td className="py-2 text-slate-400">{item.date ? new Date(item.date).toLocaleDateString('it-IT') : '—'}</td><td className="py-2 text-slate-200">{item.home} – {item.away}</td><td className="py-2 text-right font-semibold text-white">{item.home_goals ?? '—'} – {item.away_goals ?? '—'}</td></tr>)}</tbody></table></div> : <p className="mt-2 text-sm text-slate-500">Precedenti non restituiti per questa partita.</p>}</section>
 
