@@ -92,12 +92,21 @@ const Dossier = () => {
     if (!selectedId) return;
     setLoading(true); setError(''); setData(null); setResearch(null);
     try {
-      const response = await getPreMatchDossier(Number(selectedId));
-      setData(response.data);
-      try { const evaluation = await getResearchEvaluation(Number(selectedId)); setResearch(evaluation.data); }
-      catch { setResearch({ status: 'UNAVAILABLE', message: 'Valutazione quantitativa non disponibile per questa partita.' }); }
-    } catch (e: any) {
-      setError(e?.response?.data?.detail ?? (e?.message === 'Network Error' ? 'Backend non raggiungibile dal browser: verifica URL API, CORS e deploy Render.' : e?.message) ?? 'Dossier non disponibile.');
+      const [dossierResult, researchResult] = await Promise.allSettled([
+        getPreMatchDossier(Number(selectedId)),
+        getResearchEvaluation(Number(selectedId)),
+      ]);
+      if (dossierResult.status === 'fulfilled') {
+        setData(dossierResult.value.data);
+      } else {
+        const dossierError = dossierResult.reason as any;
+        setError(dossierError?.response?.data?.detail ?? (dossierError?.message === 'Network Error' ? 'Backend non raggiungibile dal browser: verifica URL API, CORS e deploy Render.' : dossierError?.message) ?? 'Dossier sportivo non disponibile.');
+      }
+      if (researchResult.status === 'fulfilled') {
+        setResearch(researchResult.value.data);
+      } else {
+        setResearch({ status: 'UNAVAILABLE', message: 'Modello quantitativo non disponibile: verifica che il dataset Serie A sia stato preparato nello Storico & Backtest.' });
+      }
     } finally { setLoading(false); }
   };
 
