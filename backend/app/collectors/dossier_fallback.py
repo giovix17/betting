@@ -43,12 +43,24 @@ def build_partial_dossier(match: dict, standings_payload: dict, *, fallback_reas
         raw = str((row or {}).get("form") or "")
         tokens = [token.strip().upper() for token in raw.replace(",", " ").split()]
         tokens = [token for token in tokens if token in {"W", "D", "L"}][-5:]
-        return {
-            "available": bool(tokens),
-            "last_5": {"form": "".join(tokens), "played": len(tokens)},
-            "last_10": {"form": "", "played": 0},
-            "matches": [],
+        played = len(tokens)
+        wins = tokens.count("W")
+        draws = tokens.count("D")
+        losses = tokens.count("L")
+        last_5 = {
+            "played": played, "wins": wins, "draws": draws, "losses": losses,
+            "points": wins * 3 + draws, "goals_for": None, "goals_against": None,
+            "avg_goals_for": None, "avg_goals_against": None,
+            "over_15_pct": None, "over_25_pct": None, "over_35_pct": None,
+            "btts_pct": None, "clean_sheet_pct": None, "form": "".join(tokens),
         }
+        last_10 = {
+            "played": 0, "wins": 0, "draws": 0, "losses": 0, "points": 0,
+            "goals_for": None, "goals_against": None, "avg_goals_for": None,
+            "avg_goals_against": None, "over_15_pct": None, "over_25_pct": None,
+            "over_35_pct": None, "btts_pct": None, "clean_sheet_pct": None, "form": "",
+        }
+        return {"available": bool(tokens), "last_5": last_5, "last_10": last_10, "matches": []}
 
     home_form = form_block(by_team.get(_team_key(match.get("home_team"))))
     away_form = form_block(by_team.get(_team_key(match.get("away_team"))))
