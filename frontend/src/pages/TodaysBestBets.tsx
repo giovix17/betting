@@ -16,11 +16,11 @@ type MarketRow = Quote & { fairProbability: number | null; fairOdds: number | nu
 const isTopFiveLeague = (value?: string) => {
   const key = (value || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
   return new Set([
-    'seriea', 'italyseriea', 'italianseriea', 'sa',
-    'premierleague', 'englandpremierleague', 'englishpremierleague', 'epl', 'pl',
-    'bundesliga', 'germanybundesliga', 'bl1',
-    'laliga', 'spainlaliga', 'primeradivision', 'pd',
-    'ligue1', 'franceligue1', 'fl1',
+    'seriea', 'italyseriea', 'italianseriea', 'serieaitaly', 'sa',
+    'premierleague', 'englandpremierleague', 'englishpremierleague', 'premierleagueengland', 'epl', 'pl',
+    'bundesliga', 'germanybundesliga', 'bundesligagermany', 'bl1',
+    'laliga', 'spainlaliga', 'laligaspain', 'primeradivision', 'primeradivisionspain', 'pd',
+    'ligue1', 'franceligue1', 'ligue1france', 'fl1',
   ]).has(key);
 };
 
