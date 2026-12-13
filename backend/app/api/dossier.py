@@ -100,6 +100,14 @@ def get_pre_match_dossier(match_id: int, db: Session = Depends(get_db)):
         _CACHE[match_id] = (now, result)
         return {**result, "cache_hit": False}
 
+    # A previous request may already have opened the account-wide circuit.
+    # Avoid reserving nine calls or touching API-Football again during cooldown.
+    suspended, suspension_reason = ApiFootballProvider.suspension_state()
+    if suspended:
+        result = _fallback_dossier(match, suspension_reason or "Account API-Football sospeso")
+        _CACHE[match_id] = (now, result)
+        return {**result, "cache_hit": False}
+
     _reserve_budget(db)
     provider_match = {
         "kickoff": match.kickoff.isoformat() if match.kickoff else None,
