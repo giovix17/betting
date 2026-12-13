@@ -65,8 +65,31 @@ class ApiFootballProvider:
         )
         response.raise_for_status()
         payload = response.json()
-        if payload.get("errors"):
-            raise ValueError("API-Football ha restituito un errore: parametri o copertura non disponibili.")
+        errors = payload.get("errors")
+        if errors:
+            # API-Football returns structured validation/plan/quota errors here
+            # even when the HTTP response itself is 200. Preserve the useful
+            # diagnostic, but never include request headers or credentials.
+            if isinstance(errors, dict):
+                details = "; ".join(
+                    f"{str(key)[:80]}: {str(value)[:300]}"
+                    for key, value in errors.items()
+                    if value not in (None, "", [], {})
+                )
+            elif isinstance(errors, (list, tuple)):
+                details = "; ".join(str(value)[:300] for value in errors if value not in (None, ""))
+            else:
+                details = str(errors)[:500]
+            safe_params = ", ".join(
+                f"{key}={str(value)[:80]}" for key, value in params.items()
+                if key not in {"timezone"} or str(value) == "Europe/Rome"
+            )
+            diagnostic = (
+                f"API-Football [{endpoint}] ha rifiutato la richiesta"
+                + (f" ({safe_params})" if safe_params else "")
+                + (f": {details}" if details else ": risposta errors vuota.")
+            )
+            raise ValueError(diagnostic)
         return payload
 
     @classmethod
