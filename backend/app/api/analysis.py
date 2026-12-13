@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.database.db import get_db
 from app.database.models import HistoricalBacktestRun, HistoricalMatch, Match, HistoricalModelRun, OddsSnapshot
+from app.collectors.sisal_odds_feed import _is_top_five_league
 from app.models.dixon_coles import predict_match_probabilities
 
 router = APIRouter()
@@ -28,6 +29,8 @@ def value_scanner(db: Session = Depends(get_db)):
             OddsSnapshot.age_seconds.isnot(None),
             OddsSnapshot.age_seconds <= 900,
             OddsSnapshot.market.in_(["1x2", "h2h", "match_winner"]),
+            OddsSnapshot.bookmaker == "sisal",
+            OddsSnapshot.playable_it.is_(True),
             OddsSnapshot.odds > 1,
         )
         .count()
@@ -280,9 +283,14 @@ def research_evaluation(match_id: int, db: Session = Depends(get_db)):
         candidates = (
             db.query(OddsSnapshot)
             .filter(
-                OddsSnapshot.commence_time >= kickoff - timedelta(hours=12),
-                OddsSnapshot.commence_time <= kickoff + timedelta(hours=12),
+                OddsSnapshot.commence_time >= kickoff - timedelta(minutes=15),
+                OddsSnapshot.commence_time <= kickoff + timedelta(minutes=15),
                 OddsSnapshot.market.in_(["1x2", "h2h", "match_winner"]),
+                OddsSnapshot.bookmaker == "sisal",
+                OddsSnapshot.playable_it.is_(True),
+                OddsSnapshot.is_stale.is_(False),
+                OddsSnapshot.age_seconds.isnot(None),
+                OddsSnapshot.age_seconds <= 900,
             )
             .order_by(OddsSnapshot.fetched_at.desc())
             .limit(5000)
@@ -297,9 +305,18 @@ def research_evaluation(match_id: int, db: Session = Depends(get_db)):
             if observed_at.tzinfo is not None:
                 observed_at = observed_at.replace(tzinfo=None)
             snapshot_age = max(0.0, (datetime.utcnow() - observed_at).total_seconds())
-            if quote.is_stale or snapshot_age > 900:
+            if quote.is_stale or snapshot_age > 900 or quote.playable_it is not True:
                 continue
-            if quote.age_seconds is None or quote.age_seconds > 900:
+            if not _is_top_five_league(quote.league) or not quote.last_update:
+                continue
+            try:
+                source_updated = datetime.fromisoformat(str(quote.last_update).replace("Z", "+00:00"))
+                if source_updated.tzinfo is not None:
+                    source_updated = source_updated.replace(tzinfo=None)
+                source_age = (datetime.utcnow() - source_updated).total_seconds()
+            except (TypeError, ValueError):
+                continue
+            if source_age < -120 or source_age > 900:
                 continue
             if not _event_matches(match.home_team, match.away_team, quote.event):
                 continue
