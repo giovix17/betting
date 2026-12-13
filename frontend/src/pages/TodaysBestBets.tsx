@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { getSisalOddsBoard, isDemoMode } from '../services/api';
+import { getSisalOddsBoard, getOddsMovement, isDemoMode } from '../services/api';
 
 type Quote = {
   event_id?: string; event?: string; home_team?: string; away_team?: string;
@@ -12,6 +12,15 @@ type BoardResponse = { items?: Quote[]; returned?: number; fetched_at?: string; 
 type MarketFilter = 'ALL' | '1X2' | 'TOTALS' | 'BTTS';
 type AnalysisProfile = 'ALL' | 'PRUDENT' | 'BALANCED' | 'INTERESTING' | 'HIGH' | 'EXTREME' | 'AVOID';
 type MarketRow = Quote & { fairProbability: number | null; fairOdds: number | null; bestOdds: number | null; bestBookmaker: string | null; bookmakerCount: number };
+type MovementItem = {
+  bookmaker: string; market: string; line?: number | null; selection: string;
+  observations: number; opening_odds: number; latest_odds: number;
+  delta: number | null; change_percent: number | null;
+  minimum_odds: number; maximum_odds: number; direction: string;
+  first_seen_at?: string | null; last_seen_at?: string | null;
+  latest_is_stale?: boolean;
+};
+
 
 const isTopFiveLeague = (value?: string) => {
   const key = (value || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -69,6 +78,7 @@ const marketGroupKey = (quote: Quote): string => [
   normalizedLine(quote)
 ].join('|');
 
+const movementKey = (item: MarketRow) => [item.event_id, item.market, normalizedLine(item), normalizeSelection(item.selection)].join('|');
 const marketLabel = (value: string) => marketType(value) === '1X2' ? '1X2' : marketType(value) === 'TOTALS' ? 'Over / Under' : marketType(value) === 'BTTS' ? 'Goal / No Goal' : value || 'Mercato';
 const outcomeLabel = (value: string) => ({ HOME: '1 · Casa', DRAW: 'X · Pareggio', AWAY: '2 · Trasferta', YES: 'Sì', NO: 'No', OVER: 'Over', UNDER: 'Under' } as Record<string,string>)[normalizeSelection(value)] || value || '—';
 const fmtTime = (value?: string) => value ? new Date(value).toLocaleString('it-IT', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Orario non disponibile';
@@ -114,6 +124,10 @@ const TodaysBestBets = () => {
   const [completeOnly, setCompleteOnly] = useState(false);
   const [profile, setProfile] = useState<AnalysisProfile>('ALL');
   const [lastRefresh, setLastRefresh] = useState('');
+  const [expandedMovement, setExpandedMovement] = useState<string | null>(null);
+  const [movementCache, setMovementCache] = useState<Record<string, MovementItem | null>>({});
+  const [movementLoading, setMovementLoading] = useState<string | null>(null);
+  const [movementErrors, setMovementErrors] = useState<Record<string, string>>({});
   const refresh = useCallback(async () => {
     setLoading(true); setError('');
     try {
@@ -170,6 +184,40 @@ const TodaysBestBets = () => {
     result.sort((a,b) => sort === 'ODDS' ? (b.odds || 0) - (a.odds || 0) : sort === 'FRESH' ? (a.age_seconds ?? Infinity) - (b.age_seconds ?? Infinity) : new Date(a.commence_time || 0).getTime() - new Date(b.commence_time || 0).getTime());
     return result;
   }, [board, filter, search, sort, competition, minOdds, maxOdds, completeOnly, profile]);
+  const toggleMovement = async (item: MarketRow) => {
+    const key = movementKey(item);
+    if (expandedMovement === key) {
+      setExpandedMovement(null);
+      return;
+    }
+    setExpandedMovement(key);
+    if (Object.prototype.hasOwnProperty.call(movementCache, key) || movementLoading === key) return;
+    setMovementLoading(key);
+    setMovementErrors(current => ({ ...current, [key]: '' }));
+    try {
+      const response = await getOddsMovement(
+        String(item.event_id),
+        item.market,
+        normalizeSelection(item.selection),
+        'sisal',
+      );
+      const candidate = (response.data.items || []).find((row: MovementItem) =>
+        row.bookmaker === 'sisal'
+        && row.market === item.market
+        && normalizeSelection(row.selection) === normalizeSelection(item.selection)
+        && (row.line == null ? 'no-line' : String(Number(row.line))) === normalizedLine(item)
+      ) as MovementItem | undefined;
+      setMovementCache(current => ({ ...current, [key]: candidate ?? null }));
+    } catch (error: any) {
+      setMovementErrors(current => ({
+        ...current,
+        [key]: error?.response?.data?.detail ?? error?.message ?? 'Storico quote non disponibile.',
+      }));
+    } finally {
+      setMovementLoading(null);
+    }
+  };
+
   const competitions = useMemo(() => Array.from(new Set((board?.items || []).filter(item => item.bookmaker?.toLowerCase() === 'sisal' && isTopFiveLeague(item.league)).map(item => item.league).filter((value): value is string => Boolean(value)))).sort((a,b) => a.localeCompare(b, 'it')), [board]);
   const invalidRange = minOdds.trim() !== '' && maxOdds.trim() !== '' && Number(minOdds) > Number(maxOdds);
   const rejectedRecords = (board?.items || []).filter(item => !item.event_id || !item.commence_time || item.bookmaker?.toLowerCase() !== 'sisal' || !isTopFiveLeague(item.league) || item.is_stale !== false || item.age_seconds === null || item.age_seconds === undefined || item.age_seconds > 900 || item.playable_it !== true || (item.bookmaker_country && !['IT', 'ITALY'].includes(item.bookmaker_country.toUpperCase()))).length;
@@ -237,6 +285,23 @@ const TodaysBestBets = () => {
             <div className="rounded-xl bg-slate-900 p-3"><p className="text-[10px] uppercase text-slate-500">Affidabilità</p><p className="mt-1 text-sm font-semibold text-amber-300">Non validata</p></div>
           </div>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-3 text-[11px] text-slate-500"><span>Ultimo aggiornamento: {fmtTime(item.last_update)} · età: {Math.round(item.age_seconds || 0)}s</span><span className="font-semibold text-amber-300">OSSERVAZIONE · non è un consiglio</span></div>
+          <div className="mt-3">
+            <button type="button" onClick={() => void toggleMovement(item)} className="rounded-lg border border-slate-700 px-3 py-2 text-xs font-semibold text-cyan-300 hover:border-cyan-700">
+              {expandedMovement === movementKey(item) ? 'Nascondi andamento' : 'Mostra andamento quota'}
+            </button>
+            {expandedMovement === movementKey(item) && <div className="mt-3 rounded-xl border border-slate-800 bg-slate-900/70 p-3">
+              {movementLoading === movementKey(item) ? <p className="text-xs text-slate-400">Caricamento storico osservazioni…</p>
+                : movementErrors[movementKey(item)] ? <p className="text-xs text-amber-300">{movementErrors[movementKey(item)]}</p>
+                : !movementCache[movementKey(item)] ? <p className="text-xs text-slate-400">Nessuno storico disponibile per questo esito.</p>
+                : <div className="grid gap-3 sm:grid-cols-4">
+                  <div><p className="text-[10px] uppercase text-slate-500">Prima osservazione</p><p className="mt-1 text-sm font-semibold text-white">{movementCache[movementKey(item)]!.opening_odds.toFixed(2)}</p></div>
+                  <div><p className="text-[10px] uppercase text-slate-500">Ultima osservazione</p><p className="mt-1 text-sm font-semibold text-white">{movementCache[movementKey(item)]!.latest_odds.toFixed(2)}</p></div>
+                  <div><p className="text-[10px] uppercase text-slate-500">Variazione registrata</p><p className="mt-1 text-sm font-semibold text-white">{movementCache[movementKey(item)]!.change_percent == null ? 'Storico insufficiente' : `${movementCache[movementKey(item)]!.change_percent!.toFixed(2)}%`}</p></div>
+                  <div><p className="text-[10px] uppercase text-slate-500">Osservazioni</p><p className="mt-1 text-sm font-semibold text-white">{movementCache[movementKey(item)]!.observations}</p></div>
+                </div>}
+              <p className="mt-3 text-[10px] leading-4 text-slate-500">La prima osservazione archiviata non coincide necessariamente con l'apertura ufficiale del mercato. La variazione descrive soltanto i prezzi effettivamente salvati, non anticipa i movimenti futuri.</p>
+            </div>}
+          </div>
         </article>)}
         {!rows.length && <div className="empty-state"><p className="text-base font-semibold text-slate-300">{board?.items?.length ? 'Nessuna quota corrisponde ai filtri' : 'Nessuna quota Sisal recente disponibile'}</p><p className="mt-2">{board?.items?.length ? 'Prova ad ampliare l’intervallo di quote, cambiare competizione o rimuovere il filtro sui mercati completi.' : 'Sincronizza il feed. Se non arrivano prezzi freschi e con il flag Italia, il sistema non inventa alternative.'}</p></div>}
       </div>
