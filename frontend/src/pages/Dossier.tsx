@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { getCalendar, getSisalOddsBoard, getResearchEvaluation } from '../services/api';
-import { getPreMatchDossier } from '../services/dossierApi';
+import { getCalendar, getSisalOddsBoard, getResearchEvaluation, getPreMatchDossier } from '../services/api';
 
 type MatchItem = { id: number; competition?: string; kickoff?: string; home_team: string; away_team: string; status?: string };
 type Dossier = {
@@ -101,7 +100,7 @@ const Dossier = () => {
         setData(dossierResult.value.data);
       } else {
         const dossierError = dossierResult.reason as any;
-        setError(dossierError?.response?.data?.detail ?? (dossierError?.message === 'Network Error' ? 'Backend non raggiungibile dal browser: verifica URL API, CORS e deploy Render.' : dossierError?.message) ?? 'Dossier sportivo non disponibile.');
+        setError((dossierError?.response?.status === 401 ? 'Sessione scaduta o non valida. Esci e accedi nuovamente: il dossier ora usa la stessa sessione autenticata del resto dell’app.' : dossierError?.response?.status === 403 ? 'Richiesta bloccata dal controllo di sicurezza del backend. Verifica l’origine autorizzata.' : dossierError?.response?.data?.detail ?? (dossierError?.message === 'Network Error' ? 'Connessione al backend non riuscita: controlla rete, CORS e stato Render.' : dossierError?.message)) ?? 'Dossier sportivo non disponibile.');
       }
       if (researchResult.status === 'fulfilled') {
         setResearch(researchResult.value.data);
