@@ -87,7 +87,7 @@ function findQuotes(match: MatchItem, odds: OddsItem[]): MatchQuotes {
 
     const quoteTime = new Date(item.commence_time).getTime();
     if (!Number.isFinite(quoteTime) || Math.abs(quoteTime - kickoff) > 15 * 60 * 1000) continue;
-    const age = Number.isFinite(Number(item.age_seconds))
+    const age = item.age_seconds != null && item.age_seconds !== '' && Number.isFinite(Number(item.age_seconds))
       ? Number(item.age_seconds)
       : item.last_update ? (Date.now() - new Date(item.last_update).getTime()) / 1000 : Infinity;
     if (!Number.isFinite(age) || age < 0 || age > 900) continue;
@@ -113,7 +113,7 @@ const QuoteCell = ({ label, quote }: { label: string; quote: OutcomeQuote | null
     <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{label}</div>
     {quote ? <>
       <div className="mt-1 text-xl font-bold tabular-nums text-emerald-300">{quote.odds.toFixed(2)}</div>
-      <div className="mt-1 truncate text-[11px] text-slate-400">{quote.bookmaker}</div>
+      <div className="mt-1 truncate text-[11px] text-slate-400">{quote.bookmaker}</div>{quote.age != null && <div className="mt-1 text-[10px] text-slate-500">Aggiornata {Math.max(0, Math.floor(quote.age / 60))} min fa</div>}
     </> : <>
       <div className="mt-1 text-lg font-semibold text-slate-600">—</div>
       <div className="mt-1 text-[11px] text-slate-600">Non disponibile</div>
@@ -264,7 +264,7 @@ const Matches = () => {
     }
     return count;
   }, [visibleMatches, odds]);
-  const freshOdds = odds.filter(item => item.bookmaker?.toLowerCase() === 'sisal' && item.playable_it === true && item.is_stale === false && Number.isFinite(Number(item.age_seconds)) && Number(item.age_seconds) <= 900).length;
+  const freshOdds = odds.filter(item => item.bookmaker?.toLowerCase() === 'sisal' && item.playable_it === true && item.is_stale === false && item.age_seconds != null && item.age_seconds !== '' && Number.isFinite(Number(item.age_seconds)) && Number(item.age_seconds) <= 900).length;
   const staleOdds = odds.length - freshOdds;
 
   return <div className="space-y-6">
