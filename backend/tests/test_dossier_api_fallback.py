@@ -24,26 +24,26 @@ def test_open_suspension_circuit_uses_fallback_without_reserving_api_football_bu
         ))
         db.commit()
 
-        monkeypatch.setattr(api.dossier.settings, "API_FOOTBALL_KEY", "configured-test-key")
+        monkeypatch.setattr(dossier_api.settings, "API_FOOTBALL_KEY", "configured-test-key")
         monkeypatch.setattr(
             ApiFootballProvider, "suspension_state",
             classmethod(lambda cls: (True, "Account API-Football sospeso")),
         )
         monkeypatch.setattr(
-            api.dossier, "_fallback_dossier",
+            dossier_api, "_fallback_dossier",
             lambda match, reason: {"fallback": {"active": True}, "reason": reason},
         )
         monkeypatch.setattr(
-            api.dossier, "_reserve_budget",
+            dossier_api, "_reserve_budget",
             lambda db: pytest.fail("A suspended provider must not consume the daily API-Football budget"),
         )
 
-        result = api.dossier.get_pre_match_dossier(991, db)
+        result = dossier_api.get_pre_match_dossier(991, db)
 
         assert result["fallback"]["active"] is True
         assert "sospeso" in result["reason"].lower()
         usage = db.query(ProviderDailyUsage).filter_by(provider="api_football").first()
         assert usage is None
 
-    api.dossier._CACHE.clear()
+    dossier_api._CACHE.clear()
     engine.dispose()
