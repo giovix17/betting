@@ -99,3 +99,33 @@ def test_dixon_coles_fits_parameters_from_historical_results():
     predicted = predict_match_probabilities(fitted, "A", "B")
     assert predicted["home_win"] + predicted["draw"] + predicted["away_win"] == pytest.approx(1.0)
     assert 0 <= predicted["btts"] <= 1
+
+
+def test_dixon_coles_retries_deterministic_optimizer_starts_and_returns_finite_fit():
+    from datetime import date, timedelta
+    from app.models.dixon_coles import fit_dixon_coles
+
+    teams = ["Atalanta", "Bologna", "Inter", "Roma"]
+    rows = []
+    start = date(2024, 8, 1)
+    scores = [(2, 0), (1, 1), (0, 1), (2, 2), (3, 1), (0, 0), (1, 0), (1, 2)]
+    for index in range(80):
+        home = teams[index % len(teams)]
+        away = teams[(index * 3 + 1) % len(teams)]
+        if home == away:
+            away = teams[(teams.index(away) + 1) % len(teams)]
+        hg, ag = scores[index % len(scores)]
+        rows.append({
+            "date": (start + timedelta(days=index * 3)).isoformat(),
+            "home_team": home,
+            "away_team": away,
+            "home_goals": hg,
+            "away_goals": ag,
+        })
+
+    fitted = fit_dixon_coles(rows)
+
+    assert fitted["converged"] is True
+    assert len(fitted["teams"]) == 4
+    assert fitted["optimizer_message"]
+    assert fitted["weighted_log_likelihood"] == fitted["weighted_log_likelihood"]
