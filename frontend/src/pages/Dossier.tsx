@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { getCalendar, getSisalOddsBoard } from '../services/api';
+import { getCalendar, getSisalOddsBoard, getResearchEvaluation } from '../services/api';
 import { getPreMatchDossier } from '../services/dossierApi';
 
 type MatchItem = { id: number; competition?: string; kickoff?: string; home_team: string; away_team: string; status?: string };
@@ -71,6 +71,7 @@ const Dossier = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [quoteError, setQuoteError] = useState('');
+  const [research, setResearch] = useState<any>(null);
 
   useEffect(() => {
     Promise.allSettled([getCalendar(14), getSisalOddsBoard(undefined, '1x2', 1000)]).then(([calendar, odds]) => {
@@ -89,10 +90,12 @@ const Dossier = () => {
 
   const loadDossier = async () => {
     if (!selectedId) return;
-    setLoading(true); setError(''); setData(null);
+    setLoading(true); setError(''); setData(null); setResearch(null);
     try {
       const response = await getPreMatchDossier(Number(selectedId));
       setData(response.data);
+      try { const evaluation = await getResearchEvaluation(Number(selectedId)); setResearch(evaluation.data); }
+      catch { setResearch({ status: 'UNAVAILABLE', message: 'Valutazione quantitativa non disponibile per questa partita.' }); }
     } catch (e: any) {
       setError(e?.response?.data?.detail ?? (e?.message === 'Network Error' ? 'Backend non raggiungibile dal browser: verifica URL API, CORS e deploy Render.' : e?.message) ?? 'Dossier non disponibile.');
     } finally { setLoading(false); }
@@ -115,6 +118,17 @@ const Dossier = () => {
     {error && <div role="alert" className="rounded-xl border border-amber-800 bg-amber-950/30 p-4 text-sm text-amber-200">{error}</div>}
     {quoteError && <div className="rounded-xl border border-slate-800 p-3 text-xs text-slate-400">Quote: {quoteError}</div>}
 
+    {research && <section className="panel space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="section-title">Modello quantitativo · valutazione di ricerca</h2><span className="pill-warning">Non è un pronostico</span></div>
+      {research.probabilities ? <>
+        <p className="text-xs text-slate-500">Dixon-Coles · {research.training_matches ?? 0} risultati storici · addestrato fino al {research.trained_through ?? "n/d"} · run #{research.model_run_id}</p>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {([["Vittoria casa",research.probabilities.home_win],["Pareggio",research.probabilities.draw],["Vittoria ospite",research.probabilities.away_win],["Entrambe segnano",research.probabilities.btts]] as [string,number][]).map(([label,value]) => <div key={label} className="rounded-lg border border-slate-800 bg-slate-950/60 p-3"><span className="text-xs text-slate-500">{label}</span><strong className="mt-1 block text-xl text-white">{(value*100).toLocaleString("it-IT",{maximumFractionDigits:1})}%</strong></div>)}
+        </div>
+        {research.market_comparison?.length > 0 ? <div className="overflow-x-auto"><table className="w-full text-xs"><thead className="text-slate-500"><tr><th className="py-2 text-left">Esito</th><th className="text-right">Quota</th><th className="text-right">Prob. modello</th><th className="text-right">Quota equa</th><th className="text-right">EV esplorativo</th></tr></thead><tbody>{research.market_comparison.map((row:any)=><tr key={row.selection} className="border-t border-slate-800"><td className="py-2 text-slate-300">{row.selection}</td><td className="text-right">{Number(row.odds).toFixed(2)}</td><td className="text-right">{(row.model_probability*100).toFixed(1)}%</td><td className="text-right">{row.model_fair_odds?.toFixed(2) ?? "—"}</td><td className={`text-right font-semibold ${row.exploratory_expected_return>0?"text-amber-300":"text-slate-400"}`}>{(row.exploratory_expected_return*100).toFixed(1)}%</td></tr>)}</tbody></table></div> : <p className="text-sm text-slate-500">Quote fresche non abbinate in modo affidabile a questa partita.</p>}
+        <p className="text-xs leading-5 text-amber-300">{research.warning}</p>
+      </> : <p className="text-sm text-slate-400">{research.message ?? "Modello non disponibile."}</p>}
+    </section>}
     <section className="panel">
       <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="section-title">Confronto quote 1X2</h2><span className="text-xs text-slate-500">Miglior prezzo ricevuto per esito · feed ODSS, non Sisal ufficiale</span></div>
       <div className="mt-3 grid grid-cols-3 gap-2">{quoteRows.map(row => <div key={row.selection} className="rounded-xl border border-slate-800 bg-slate-950/70 p-3"><div className="text-xs text-slate-500">{row.selection === 'HOME' ? '1 · Casa' : row.selection === 'DRAW' ? 'X · Pareggio' : '2 · Trasferta'}</div><div className="mt-1 text-xl font-bold text-emerald-300">{row.item ? Number(row.item.odds).toFixed(2) : '—'}</div><div className="mt-1 truncate text-xs text-slate-400">{row.item?.bookmaker ?? 'Prezzo non disponibile'}</div></div>)}</div>
