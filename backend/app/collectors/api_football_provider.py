@@ -29,6 +29,25 @@ class ApiFootballProvider:
         "asroma": "roma",
         "sslazio": "lazio",
         "sscnapoli": "napoli",
+        # football-data.org names vs API-Football canonical club names
+        "parmacalcio1913": "parma",
+        "parmacalcio": "parma",
+        "acffiorentina": "fiorentina",
+        "acf": "acf",
+        "hellasverona": "verona",
+        "veronafc": "verona",
+        "torinofc": "torino",
+        "bolognfc1909": "bologna",
+        "bolognacf1909": "bologna",
+        "udinese calcio": "udinese",
+        "udinesecalcio": "udinese",
+        "cagliaricalcio": "cagliari",
+        "genoa cfc": "genoa",
+        "genoacfc": "genoa",
+        "empolifc": "empoli",
+        "uslecce": "lecce",
+        "uscremonese": "cremonese",
+        "sassuolocalcio": "sassuolo",
     }
 
     def __init__(self, api_key: str, timeout: float = 12.0):
