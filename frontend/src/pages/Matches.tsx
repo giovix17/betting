@@ -264,7 +264,7 @@ const Matches = () => {
     }
     return count;
   }, [visibleMatches, odds]);
-  const freshOdds = odds.filter(item => item.bookmaker?.toLowerCase() === 'sisal' && item.playable_it === true && item.is_stale === false && item.age_seconds != null && item.age_seconds !== '' && Number.isFinite(Number(item.age_seconds)) && Number(item.age_seconds) <= 900).length;
+  const freshOdds = odds.filter(item => item.bookmaker?.toLowerCase() === 'sisal' && item.playable_it === true && item.is_stale === false && item.age_seconds != null && Number.isFinite(Number(item.age_seconds)) && Number(item.age_seconds) <= 900).length;
   const staleOdds = odds.length - freshOdds;
 
   return <div className="space-y-6">
