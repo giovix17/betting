@@ -174,7 +174,7 @@ def get_pre_match_dossier(match_id: int, db: Session = Depends(get_db)):
         }
         try:
             result = provider.get_dossier(provider_match)
-            except ApiFootballAccountSuspended as exc:
+        except ApiFootballAccountSuspended as exc:
             result = _fallback_dossier(match, str(exc))
         except httpx.HTTPStatusError as exc:
             status = exc.response.status_code
