@@ -51,6 +51,7 @@ def get_pre_match_dossier(match_id: int, db: Session = Depends(get_db)):
         "kickoff": match.kickoff.isoformat() if match.kickoff else None,
         "home_team": match.home_team,
         "away_team": match.away_team,
+        "competition": match.competition,
     }
     try:
         result = ApiFootballProvider(settings.API_FOOTBALL_KEY).get_dossier(provider_match)
