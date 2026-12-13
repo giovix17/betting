@@ -16,8 +16,8 @@ class ApiFootballProvider:
         "bundesliga": "bundesliga",
         "seriea": "seriea",
         "ligue1": "ligue1",
-        "primera division": "laliga",
-        "primera division de espana": "laliga",
+        "primeradivision": "laliga",
+        "primeradivisiondeespana": "laliga",
         "laliga": "laliga",
     }
     TEAM_ALIASES = {
