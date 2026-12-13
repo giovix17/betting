@@ -57,6 +57,16 @@ def _fallback_dossier(match: Match, reason: str) -> dict:
     code = competition_code(match.competition)
     if not code:
         raise HTTPException(status_code=503, detail=f"API-Football non disponibile ({reason}). Il fallback football-data.org non riconosce la competizione {match.competition!r}.")
+    allowed_competitions = {
+        item.strip().upper()
+        for item in settings.FOOTBALL_DATA_COMPETITIONS.split(",")
+        if item.strip()
+    }
+    if code not in allowed_competitions:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Fallback non disponibile: {code} non è incluso in FOOTBALL_DATA_COMPETITIONS. Verifica anche la copertura del piano football-data.org.",
+        )
     try:
         standings = FootballDataProvider(
             api_key=settings.FOOTBALL_DATA_API_KEY,
