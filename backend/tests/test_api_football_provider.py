@@ -87,7 +87,7 @@ def test_recent_form_uses_only_completed_matches_before_selected_fixture():
     assert result["last_5"]["wins"] == 1
     assert result["last_5"]["draws"] == 1
     assert result["last_5"]["points"] == 4
-    assert result["last_5"]["form"] == "WD"
+    assert result["last_5"]["form"] == "DW"  # oldest to newest, conventional form order
     assert result["last_5"]["btts_pct"] == 50.0
     assert len(result["matches"]) == 2
 
