@@ -1,0 +1,41 @@
+from app.collectors.dossier_fallback import build_partial_dossier, competition_code
+
+def test_competition_code_maps_top_five_competitions():
+    assert competition_code("Serie A") == "SA"
+    assert competition_code("Premier League") == "PL"
+    assert competition_code("Bundesliga") == "BL1"
+    assert competition_code("La Liga") == "PD"
+    assert competition_code("Ligue 1") == "FL1"
+    assert competition_code("Champions League") is None
+
+def test_partial_dossier_uses_only_returned_table_and_form():
+    match = {"id": 99, "competition": "Serie A", "kickoff": "2026-12-20T19:45:00+00:00",
+             "home_team": "Internazionale Milano", "away_team": "Juventus FC", "status": "scheduled"}
+    payload = {"competition": "Serie A", "season": "2026-08-01", "table": [
+        {"position": 1, "team": "Inter", "played": 15, "won": 12, "drawn": 2, "lost": 1,
+         "goals_for": 30, "goals_against": 10, "goal_difference": 20, "points": 38, "form": "W,W,D,W,W"},
+        {"position": 2, "team": "Juventus", "played": 15, "won": 10, "drawn": 4, "lost": 1,
+         "goals_for": 25, "goals_against": 9, "goal_difference": 16, "points": 34, "form": "D,W,W,D,W"},
+    ]}
+    result = build_partial_dossier(match, payload, fallback_reason="account API-Football sospeso")
+    assert result["source"] == "football-data.org (fallback parziale)"
+    assert result["coverage"]["standings"] is True
+    assert result["coverage"]["recent_form"] is True
+    assert result["coverage"]["lineups"] is False
+    assert result["coverage"]["injuries"] is False
+    assert result["coverage"]["xg"] is False
+    assert result["recent_form"]["home"]["last_5"]["form"] == "WWDWW"
+    assert result["recent_form"]["away"]["last_5"]["form"] == "DWWDW"
+    assert result["recent_form"]["home"]["last_10"]["played"] == 0
+    assert result["team_statistics"] == {}
+    assert result["head_to_head"] == []
+    assert result["fallback"]["active"] is True
+
+def test_partial_dossier_does_not_claim_missing_team_form_is_available():
+    result = build_partial_dossier(
+        {"competition": "Serie A", "home_team": "Unknown FC", "away_team": "Another FC"},
+        {"competition": "Serie A", "table": []}, fallback_reason="provider unavailable")
+    assert result["coverage"]["standings"] is False
+    assert result["coverage"]["recent_form"] is False
+    assert result["recent_form"]["home"]["available"] is False
+    assert result["recent_form"]["away"]["available"] is False
