@@ -10,6 +10,7 @@ import TicketBuilder from './pages/TicketBuilder';
 import Settings from './pages/Settings';
 import Historical from './pages/Historical';
 import MarketLab from './pages/MarketLab';
+import TodaysBestBets from './pages/TodaysBestBets';
 import { getSession, login, logout } from './services/api';
 
 function LoginScreen({ onLogin }: { onLogin: (password: string) => Promise<void> }) {
@@ -60,6 +61,7 @@ function App() {
     <Route path="/dossier" element={<Dossier />} />
     <Route path="/market-lab" element={<MarketLab />} />
     <Route path="/value-scanner" element={<ValueScanner />} />
+    <Route path="/best-bets" element={<TodaysBestBets />} />
     <Route path="/match/:id" element={<MatchDetail />} />
     <Route path="/tickets" element={<TicketBuilder />} />
     <Route path="/settings" element={<Settings />} />
