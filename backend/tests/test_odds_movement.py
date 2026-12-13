@@ -123,3 +123,24 @@ def test_snapshot_freshness_expires_even_when_persisted_stale_flag_is_false():
     assert _snapshot_is_current(fresh, now) is True
     assert _snapshot_is_current(old, now) is False
     assert _snapshot_is_current(unavailable, now) is False
+
+
+def test_cached_quote_freshness_is_recomputed_from_last_update():
+    from datetime import timezone
+    from app.api.odds import _refresh_quote_freshness
+
+    now = datetime.now(timezone.utc)
+    payload = {"items": [
+        {"playable_it": True, "last_update": (now - timedelta(minutes=2)).isoformat()},
+        {"playable_it": True, "last_update": (now - timedelta(minutes=16)).isoformat()},
+        {"playable_it": False, "last_update": now.isoformat()},
+        {"playable_it": True, "last_update": None},
+    ]}
+
+    result = _refresh_quote_freshness(payload, now)
+
+    assert result["items"][0]["is_stale"] is False
+    assert 119 <= result["items"][0]["age_seconds"] <= 121
+    assert result["items"][1]["is_stale"] is True
+    assert result["items"][2]["is_stale"] is True
+    assert result["items"][3]["is_stale"] is True
