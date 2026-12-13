@@ -4,7 +4,7 @@ This is an independent third-party feed, not an official Sisal API.
 Free-plan use is for the account holder's internal analysis only; do not
 redistribute odds or value signals to other users without the required licence.
 """
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import math
 
 import httpx
@@ -105,6 +105,8 @@ class SisalOddsFeed:
         requested_books = {value.strip().lower() for value in self.bookmakers.split(",") if value.strip()}
 
         for row in payload.get("odds", []):
+            if not row.get("event_id"):
+                continue
             for book in row.get("bookmakers", []):
                 book_key = str(book.get("key", "")).strip().lower()
                 if book_key not in requested_books:
@@ -115,7 +117,11 @@ class SisalOddsFeed:
                 if last_update:
                     try:
                         updated = datetime.fromisoformat(last_update.replace("Z", "+00:00"))
-                        age_seconds = max(0.0, (datetime.now(timezone.utc) - updated.astimezone(timezone.utc)).total_seconds())
+                        if updated.tzinfo is None:
+                            updated = updated.replace(tzinfo=timezone.utc)
+                        age = (datetime.now(timezone.utc) - updated.astimezone(timezone.utc)).total_seconds()
+                        if age >= -120:
+                            age_seconds = max(0.0, age)
                     except (TypeError, ValueError):
                         age_seconds = None
                 is_stale = age_seconds is None or age_seconds > 900
