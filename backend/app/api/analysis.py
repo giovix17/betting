@@ -147,6 +147,7 @@ def research_evaluation(match_id: int, db: Session = Depends(get_db)):
             .all()
         )
         best = {}
+        quotes_by_bookmaker = {}
         for quote in candidates:
             observed_at = quote.fetched_at
             if observed_at is None:
@@ -162,8 +163,10 @@ def research_evaluation(match_id: int, db: Session = Depends(get_db)):
                 continue
             outcome = str(quote.selection or "").upper()
             outcome = {"1": "HOME", "X": "DRAW", "2": "AWAY"}.get(outcome, outcome)
-            if outcome not in {"HOME", "DRAW", "AWAY"}:
+            if outcome not in {"HOME", "DRAW", "AWAY"} or not quote.odds or quote.odds <= 1:
                 continue
+            bookmaker_quotes = quotes_by_bookmaker.setdefault(quote.bookmaker, {})
+            bookmaker_quotes.setdefault(outcome, quote)
             if outcome not in best or quote.odds > best[outcome]["odds"]:
                 best[outcome] = {
                     "selection": outcome,
@@ -174,6 +177,22 @@ def research_evaluation(match_id: int, db: Session = Depends(get_db)):
                     "playable_it": bool(quote.playable_it),
                     "snapshot_age_seconds": round(snapshot_age),
                 }
+        market_probabilities = {"HOME": [], "DRAW": [], "AWAY": []}
+        complete_books = 0
+        for bookmaker_quotes in quotes_by_bookmaker.values():
+            if set(bookmaker_quotes) != {"HOME", "DRAW", "AWAY"}:
+                continue
+            observed_times = [quote.fetched_at.replace(tzinfo=None) if quote.fetched_at.tzinfo else quote.fetched_at for quote in bookmaker_quotes.values()]
+            if (max(observed_times) - min(observed_times)).total_seconds() > 300:
+                continue
+            implied = {key: 1.0 / float(bookmaker_quotes[key].odds) for key in ("HOME", "DRAW", "AWAY")}
+            total_implied = sum(implied.values())
+            if total_implied <= 0:
+                continue
+            complete_books += 1
+            for key in market_probabilities:
+                market_probabilities[key].append(implied[key] / total_implied)
+        market_consensus = {key: (sum(values) / len(values)) if values else None for key, values in market_probabilities.items()}
         probability_by_outcome = {
             "HOME": probabilities["home_win"],
             "DRAW": probabilities["draw"],
@@ -181,8 +200,11 @@ def research_evaluation(match_id: int, db: Session = Depends(get_db)):
         }
         for outcome, quote in best.items():
             probability = probability_by_outcome[outcome]
+            market_probability = market_consensus[outcome]
             quote["model_probability"] = round(probability, 5)
             quote["model_fair_odds"] = round(1 / probability, 3) if probability > 0 else None
+            quote["market_no_vig_probability"] = round(market_probability, 5) if market_probability is not None else None
+            quote["model_vs_market_delta_pp"] = round((probability - market_probability) * 100, 2) if market_probability is not None else None
             quote["exploratory_expected_return"] = round(probability * quote["odds"] - 1, 5)
             quote["status"] = "RESEARCH_ONLY_NOT_A_BETTING_SIGNAL"
             market_rows.append(quote)
@@ -201,5 +223,6 @@ def research_evaluation(match_id: int, db: Session = Depends(get_db)):
             "btts": round(probabilities["btts"], 5),
         },
         "market_comparison": market_rows,
+        "market_consensus": {"complete_bookmakers": complete_books if match.kickoff else 0, "method": "Mean no-vig probabilities from complete HOME/DRAW/AWAY triples per bookmaker, observed within five minutes."},
         "warning": "Stime esplorative da un modello storico non calibrato sulle quote correnti. Il rendimento atteso è solo un confronto matematico, NON una value bet o un consiglio. Nessuna puntata suggerita.",
     }
