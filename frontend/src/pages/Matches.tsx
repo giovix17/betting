@@ -114,6 +114,8 @@ const Matches = () => {
   const [days, setDays] = useState(7);
   const [search, setSearch] = useState('');
   const [competition, setCompetition] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [quoteFilter, setQuoteFilter] = useState('ALL');
   const [loadingMatches, setLoadingMatches] = useState(false);
   const [loadingOdds, setLoadingOdds] = useState(false);
   const [calendarError, setCalendarError] = useState('');
@@ -191,8 +193,25 @@ const Matches = () => {
   const visibleMatches = useMemo(() => matches
     .filter(match => competition === 'ALL' || match.competition === competition)
     .filter(match => !search || `${match.home_team} ${match.away_team} ${match.competition ?? ''}`.toLowerCase().includes(search.toLowerCase()))
+    .filter(match => {
+      const status = (match.status ?? '').toUpperCase();
+      if (statusFilter === 'UPCOMING') return !['FINISHED', 'AWARDED', 'IN_PLAY', 'PAUSED', 'LIVE', 'POSTPONED', 'SUSPENDED', 'CANCELLED'].includes(status);
+      if (statusFilter === 'LIVE') return ['IN_PLAY', 'PAUSED', 'LIVE'].includes(status);
+      if (statusFilter === 'FINISHED') return ['FINISHED', 'AWARDED'].includes(status);
+      if (statusFilter === 'POSTPONED') return ['POSTPONED', 'SUSPENDED', 'CANCELLED'].includes(status);
+      return true;
+    })
+    .filter(match => {
+      const q = findQuotes(match, odds);
+      const hasQuotes = Boolean(q.HOME || q.DRAW || q.AWAY);
+      const hasCompleteMarket = Boolean(q.HOME && q.DRAW && q.AWAY);
+      if (quoteFilter === 'WITH_QUOTES') return hasQuotes;
+      if (quoteFilter === 'COMPLETE_1X2') return hasCompleteMarket;
+      if (quoteFilter === 'WITHOUT_QUOTES') return !hasQuotes;
+      return true;
+    })
     .sort((a, b) => (a.kickoff ?? '').localeCompare(b.kickoff ?? '')),
-  [matches, competition, search]);
+  [matches, competition, search, statusFilter, quoteFilter, odds]);
   const matchedQuoteEvents = useMemo(() => {
     let count = 0;
     for (const match of visibleMatches) {
@@ -229,10 +248,12 @@ const Matches = () => {
     <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-4 sm:p-5">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div><h2 className="text-lg font-semibold text-white">Programma delle partite</h2><p className="mt-1 text-xs text-slate-500">Fuso orario: Europe/Rome · ordinamento per calcio d'inizio</p></div>
-        <div className="grid gap-2 sm:grid-cols-3">
+        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
           <label className="text-xs text-slate-400">Orizzonte<select className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" value={days} onChange={event => setDays(Number(event.target.value))}><option value={3}>Prossimi 3 giorni</option><option value={7}>Prossimi 7 giorni</option><option value={14}>Prossimi 14 giorni</option></select></label>
           <label className="text-xs text-slate-400">Competizione<select className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" value={competition} onChange={event => setCompetition(event.target.value)}><option value="ALL">Tutte</option>{competitions.map(value => <option key={value} value={value}>{value}</option>)}</select></label>
           <label className="text-xs text-slate-400">Cerca squadra<input className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-600" value={search} onChange={event => setSearch(event.target.value)} placeholder="Es. Inter, Roma…" /></label>
+          <label className="text-xs text-slate-400">Stato partita<select className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" value={statusFilter} onChange={event => setStatusFilter(event.target.value)}><option value="ALL">Tutti gli stati</option><option value="UPCOMING">Programmate</option><option value="LIVE">In corso</option><option value="FINISHED">Terminate</option><option value="POSTPONED">Rinviate / annullate</option></select></label>
+          <label className="text-xs text-slate-400">Copertura quote<select className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" value={quoteFilter} onChange={event => setQuoteFilter(event.target.value)}><option value="ALL">Tutte le partite</option><option value="WITH_QUOTES">Con almeno una quota</option><option value="COMPLETE_1X2">Mercato 1X2 completo</option><option value="WITHOUT_QUOTES">Senza quote abbinate</option></select></label>
         </div>
       </div>
 
