@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { getOddsAnalytics } from '../services/api';
+import { getOddsAnalytics, getSisalOddsBoard } from '../services/api';
 
 type Selection = {
   best_odds: number;
@@ -47,6 +47,8 @@ const MarketLab = () => {
   const [minBooks, setMinBooks] = useState(1);
   const [sort, setSort] = useState('overround');
   const [loading, setLoading] = useState(false);
+  const [acquiring, setAcquiring] = useState(false);
+  const [acquisition, setAcquisition] = useState<{ returned?: number; saved?: number; cacheHit?: boolean; source?: string } | null>(null);
   const [error, setError] = useState('');
   const [lastRefresh, setLastRefresh] = useState('');
 
@@ -64,6 +66,32 @@ const MarketLab = () => {
       setLoading(false);
     }
   }, [hours]);
+
+  const acquireLiveOdds = async () => {
+    setAcquiring(true);
+    setError('');
+    setAcquisition(null);
+    try {
+      const feed = await getSisalOddsBoard(undefined, '1x2', 1000);
+      const payload = feed.data ?? {};
+      setAcquisition({
+        returned: Number(payload.returned ?? payload.items?.length ?? 0),
+        saved: Number(payload.snapshots_saved ?? 0),
+        cacheHit: Boolean(payload.cache_hit),
+        source: payload.source,
+      });
+      const analytics = await getOddsAnalytics(hours);
+      setData(analytics.data);
+      setLastRefresh(new Date().toLocaleTimeString('it-IT'));
+      if (!(payload.items ?? []).length) {
+        setError('Il feed ha risposto, ma non ha restituito quote 1X2 utilizzabili per il bookmaker configurato. Verifica copertura, competizioni e mercato sul provider.');
+      }
+    } catch (err: any) {
+      setError(err?.response?.data?.detail ?? 'Acquisizione quote non riuscita. Controlla autenticazione, chiave e disponibilità del provider.');
+    } finally {
+      setAcquiring(false);
+    }
+  };
 
   useEffect(() => { void refresh(); }, [refresh]);
 
@@ -119,12 +147,16 @@ const MarketLab = () => {
         <label className="field-label">Finestra<select className="field-input min-w-28" value={hours} onChange={event => setHours(Number(event.target.value))}>
           <option value={6}>Ultime 6 ore</option><option value={24}>Ultime 24 ore</option><option value={72}>Ultime 72 ore</option><option value={168}>Ultimi 7 giorni</option>
         </select></label>
-        <button className="btn-primary self-end" onClick={() => void refresh()} disabled={loading}>{loading ? 'Analisi…' : '↻ Aggiorna analisi'}</button>
+        <button className="btn-secondary self-end" onClick={() => void refresh()} disabled={loading || acquiring}>{loading ? 'Analisi…' : 'Aggiorna analisi'}</button>
+        <button className="btn-primary self-end" onClick={() => void acquireLiveOdds()} disabled={loading || acquiring}>{acquiring ? 'Acquisizione…' : 'Acquisisci quote live'}</button>
       </div>
     </header>
 
     {data.demo && <div role="status" className="rounded-xl border border-violet-800 bg-violet-950/40 p-3 text-sm text-violet-200"><strong>Modalità preview · dati sintetici.</strong> Quote, squadre e bookmaker sono esempi inventati per testare l'interfaccia. Non sono prezzi reali né giocabili.</div>}
     {error && <div role="alert" className="notice-warning">{error}</div>}
+    {acquisition && <div role="status" className="rounded-xl border border-slate-700 bg-slate-900/70 p-3 text-xs text-slate-300">
+      Feed {acquisition.source ?? 'quote'} · ricevute {acquisition.returned ?? 0} selezioni · nuovi snapshot salvati {acquisition.saved ?? 0} · {acquisition.cacheHit ? 'risposta da cache' : 'richiesta provider'}
+    </div>}
 
     <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
       <Metric label="Osservazioni" value={(data.quotes_observed ?? 0).toLocaleString('it-IT')} detail="Snapshot nella finestra" />
@@ -171,7 +203,7 @@ const MarketLab = () => {
         <label className="flex items-center gap-2">Ordina<select className="field-input !w-auto" value={sort} onChange={event => setSort(event.target.value)}><option value="overround">Margine più basso</option><option value="books">Più bookmaker</option><option value="event">Evento A-Z</option></select></label>
         <span>Aggiornato alle {lastRefresh || '—'}</span>
       </div>
-      {visible.length === 0 ? <div className="empty-state">{loading ? 'Calcolo delle statistiche…' : (data.quotes_observed ?? 0) === 0 ? 'Nessuno snapshot nella finestra selezionata. Apri Match Center e aggiorna il feed quote per iniziare a costruire lo storico.' : 'Nessun mercato completo corrisponde ai filtri. Non vengono completati esiti mancanti.'}</div> : <div className="space-y-3">
+      {visible.length === 0 ? <div className="empty-state">{loading || acquiring ? 'Calcolo delle statistiche…' : (data.quotes_observed ?? 0) === 0 ? 'Nessuno snapshot salvato. Premi “Acquisisci quote live” per interrogare il feed una sola volta e costruire lo storico.' : 'Nessun mercato completo corrisponde ai filtri. Non vengono completati esiti mancanti.'}</div> : <div className="space-y-3">
         {visible.map(row => <article key={row.event_id + row.market + String(row.line)} className="rounded-xl border border-slate-800 bg-slate-950/50 p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div><div className="font-semibold text-slate-100">{row.event}</div><div className="mt-1 text-xs text-slate-500">{row.league ?? 'Competizione n/d'} · {row.market.toUpperCase()} · {row.complete_bookmakers} bookmaker completi</div></div>
