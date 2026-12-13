@@ -6,6 +6,8 @@ redistribute odds or value signals to other users without the required licence.
 """
 from datetime import datetime, timedelta, timezone
 import math
+import re
+import unicodedata
 
 import httpx
 
@@ -53,6 +55,22 @@ def _safe_line(value):
         return parsed if math.isfinite(parsed) else None
     except (TypeError, ValueError):
         return None
+
+
+_TOP_FIVE_LEAGUE_KEYS = {
+    "seriea", "italyseriea", "italianseriea", "sa",
+    "premierleague", "englandpremierleague", "englishpremierleague", "epl", "pl",
+    "bundesliga", "germanybundesliga", "bl1",
+    "laliga", "spainlaliga", "primeradivision", "pd",
+    "ligue1", "franceligue1", "fl1",
+}
+
+
+def _is_top_five_league(value: str | None) -> bool:
+    normalized = unicodedata.normalize("NFKD", str(value or ""))
+    normalized = "".join(ch for ch in normalized if not unicodedata.combining(ch)).lower()
+    key = re.sub(r"[^a-z0-9]", "", normalized)
+    return key in _TOP_FIVE_LEAGUE_KEYS
 
 
 def _as_bool(value) -> bool:
@@ -113,7 +131,7 @@ class SisalOddsFeed:
         requested_books = {value.strip().lower() for value in self.bookmakers.split(",") if value.strip()}
 
         for row in payload.get("odds", []):
-            if not row.get("event_id"):
+            if not row.get("event_id") or not _is_top_five_league(row.get("league")):
                 continue
             for book in row.get("bookmakers", []):
                 book_key = str(book.get("key", "")).strip().lower()
