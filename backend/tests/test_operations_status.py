@@ -192,7 +192,7 @@ def test_sisal_odds_probe_budget_persists_daily_and_monthly_caps():
             _reserve_sisal_odds_probe_budget(db, now)
         assert exc.value.status_code == 429
         assert db.query(ProviderDailyUsage).filter_by(provider="odds_aggregator").one().calls == 14
-        assert db.query(ProviderMonthlyUsage).filter_by(provider="odds_aggregator").one().calls == 15
+        assert db.query(ProviderMonthlyUsage).filter_by(provider="odds_aggregator").one().calls == 14
 
         # A new UTC day resets the daily budget but retains the monthly total.
         next_day = datetime(2026, 12, 15, 0, 1)
