@@ -321,7 +321,7 @@ const Dossier = () => {
   return <div className="space-y-5">
     <div><a href="#/matches" className="text-xs font-semibold text-cyan-300 hover:text-cyan-200">← Torna al centro partite</a></div>
     <header className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-      <div><p className="eyebrow">Match intelligence · on demand</p><h1 className="page-title">Dossier prepartita</h1><p className="mt-2 max-w-3xl text-sm text-slate-400">Una scheda leggibile con forma, rendimento casa/trasferta e quote Sisal. Classifiche, precedenti, indisponibili e formazioni compaiono solo quando la fonte restituisce dati verificabili.</p></div>
+      <div><p className="eyebrow">Analisi partita · su richiesta</p><h1 className="page-title">Analisi della partita</h1><p className="mt-2 max-w-3xl text-sm text-slate-400">Una scheda ordinata per capire forma, rendimento casa/trasferta e copertura delle informazioni disponibili. Classifiche, precedenti, indisponibili e formazioni compaiono solo quando la fonte restituisce dati verificabili.</p></div>
       <div className="rounded-xl border border-emerald-900/60 bg-emerald-950/20 px-4 py-3 text-xs text-emerald-200">Richiesta manuale · cache 6 ore · massimo 7 dossier al giorno per istanza</div>
     </header>
 
