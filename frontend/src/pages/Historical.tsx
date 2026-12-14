@@ -1,6 +1,7 @@
 import React, { FormEvent, useEffect, useState } from 'react';
 import HistoricalCoverage from '../components/HistoricalCoverage';
-import SisalArchiveCoverage from '../components/SisalArchiveCoverage';\nimport ModelCalibration from '../components/ModelCalibration';
+import SisalArchiveCoverage from '../components/SisalArchiveCoverage';
+import ModelCalibration from '../components/ModelCalibration';
 import {
   getHistoricalSummary,
   importHistoricalCsv,
@@ -284,7 +285,8 @@ const Historical = () => {
       </header>
 
       <HistoricalCoverage />
-      <SisalArchiveCoverage />\n      <ModelCalibration />
+      <SisalArchiveCoverage />
+      <ModelCalibration />
 
       {error && <div role="alert" className="rounded-lg border border-red-800 bg-red-950/40 p-3 text-sm text-red-200">{error}</div>}
       {notice && <div role="status" className="rounded-lg border border-cyan-900 bg-cyan-950/30 p-3 text-sm text-cyan-200">{notice}</div>}
