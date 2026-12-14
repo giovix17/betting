@@ -275,6 +275,12 @@ def get_data_status(db: Session = Depends(get_db)):
     odds_provider = _provider_state(True, bool(settings.ODDS_API_KEY))
     last_probe = _LAST_PROBE_SUMMARY
     api_football_provider = _provider_state(True, bool(settings.API_FOOTBALL_KEY))
+    pitchapi_provider = _provider_state(True, bool(settings.PITCHAPI_API_KEY))
+    pitchapi_usage = db.query(ProviderDailyUsage).filter(
+        ProviderDailyUsage.provider == "pitchapi",
+        ProviderDailyUsage.usage_date == now.date().isoformat(),
+    ).first()
+    pitchapi_calls_today = int(pitchapi_usage.calls) if pitchapi_usage else 0
     api_football_probe = (last_probe or {}).get("api_football", {})
     if api_football_probe.get("status") == "reachable":
         api_football_provider = "reachable"
@@ -291,7 +297,9 @@ def get_data_status(db: Session = Depends(get_db)):
     if odds_provider == "missing_credentials":
         warnings.append("ODDS_API_KEY is missing; the configured odds aggregator cannot be queried.")
     if api_football_provider == "missing_credentials":
-        warnings.append("API_FOOTBALL_KEY is missing; the pre-match dossier cannot retrieve enriched fixture data.")
+        warnings.append("API-Football non configurato: statistiche, precedenti e indisponibili di questa fonte non sono disponibili; PitchAPI può coprire alcune altre sezioni.")
+    if not settings.PITCHAPI_API_KEY:
+        warnings.append("PITCHAPI_API_KEY non configurata: formazioni e xG tramite PitchAPI non sono disponibili.")
     if api_football_probe.get("status") == "error":
         warnings.append("API-Football preflight failed: " + str(api_football_probe.get("message") or "provider non verificato"))
     if duplicate_match_rows:
@@ -331,7 +339,21 @@ def get_data_status(db: Session = Depends(get_db)):
                     "cache_ttl_seconds": 21600,
                     "automatic_polling": False,
                 },
-                "coverage_note": "Fixture matching, lineups, injuries, head-to-head, standings and team statistics when supplied by the free-plan coverage; xG is not included in this dossier.",
+                "coverage_note": "Statistiche, precedenti e indisponibili quando restituiti dal piano. Le formazioni e gli xG possono arrivare separatamente da PitchAPI.",
+            },
+            "pitchapi": {
+                "provider": "PitchAPI · free tier",
+                "status": pitchapi_provider,
+                "credential_configured": bool(settings.PITCHAPI_API_KEY),
+                "coverage": "Formazioni previste/confermate, xG da tiri e risultati della competizione quando coperti; non fornisce quote né un feed infortuni verificato.",
+                "quota_policy": {
+                    "application_daily_call_budget": 3000,
+                    "calls_reserved_per_dossier": 15,
+                    "calls_reserved_today": pitchapi_calls_today,
+                    "maximum_dossiers_by_application_budget": 200,
+                    "automatic_polling": False,
+                },
+                "licensing_note": "La documentazione PitchAPI dichiara che il feed non è un'integrazione autorizzata per betting: verificare i termini prima di qualsiasi uso betting o redistribuzione.",
             },
             "sisal_odds": {
                 "provider": "odss-api.com (independent aggregator; not an official Sisal API)",
