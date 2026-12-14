@@ -475,3 +475,14 @@ def test_sisal_feed_reports_partial_italian_lane_separately_from_foreign_lane(mo
     assert result["feed_complete_for_italy"] is False
     assert result["partial_sources"] == ["italy"]
     assert len(result["items"]) == 1
+
+
+def test_sisal_feed_rejects_non_prematch_response_state(monkeypatch):
+    payload = {"state": "live", "odds": []}
+
+    def fake_get(url, params, headers, timeout):
+        return httpx.Response(200, json=payload, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr("app.collectors.sisal_odds_feed.httpx.get", fake_get)
+    with pytest.raises(ValueError, match="prematch required"):
+        SisalOddsFeed(api_key="test-key").get_odds(markets="1x2", limit=10)
