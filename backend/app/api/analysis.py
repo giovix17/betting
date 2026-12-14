@@ -120,11 +120,6 @@ def value_scanner(db: Session = Depends(get_db)):
     # markets (one unique HOME/DRAW/AWAY triple), not isolated quote rows.
     fresh_quotes = len(fresh_rows)
     complete_sisal_markets = _complete_sisal_market_count(fresh_rows)
-    model_competition_rows = [
-        row for row in fresh_rows
-        if model_run is not None and _canonical_competition(row.league) == model_run.competition
-    ]
-    complete_markets_for_model = _complete_sisal_market_count(model_competition_rows)
     latest_backtest = (
         db.query(HistoricalBacktestRun)
         .order_by(HistoricalBacktestRun.created_at.desc(), HistoricalBacktestRun.id.desc())
@@ -146,6 +141,11 @@ def value_scanner(db: Session = Depends(get_db)):
     except (TypeError, ValueError):
         fitted_model = {}
     model_converged = fitted_model.get("converged") is True
+    model_competition_rows = [
+        row for row in fresh_rows
+        if model_run is not None and _canonical_competition(row.league) == model_run.competition
+    ]
+    complete_markets_for_model = _complete_sisal_market_count(model_competition_rows)
 
     checks = [
         {
