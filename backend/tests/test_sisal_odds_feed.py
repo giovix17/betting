@@ -1,9 +1,13 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
 
 from app.collectors.sisal_odds_feed import SisalOddsFeed
+
+
+def _future_kickoff():
+    return (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
 
 
 def test_sisal_feed_normalizes_only_requested_bookmaker_and_playable_prices(monkeypatch):
@@ -18,7 +22,7 @@ def test_sisal_feed_normalizes_only_requested_bookmaker_and_playable_prices(monk
             "event": "Roma - Lazio",
             "home_team": "Roma",
             "away_team": "Lazio",
-            "commence_time": "2026-12-12T19:45:00Z",
+            "commence_time": _future_kickoff(),
             "league": "Serie A",
             "market": "1x2",
             "bookmakers": [
@@ -159,6 +163,7 @@ def test_sisal_feed_canonicalizes_total_outcomes_and_deduplicates(monkeypatch):
     now = datetime.now(timezone.utc).isoformat()
     payload = {"odds": [{
         "event_id": "event-total",
+        "commence_time": _future_kickoff(),
         "event": "Roma - Lazio",
         "league": "Serie A",
         "market": "ou",
@@ -187,6 +192,7 @@ def test_sisal_feed_canonicalizes_1x2_aliases(monkeypatch):
     now = datetime.now(timezone.utc).isoformat()
     payload = {"odds": [{
         "event_id": "event-1x2",
+        "commence_time": _future_kickoff(),
         "event": "Inter - Milan",
         "league": "Serie A",
         "market": "match_winner",
@@ -214,7 +220,7 @@ def test_sisal_feed_marks_future_timestamp_stale_and_skips_missing_event_id(monk
 
     future = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
     payload = {"odds": [
-        {"event_id": "future-event", "event": "Roma - Lazio", "league": "Serie A", "market": "1x2",
+        {"event_id": "future-event", "event": "Roma - Lazio", "commence_time": _future_kickoff(), "league": "Serie A", "market": "1x2",
          "bookmakers": [{"key": "sisal", "playable_it": True, "country": "IT", "last_update": future,
                          "outcomes": {"HOME": 2.0}}]},
         {"event": "No event id", "league": "Serie A", "market": "1x2",
@@ -248,6 +254,7 @@ def test_sisal_feed_rejects_quotes_not_explicitly_playable_in_italy(monkeypatch)
     now = datetime.now(timezone.utc).isoformat()
     payload = {"odds": [{
         "event_id": "event-not-playable",
+        "commence_time": _future_kickoff(),
         "event": "Roma - Lazio",
         "league": "Serie A",
         "market": "1x2",
@@ -273,12 +280,12 @@ def test_sisal_feed_excludes_competitions_outside_top_five(monkeypatch):
     now = datetime.now(timezone.utc).isoformat()
     payload = {"odds": [
         {
-            "event_id": "serie-a-event", "event": "Roma - Lazio", "league": "Serie A", "market": "1x2",
+            "event_id": "serie-a-event", "event": "Roma - Lazio", "commence_time": _future_kickoff(), "league": "Serie A", "market": "1x2",
             "bookmakers": [{"key": "sisal", "playable_it": True, "country": "IT", "last_update": now,
                             "outcomes": {"HOME": 2.0}}],
         },
         {
-            "event_id": "champions-league-event", "event": "Inter - Bayern", "league": "UEFA Champions League", "market": "1x2",
+            "event_id": "champions-league-event", "event": "Inter - Bayern", "commence_time": _future_kickoff(), "league": "UEFA Champions League", "market": "1x2",
             "bookmakers": [{"key": "sisal", "playable_it": True, "country": "IT", "last_update": now,
                             "outcomes": {"HOME": 2.0}}],
         },
@@ -298,6 +305,7 @@ def test_sisal_feed_excludes_canonical_suspended_totals_outcome(monkeypatch):
     now = datetime.now(timezone.utc).isoformat()
     payload = {"odds": [{
         "event_id": "suspended-total",
+        "commence_time": _future_kickoff(),
         "event": "Roma - Lazio",
         "league": "Serie A",
         "market": "totals",
@@ -321,7 +329,7 @@ def test_sisal_feed_excludes_canonical_suspended_totals_outcome(monkeypatch):
 def test_sisal_feed_deduplicates_by_real_utc_time_and_keeps_periods_separate(monkeypatch):
     payload = {"odds": [
         {
-            "event_id": "same-event", "event": "Roma - Lazio", "league": "Serie A",
+            "event_id": "same-event", "event": "Roma - Lazio", "commence_time": _future_kickoff(), "league": "Serie A",
             "market": "1x2", "scope": "match", "period": "full_time",
             "bookmakers": [{"key": "sisal", "playable_it": True, "country": "IT",
                 "last_update": "2026-12-14T13:00:00+01:00", "outcomes": {"HOME": 2.0}}],
@@ -368,6 +376,7 @@ def test_sisal_feed_excludes_prices_copied_from_another_bookmaker(monkeypatch):
     now = datetime.now(timezone.utc).isoformat()
     payload = {"odds": [{
         "event_id": "copied-sisal",
+        "commence_time": _future_kickoff(),
         "event": "Roma - Lazio",
         "league": "Serie A",
         "market": "1x2",
@@ -391,6 +400,7 @@ def test_sisal_feed_requires_explicit_italian_bookmaker_country(monkeypatch):
     now = datetime.now(timezone.utc).isoformat()
     payload = {"odds": [{
         "event_id": "country-unknown",
+        "commence_time": _future_kickoff(),
         "event": "Roma - Lazio",
         "league": "Serie A",
         "market": "1x2",
