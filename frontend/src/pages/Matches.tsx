@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { getCalendar, getSisalOddsBoard, getStandings } from '../services/api';
 
 type MatchItem = {
@@ -287,7 +288,7 @@ const Matches = () => {
       <div>
         <p className="text-xs font-semibold uppercase tracking-[0.2em] text-cyan-400">Live football workspace</p>
         <h1 className="mt-2 text-3xl font-bold tracking-tight text-white">Centro Partite</h1>
-        <p className="mt-2 max-w-3xl text-sm text-slate-400">Calendario delle cinque leghe principali, ordinato per orario. Apri una partita per consultare il dossier; i prezzi osservati sono raccolti nel Centro Quote.</p>
+        <p className="mt-2 max-w-3xl text-sm text-slate-400">Calendario dei campionati effettivamente disponibili, con priorità alle cinque principali leghe europee. Apri una partita per consultare il dossier; i prezzi osservati sono raccolti nel Centro Quote.</p>
       </div>
       <div className="flex flex-wrap gap-2">
         <button className="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-200 hover:bg-slate-800" onClick={() => void loadCalendar()} disabled={loadingMatches}>{loadingMatches ? 'Carico calendario…' : 'Aggiorna partite'}</button>
@@ -342,7 +343,7 @@ const Matches = () => {
             </div>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-3 text-[11px] text-slate-500">
               <span>{[quotes.HOME, quotes.DRAW, quotes.AWAY].filter(Boolean).length}/3 esiti 1X2 abbinati dal feed Sisal</span>
-              <span>Apri il dossier per forma, contesto e copertura informativa</span>
+              <Link to={`/dossier?matchId=${match.id}`} className="font-semibold text-cyan-300 hover:text-cyan-200">Apri analisi partita →</Link>
             </div>
           </article>;
         })}
