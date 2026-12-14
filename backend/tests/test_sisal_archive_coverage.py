@@ -14,7 +14,7 @@ def _snapshot(event_id, league, selection, minute):
         league=league,
         market="1x2",
         selection=selection,
-        bookmaker="sisal",
+        bookmaker="sisal", bookmaker_country="IT",
         playable_it=True,
         odds=2.0 + minute / 100,
         source="odss-api.com",
