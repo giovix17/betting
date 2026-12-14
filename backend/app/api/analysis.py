@@ -31,6 +31,8 @@ def _complete_sisal_market_count(rows) -> int:
     """Count complete 1X2 triples only when scope, period and source timestamps agree."""
     grouped = {}
     for row in rows:
+        if not str(getattr(row, "event_id", "") or "").strip():
+            continue
         if getattr(row, "scope", "match") not in {None, "match"} or getattr(row, "period", "full_time") not in {None, "full_time"}:
             continue
         if str(getattr(row, "bookmaker", "sisal") or "").lower() != "sisal":
