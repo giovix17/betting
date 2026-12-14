@@ -71,3 +71,23 @@ def test_signed_session_is_usable_as_bearer_for_mobile_safari(monkeypatch):
     assert security.verify_session_token(token, now=now)
     assert security.verify_session_token(token, now=now + 60)
     assert not security.verify_session_token(token, now=now + security.SESSION_MAX_AGE + 1)
+
+
+
+def test_login_rate_limit_also_applies_across_multiple_client_keys():
+    start = 1_900_000_000.0
+    security.clear_login_failures("global-a")
+    security.clear_login_failures("global-b")
+    for index in range(security.GLOBAL_LOGIN_MAX_FAILURES):
+        security.record_login_failure(f"global-client-{index}", now=start + index)
+    assert security.login_retry_after("new-client", now=start + 20) > 0
+    security.clear_login_failures("cleanup-global-test")
+
+
+def test_global_login_rate_limit_expires_after_window():
+    start = 1_900_000_000.0
+    security.clear_login_failures("global-expiry")
+    for index in range(security.GLOBAL_LOGIN_MAX_FAILURES):
+        security.record_login_failure(f"global-expiry-{index}", now=start)
+    assert security.login_retry_after("fresh-client", now=start + security.LOGIN_WINDOW_SECONDS + 1) == 0
+    security.clear_login_failures("cleanup-global-test")
