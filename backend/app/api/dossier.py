@@ -156,9 +156,9 @@ def _attach_pitchapi_data(result: dict, match: Match) -> dict:
     warnings = coverage.setdefault("warnings", [])
     pitch_lineups = data.get("lineups") or {}
     existing_lineups = result.get("lineups") or {}
-    if pitch_lineups.get("status") in {"available", "predicted", "partial"} and existing_lineups.get("status") != "available":
+    if pitch_lineups.get("status") in {"available", "predicted", "mixed", "partial"} and existing_lineups.get("status") != "available":
         result["lineups"] = pitch_lineups
-        coverage["lineups"] = pitch_lineups.get("status") in {"available", "predicted"}
+        coverage["lineups"] = pitch_lineups.get("status") in {"available", "predicted", "mixed"}
     elif pitch_lineups.get("status") == "unavailable":
         warnings.append(pitch_lineups.get("note") or "PitchAPI non ha restituito le formazioni.")
     xg_data = data.get("xg_data") or {}
