@@ -317,7 +317,7 @@ const Dossier = () => {
         <p className="text-xs text-slate-500">La barra è un indicatore visivo del tempo, non una percentuale tecnica delle chiamate completate. Il provider restituisce il risultato al termine della richiesta.</p>
         {elapsedSeconds >= 35 && <p className="rounded-lg border border-amber-900/60 bg-amber-950/20 p-3 text-sm text-amber-200">Il recupero sta richiedendo più tempo del normale. Puoi attendere ancora: se il server supera il timeout, mostreremo un messaggio e potrai riprovare.</p>}
       </section>}
-    {data && <>
+    {data && <div className="space-y-4">
       {data.fallback?.active && <section className="panel border-amber-900/50 bg-amber-950/15 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2"><strong className="text-amber-200">Dossier parziale · modalità di continuità</strong><span className="text-xs text-amber-300">Fonte alternativa: {data.fallback.provider ?? 'football-data.org'}</span></div>
         <p className="text-sm text-slate-300">API-Football non è disponibile. Questa scheda mostra soltanto classifica e forma sintetica effettivamente restituite da {data.fallback.provider ?? 'football-data.org'}. Non sono disponibili risultati recenti dettagliati, statistiche avanzate, xG, infortuni o formazioni. Nessun dato mancante è stato stimato.</p>
@@ -428,8 +428,7 @@ const Dossier = () => {
         <summary className="cursor-pointer list-none font-semibold text-white">Approfondisci · Dettagli sulle fonti</summary>
         <div className="mt-4"><h2 className="section-title">Note sulla fonte</h2><p className="mt-2 text-xs leading-5 text-slate-400">{data.notice}</p><p className="mt-2 text-xs text-slate-500">La copertura varia in base alla competizione e alla partita. I dati sono descrittivi e non costituiscono pronostici, indicazioni di puntata o garanzie di accuratezza.</p></div>
       </details>
-    </>}
-      </section>
+    </div>
   </div>;
 };
 
