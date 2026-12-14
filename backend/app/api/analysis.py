@@ -131,6 +131,16 @@ def value_scanner(db: Session = Depends(get_db)):
         validation = json.loads(latest_backtest.metrics_json or "{}") if latest_backtest else {}
     except (TypeError, ValueError):
         validation = {}
+    validation_metrics = (
+        validation.get("aggregate_metrics") or validation.get("metrics") or {}
+    ) if isinstance(validation, dict) else {}
+    if not isinstance(validation_metrics, dict):
+        validation_metrics = {}
+    folds = validation.get("folds_completed", 0) if isinstance(validation, dict) else 0
+    evaluated = latest_backtest.test_matches_evaluated if latest_backtest else 0
+    brier_skill = validation_metrics.get("brier_skill_vs_uniform")
+    log_loss = validation_metrics.get("log_loss")
+    baseline_log_loss = validation_metrics.get("uniform_baseline_log_loss")
     calibration_pass = (
         latest_backtest is not None
         and latest_backtest.status == "expanding_window_walk_forward_research"
