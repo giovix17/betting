@@ -1,0 +1,126 @@
+import React, { FormEvent, useCallback, useEffect, useState } from 'react';
+import { createBetLedgerEntry, getBetLedger, getBetLedgerAnalytics, settleBetLedgerEntry } from '../services/api';
+
+const localDateTime = (date: Date) => {
+  const offset = date.getTimezoneOffset();
+  return new Date(date.getTime() - offset * 60000).toISOString().slice(0, 16);
+};
+
+const BetLedger = () => {
+  const [eventId, setEventId] = useState('');
+  const [event, setEvent] = useState('');
+  const [league, setLeague] = useState('Serie A');
+  const [market, setMarket] = useState('1x2');
+  const [selection, setSelection] = useState('HOME');
+  const [odds, setOdds] = useState('');
+  const [stake, setStake] = useState('10');
+  const [kickoff, setKickoff] = useState('');
+  const [placedAt, setPlacedAt] = useState(localDateTime(new Date()));
+  const [notes, setNotes] = useState('');
+  const [items, setItems] = useState<any[]>([]);
+  const [analytics, setAnalytics] = useState<any>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const refresh = useCallback(async () => {
+    const [bets, stats] = await Promise.all([getBetLedger(undefined, 200), getBetLedgerAnalytics()]);
+    setItems(bets.data.items || []);
+    setAnalytics(stats.data);
+  }, []);
+
+  useEffect(() => { refresh().catch((err) => setError(err?.response?.data?.detail || 'Registro non disponibile.')); }, [refresh]);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true); setError(''); setNotice('');
+    try {
+      await createBetLedgerEntry({
+        event_id: eventId.trim(), event: event.trim(), league,
+        market, selection, odds: Number(odds), stake: Number(stake),
+        placed_at: placedAt ? new Date(placedAt).toISOString() : undefined,
+        kickoff: kickoff ? new Date(kickoff).toISOString() : undefined,
+        notes: notes.trim() || undefined,
+      });
+      setNotice('Scommessa registrata. Il CLV viene mostrato solo se esiste una rilevazione Sisal compatibile prima del calcio d’inizio.');
+      setEventId(''); setEvent(''); setOdds(''); setNotes('');
+      await refresh();
+    } catch (err: any) {
+      setError(err?.response?.data?.detail || err?.message || 'Impossibile registrare la scommessa.');
+    } finally { setBusy(false); }
+  };
+
+  const settle = async (id: number, result: 'won' | 'lost' | 'void') => {
+    setBusy(true); setError(''); setNotice('');
+    try { await settleBetLedgerEntry(id, result); setNotice('Esito registrato.'); await refresh(); }
+    catch (err: any) { setError(err?.response?.data?.detail || 'Impossibile aggiornare l’esito.'); }
+    finally { setBusy(false); }
+  };
+
+  const money = (v: any) => v == null ? '—' : Number(v).toFixed(2) + ' €';
+  const pct = (v: any) => v == null ? '—' : Number(v).toFixed(2) + '%';
+
+  return <div className="space-y-6">
+    <header>
+      <p className="eyebrow">Performance reale · dati inseriti dall’utente</p>
+      <h1 className="page-title">Registro scommesse &amp; CLV</h1>
+      <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-400">Registra solo giocate effettivamente piazzate su Sisal. Il sistema non legge il tuo conto Sisal e non inventa puntate: importo, quota e orario sono inseriti manualmente. Il CLV richiede una quota Sisal archiviata per lo stesso mercato prima del kickoff.</p>
+    </header>
+
+    {error && <div role="alert" className="notice-warning">{error}</div>}
+    {notice && <div role="status" className="notice-success">{notice}</div>}
+
+    <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {[
+        ['Puntate registrate', analytics?.bets_total ?? '—'],
+        ['Puntate chiuse', analytics?.bets_settled ?? '—'],
+        ['Profitto netto', money(analytics?.net_profit)],
+        ['ROI', pct(analytics?.roi_percent)],
+      ].map(([label, value]) => <div key={String(label)} className="metric-card"><span>{label}</span><strong>{value}</strong><small>Solo dati registrati e verificabili</small></div>)}
+    </section>
+    <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="metric-card"><span>Stake regolato</span><strong>{money(analytics?.total_staked)}</strong></div>
+      <div className="metric-card"><span>Drawdown massimo</span><strong>{money(analytics?.max_drawdown_currency)}</strong></div>
+      <div className="metric-card"><span>CLV medio</span><strong>{pct(analytics?.average_clv_percent)}</strong><small>{analytics?.clv_observations ?? 0} osservazioni valide</small></div>
+      <div className="metric-card"><span>Copertura CLV</span><strong>{pct(analytics?.clv_coverage_percent)}</strong><small>Giocate con confronto disponibile</small></div>
+    </section>
+
+    <form onSubmit={submit} className="panel space-y-4">
+      <div><h2 className="section-title">Registra una giocata realmente piazzata</h2><p className="mt-1 text-xs text-slate-500">L’ID evento deve corrispondere all’event_id presente nell’archivio quote Sisal.</p></div>
+      <div className="grid gap-3 md:grid-cols-2">
+        <label className="field-label">ID evento Sisal / archivio<input required className="field-input" value={eventId} onChange={e=>setEventId(e.target.value)} placeholder="event_id"/></label>
+        <label className="field-label">Partita<input required className="field-input" value={event} onChange={e=>setEvent(e.target.value)} placeholder="Inter - Juventus"/></label>
+        <label className="field-label">Campionato<select className="field-input" value={league} onChange={e=>setLeague(e.target.value)}>{['Serie A','Premier League','Bundesliga','La Liga','Ligue 1'].map(x=><option key={x}>{x}</option>)}</select></label>
+        <label className="field-label">Mercato<select className="field-input" value={market} onChange={e=>{setMarket(e.target.value);setSelection(e.target.value==='1x2'?'HOME':e.target.value==='over_under'?'OVER 2.5':'YES');}}><option value="1x2">1X2</option><option value="over_under">Over / Under</option><option value="btts">Goal / No Goal</option></select></label>
+        <label className="field-label">Selezione<select className="field-input" value={selection} onChange={e=>setSelection(e.target.value)}>{(market==='1x2'?['HOME','DRAW','AWAY']:market==='over_under'?['OVER 2.5','UNDER 2.5']:['YES','NO']).map(x=><option key={x}>{x}</option>)}</select></label>
+        <label className="field-label">Quota effettivamente giocata<input required className="field-input" type="number" min="1.01" max="1000" step="0.01" value={odds} onChange={e=>setOdds(e.target.value)} placeholder="2.10"/></label>
+        <label className="field-label">Importo puntato (€)<input required className="field-input" type="number" min="0.01" max="100000" step="0.01" value={stake} onChange={e=>setStake(e.target.value)}/></label>
+        <label className="field-label">Orario effettivo della giocata<input required className="field-input" type="datetime-local" value={placedAt} onChange={e=>setPlacedAt(e.target.value)}/></label>
+        <label className="field-label">Calcio d’inizio<input className="field-input" type="datetime-local" value={kickoff} onChange={e=>setKickoff(e.target.value)}/></label>
+      </div>
+      <label className="field-label">Note facoltative<textarea className="field-input min-h-20" value={notes} onChange={e=>setNotes(e.target.value)} placeholder="Riferimento ricevuta, motivazione, mercato…"/></label>
+      <button className="btn-primary" type="submit" disabled={busy || !eventId.trim() || !event.trim() || !(Number(odds)>1) || !(Number(stake)>0)}>{busy?'Salvataggio…':'Registra giocata'}</button>
+    </form>
+
+    <section className="panel space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="section-title">Storico puntate</h2><button className="btn-secondary" disabled={busy} onClick={()=>refresh().catch(()=>setError('Aggiornamento non riuscito.'))}>Aggiorna</button></div>
+      {!items.length ? <div className="empty-state">Nessuna puntata registrata. Inserisci una giocata reale per iniziare a costruire uno storico personale.</div> :
+        <div className="space-y-3">{items.map((bet:any)=><article key={bet.id} className="rounded-xl border border-slate-800 bg-slate-950/40 p-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div><div className="font-semibold text-slate-100">{bet.event}</div><div className="mt-1 text-xs text-slate-500">{bet.league || 'Campionato non indicato'} · {bet.market} · {bet.selection} · Sisal</div></div>
+            <span className="rounded-full border border-slate-700 px-2 py-1 text-xs uppercase text-slate-300">{bet.status}</span>
+          </div>
+          <div className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+            <div><small className="block text-slate-500">Quota giocata</small><strong>{Number(bet.odds).toFixed(2)}</strong></div>
+            <div><small className="block text-slate-500">Stake</small><strong>{money(bet.stake)}</strong></div>
+            <div><small className="block text-slate-500">Profitto</small><strong>{money(bet.profit)}</strong></div>
+            <div><small className="block text-slate-500">CLV</small><strong>{bet.clv?.available?pct(bet.clv.clv_percent):'Non disponibile'}</strong><small className="block text-slate-500">{bet.clv?.closing_odds?'Quota riferimento '+Number(bet.clv.closing_odds).toFixed(2):bet.clv?.reason}</small></div>
+          </div>
+          {bet.status==='open' && <div className="mt-3 flex flex-wrap gap-2"><button disabled={busy} className="btn-secondary" onClick={()=>settle(bet.id,'won')}>Vinta</button><button disabled={busy} className="btn-secondary" onClick={()=>settle(bet.id,'lost')}>Persa</button><button disabled={busy} className="btn-secondary" onClick={()=>settle(bet.id,'void')}>Void / annullata</button></div>}
+        </article>)}</div>}
+      <p className="text-xs leading-5 text-slate-500">{analytics?.methodology || 'Il ROI considera soltanto puntate regolate. Il CLV non è disponibile se manca una quota Sisal archiviata prima del calcio d’inizio.'}</p>
+    </section>
+  </div>;
+};
+
+export default BetLedger;
