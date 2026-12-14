@@ -166,6 +166,30 @@ class HistoricalBacktestRun(Base):
     status = Column(String(60), nullable=False, default="chronological_holdout_research")
 
 
+class BetPlacement(Base):
+    """User-entered record of a wager actually placed; never inferred from a suggestion."""
+
+    __tablename__ = "bet_placements"
+
+    id = Column(Integer, primary_key=True)
+    event_id = Column(String(160), nullable=False, index=True)
+    event = Column(String(240), nullable=False)
+    league = Column(String(80), nullable=True, index=True)
+    market = Column(String(40), nullable=False)
+    selection = Column(String(80), nullable=False)
+    line = Column(Float, nullable=True)
+    bookmaker = Column(String(40), nullable=False, default="sisal")
+    odds = Column(Float, nullable=False)
+    stake = Column(Float, nullable=False)
+    placed_at = Column(DateTime, nullable=False, index=True)
+    kickoff = Column(DateTime, nullable=True, index=True)
+    status = Column(String(20), nullable=False, default="open", index=True)
+    result = Column(String(20), nullable=True)
+    profit = Column(Float, nullable=True)
+    settled_at = Column(DateTime, nullable=True)
+    notes = Column(Text, nullable=True)
+
+
 class ProviderDailyUsage(Base):
     """Persistent daily provider-call reservations, shared across service restarts."""
 

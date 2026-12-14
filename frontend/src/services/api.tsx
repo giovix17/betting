@@ -115,3 +115,18 @@ export const getOddsAnalytics = (hours = 24) => isDemoMode ? demoResponse({ demo
 
 export const getAiStatus = () => isDemoMode ? demoResponse({ enabled: false, active_provider: null, providers: {}, daily_requests_used: 0, daily_request_limit: 0, notice: 'AI disabilitata nella preview dimostrativa.' }) : api.get('/ai/status');
 export const analyzeWithAi = (question: string, context: string) => isDemoMode ? demoUnavailable() : api.post('/ai/analyze', { question, context }, { timeout: 45000 });
+
+
+export const getBetLedger = (status?: string, limit = 100) => isDemoMode
+  ? demoResponse({ items: [], count: 0 })
+  : api.get('/bets', { params: { status: status || undefined, limit } });
+export const createBetLedgerEntry = (payload: {
+  event_id: string; event: string; league?: string; market: string; selection: string;
+  line?: number | null; odds: number; stake: number; placed_at?: string; kickoff?: string; notes?: string;
+}) => isDemoMode ? demoUnavailable() : api.post('/bets', payload);
+export const settleBetLedgerEntry = (betId: number, result: 'won' | 'lost' | 'void') => isDemoMode
+  ? demoUnavailable()
+  : api.post(`/bets/${betId}/settle`, { result });
+export const getBetLedgerAnalytics = () => isDemoMode
+  ? demoResponse({ bets_total: 0, bets_open: 0, bets_settled: 0, wins: 0, losses: 0, voids: 0, total_staked: 0, net_profit: 0, roi_percent: null, yield_percent: null, max_drawdown_currency: 0, clv_observations: 0, clv_coverage_percent: null, average_clv_percent: null })
+  : api.get('/bets/analytics');

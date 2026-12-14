@@ -14,6 +14,7 @@ const advancedNav = [
   { to: '/dossier', label: 'Dossier prepartita' },
   { to: '/value-scanner', label: 'Value Scanner' },
   { to: '/tickets', label: 'Calcolatore' },
+  { to: '/bet-ledger', label: 'Registro scommesse & CLV' },
   { to: '/settings', label: 'Fonti e impostazioni' },
 ];
 
