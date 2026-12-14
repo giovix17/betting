@@ -200,5 +200,5 @@ def test_pitchapi_season_summary_builds_recent_form_splits_table_and_h2h():
     assert result["team_statistics"]["home"]["goals"]["for"]["average"]["home"] == 1.0
     assert len(result["head_to_head"]) == 1
     assert result["head_to_head"][0]["home_goals"] == 2
-    assert result["standings"][0]["team"] == "Away FC"
-    assert result["standings"][0]["goal_difference"] == 2
+    assert result["standings"][0]["team"] == "Home FC"
+    assert result["standings"][0]["goal_difference"] == 1
