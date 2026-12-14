@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.collectors.api_football_provider import ApiFootballAccountSuspended, ApiFootballInvalidKey, ApiFootballProvider
 from app.collectors.football_data_provider import FootballDataProvider
 from app.collectors.sisal_odds_feed import SisalOddsFeed
 from app.config import settings
@@ -207,6 +208,11 @@ def get_data_status(db: Session = Depends(get_db)):
     )
     odds_provider = _provider_state(True, bool(settings.ODDS_API_KEY))
     api_football_provider = _provider_state(True, bool(settings.API_FOOTBALL_KEY))
+    api_football_probe = (last_probe or {}).get("api_football", {})
+    if api_football_probe.get("status") == "reachable":
+        api_football_provider = "reachable"
+    elif api_football_probe.get("status") == "error":
+        api_football_provider = "error"
     last_probe = _LAST_PROBE_SUMMARY
 
     warnings = []
@@ -220,6 +226,8 @@ def get_data_status(db: Session = Depends(get_db)):
         warnings.append("ODDS_API_KEY is missing; the configured odds aggregator cannot be queried.")
     if api_football_provider == "missing_credentials":
         warnings.append("API_FOOTBALL_KEY is missing; the pre-match dossier cannot retrieve enriched fixture data.")
+    if api_football_probe.get("status") == "error":
+        warnings.append("API-Football preflight failed: " + str(api_football_probe.get("message") or "provider non verificato"))
     if duplicate_match_rows:
         warnings.append(f"Rilevate {duplicate_match_rows} righe partita duplicate con stessa competizione, orario e squadre; verifica l'identità degli eventi prima di associare quote.")
     if odds_unknown_age:
@@ -250,6 +258,7 @@ def get_data_status(db: Session = Depends(get_db)):
                 "provider": "API-Football v3",
                 "status": api_football_provider,
                 "credential_configured": bool(settings.API_FOOTBALL_KEY),
+                "last_preflight": api_football_probe or None,
                 "quota_policy": {
                     "estimated_provider_calls_per_dossier": 9,
                     "maximum_dossiers_per_process_day": 7,
@@ -287,6 +296,7 @@ def get_data_status(db: Session = Depends(get_db)):
             "provider_reachability_verified": bool(last_probe and (
                 last_probe.get("fixtures_and_results", {}).get("status") == "reachable"
                 or last_probe.get("sisal_odds", {}).get("status") == "reachable"
+                or last_probe.get("api_football", {}).get("status") == "reachable"
             )),
             "value_scanner_enabled": False,
             "bet_builder_enabled": False,
@@ -318,6 +328,7 @@ def probe_live_data(db: Session = Depends(get_db)):
         "cooldown_seconds": _PROBE_COOLDOWN_SECONDS,
         "fixtures_and_results": {"status": "skipped", "message": "Modalità LIVE o credenziale non configurata."},
         "sisal_odds": {"status": "skipped", "message": "Credenziale non configurata."},
+        "api_football": {"status": "skipped", "message": "API_FOOTBALL_KEY non configurata."},
     }
 
     if settings.DATA_MODE == "LIVE" and settings.FOOTBALL_DATA_API_KEY:
@@ -349,6 +360,35 @@ def probe_live_data(db: Session = Depends(get_db)):
         except Exception as exc:
             db.rollback()
             report["fixtures_and_results"] = _safe_provider_error(exc)
+
+    if settings.API_FOOTBALL_KEY:
+        try:
+            # One explicit status request verifies the API-Sports application key.
+            # It runs only when the user presses Probe and does not reserve a dossier
+            # budget or fetch fixtures/statistics.
+            ApiFootballProvider(api_key=settings.API_FOOTBALL_KEY).validate_credentials()
+            report["api_football"] = {
+                "status": "reachable",
+                "message": "Chiave API-Football accettata; endpoint account status raggiungibile.",
+                "quota_note": "Preflight account-status only; no fixtures, statistics or dossier calls were made.",
+            }
+        except ApiFootballInvalidKey:
+            report["api_football"] = {
+                "status": "error",
+                "message": "API-Football rifiuta la chiave. Verifica che sia una chiave API-Sports del dashboard API-Football, non RapidAPI.",
+            }
+        except ApiFootballAccountSuspended:
+            report["api_football"] = {
+                "status": "error",
+                "message": "Account API-Football sospeso; richieste dossier messe in pausa dal circuit breaker.",
+            }
+        except httpx.HTTPStatusError as exc:
+            report["api_football"] = _safe_provider_error(exc)
+        except (httpx.HTTPError, ValueError):
+            report["api_football"] = {
+                "status": "error",
+                "message": "Preflight API-Football non riuscito: risposta non valida o provider irraggiungibile.",
+            }
 
     if settings.ODDS_API_KEY:
         try:
