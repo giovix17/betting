@@ -165,6 +165,7 @@ def test_sisal_feed_canonicalizes_total_outcomes_and_deduplicates(monkeypatch):
         "bookmakers": [{
             "key": "sisal",
             "playable_it": True,
+            "country": "IT",
             "outcomes": {"Over 2.5": 1.85, "UNDER 2,5": 1.95, "OVER 2.5": 1.85},
             "last_update": now,
         }],
@@ -192,6 +193,7 @@ def test_sisal_feed_canonicalizes_1x2_aliases(monkeypatch):
         "bookmakers": [{
             "key": "sisal",
             "playable_it": True,
+            "country": "IT",
             "outcomes": {"1": 2.0, "X": 3.2, "2": 3.8},
             "last_update": now,
         }],
@@ -213,7 +215,7 @@ def test_sisal_feed_marks_future_timestamp_stale_and_skips_missing_event_id(monk
     future = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
     payload = {"odds": [
         {"event_id": "future-event", "event": "Roma - Lazio", "league": "Serie A", "market": "1x2",
-         "bookmakers": [{"key": "sisal", "playable_it": True, "last_update": future,
+         "bookmakers": [{"key": "sisal", "playable_it": True, "country": "IT", "last_update": future,
                          "outcomes": {"HOME": 2.0}}]},
         {"event": "No event id", "league": "Serie A", "market": "1x2",
          "bookmakers": [{"key": "sisal", "playable_it": True, "last_update": future,
