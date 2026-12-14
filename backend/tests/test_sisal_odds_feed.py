@@ -444,3 +444,34 @@ def test_sisal_feed_uses_provider_generated_at_to_reject_started_prematch_rows(m
 
     assert result["items"] == []
     assert result["generated_at"] == payload["generated_at"]
+
+
+def test_sisal_feed_reports_partial_italian_lane_separately_from_foreign_lane(monkeypatch):
+    payload = {
+        "state": "prematch",
+        "partial_sources": ["italy"],
+        "odds": [{
+            "event_id": "partial-italy",
+            "event": "Roma - Lazio",
+            "commence_time": _future_kickoff(),
+            "league": "Serie A",
+            "market": "1x2",
+            "state": "prematch",
+            "bookmakers": [{
+                "key": "sisal", "playable_it": True, "country": "IT",
+                "last_update": datetime.now(timezone.utc).isoformat(),
+                "outcomes": {"HOME": 2.0},
+            }],
+        }],
+    }
+
+    def fake_get(url, params, headers, timeout):
+        assert params["country"] == "IT"
+        return httpx.Response(200, json=payload, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr("app.collectors.sisal_odds_feed.httpx.get", fake_get)
+    result = SisalOddsFeed(api_key="test-key").get_odds(markets="1x2", limit=10)
+
+    assert result["feed_complete_for_italy"] is False
+    assert result["partial_sources"] == ["italy"]
+    assert len(result["items"]) == 1
