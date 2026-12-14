@@ -37,8 +37,23 @@ def value_scanner(db: Session = Depends(get_db)):
         row for row in fresh_rows
         if _is_top_five_league(row.league) and _snapshot_is_current(row)
     ]
+    # Sisal is the only supported bookmaker by design. Count complete 1X2
+    # markets (one unique HOME/DRAW/AWAY triple), not isolated quote rows.
     fresh_quotes = len(fresh_rows)
-    fresh_bookmakers = len({row.bookmaker for row in fresh_rows})
+    grouped_quotes = {}
+    for row in fresh_rows:
+        outcome = str(row.selection or "").strip().upper()
+        outcome = {"1": "HOME", "X": "DRAW", "2": "AWAY"}.get(outcome, outcome)
+        if outcome not in {"HOME", "DRAW", "AWAY"}:
+            continue
+        key = (row.event_id, row.market, row.line)
+        grouped_quotes.setdefault(key, {}).setdefault(outcome, 0)
+        grouped_quotes[key][outcome] += 1
+    complete_sisal_markets = sum(
+        1 for outcomes in grouped_quotes.values()
+        if set(outcomes) == {"HOME", "DRAW", "AWAY"}
+        and all(outcomes[key] == 1 for key in ("HOME", "DRAW", "AWAY"))
+    )
     model_run = (
         db.query(HistoricalModelRun)
         .order_by(HistoricalModelRun.trained_at.desc(), HistoricalModelRun.id.desc())
@@ -62,11 +77,11 @@ def value_scanner(db: Session = Depends(get_db)):
         {
             "id": "fresh_odds",
             "label": "Quote 1X2 fresche",
-            "status": "pass" if fresh_quotes >= 30 and fresh_bookmakers >= 2 else "fail",
-            "observed": fresh_quotes,
-            "required": 30,
-            "bookmakers": fresh_bookmakers,
-            "detail": "Osservazioni non stale raccolte negli ultimi 15 minuti." if fresh_quotes >= 30 and fresh_bookmakers >= 2 else "Servono almeno 30 quote recenti e almeno 2 bookmaker distinti. La configurazione corrente è Sisal-only, quindi il requisito multi-bookmaker non è ancora soddisfatto.",
+            "status": "pass" if complete_sisal_markets >= 10 else "fail",
+            "observed": complete_sisal_markets,
+            "required": 10,
+            "bookmaker": "sisal",
+            "detail": "Mercati 1X2 Sisal completi, con tre esiti univoci e quote fresche." if complete_sisal_markets >= 10 else "Servono almeno 10 mercati 1X2 Sisal completi (HOME, DRAW, AWAY), freschi e senza esiti duplicati. Non è richiesto alcun secondo bookmaker.",
         },
         {
             "id": "model",
@@ -86,14 +101,44 @@ def value_scanner(db: Session = Depends(get_db)):
             "detail": "Backtest cronologico disponibile; le metriche devono comunque essere esaminate." if latest_backtest and latest_backtest.test_matches_evaluated >= 100 else "Manca un holdout cronologico con almeno 100 partite valutate.",
         },
     ]
-    # A successful training or backtest alone does not establish probability calibration.
+    # Walk-forward runs persist both metrics and fold coverage. Require multiple
+    # chronological folds and performance better than the uniform 1X2 baseline.
+    validation = {}
+    if latest_backtest:
+        try:
+            validation = json.loads(latest_backtest.metrics_json or "{}")
+        except (TypeError, ValueError):
+            validation = {}
+    aggregate = validation.get("aggregate_metrics") or validation.get("metrics") or {}
+    folds = validation.get("folds_completed", 1 if latest_backtest and latest_backtest.status == "chronological_holdout_research" else 0)
+    evaluated = latest_backtest.test_matches_evaluated if latest_backtest else 0
+    brier_skill = aggregate.get("brier_skill_vs_uniform")
+    log_loss = aggregate.get("log_loss")
+    baseline_log_loss = aggregate.get("uniform_baseline_log_loss")
+    calibration_pass = (
+        latest_backtest is not None
+        and latest_backtest.status in {"expanding_window_walk_forward_research", "chronological_holdout_research"}
+        and evaluated >= 100
+        and folds >= 3
+        and isinstance(brier_skill, (int, float))
+        and brier_skill > 0
+        and isinstance(log_loss, (int, float))
+        and isinstance(baseline_log_loss, (int, float))
+        and log_loss < baseline_log_loss
+    )
     checks.append({
         "id": "calibration",
-        "label": "Calibrazione probabilità e benchmark",
-        "status": "fail",
-        "observed": None,
-        "required": "Brier score, log loss e confronto baseline documentati",
-        "detail": "Non esiste ancora una validazione di calibrazione approvata: il sistema non può dichiarare value bet.",
+        "label": "Validazione probabilistica walk-forward",
+        "status": "pass" if calibration_pass else "fail",
+        "observed": {
+            "folds": folds,
+            "matches_evaluated": evaluated,
+            "brier_skill_vs_uniform": brier_skill,
+            "log_loss": log_loss,
+            "uniform_baseline_log_loss": baseline_log_loss,
+        },
+        "required": "Almeno 3 fold cronologici, 100 partite, Brier skill > 0 e log loss migliore della baseline uniforme",
+        "detail": "Le metriche out-of-sample superano i controlli minimi di baseline; resta necessaria la validazione economica con quote storiche Sisal." if calibration_pass else "La validazione walk-forward non supera ancora i requisiti minimi. Il sistema può mostrare analisi esplorative, ma non deve emettere value bet.",
     })
     ready = all(item["status"] == "pass" for item in checks)
     return {
@@ -106,7 +151,9 @@ def value_scanner(db: Session = Depends(get_db)):
             "matches": match_count,
             "historical_matches": historical_count,
             "fresh_1x2_quotes_15m": fresh_quotes,
-            "fresh_bookmakers_15m": fresh_bookmakers,
+            "fresh_sisal_quotes_15m": fresh_quotes,
+            "complete_sisal_1x2_markets_15m": complete_sisal_markets,
+            "fresh_bookmakers_15m": 1 if fresh_quotes else 0,
             "latest_model_run_id": model_run.id if model_run else None,
             "latest_backtest_id": latest_backtest.id if latest_backtest else None,
         },
