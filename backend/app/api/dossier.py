@@ -317,7 +317,7 @@ def get_pre_match_dossier(match_id: int, db: Session = Depends(get_db)):
     if suspended:
         result = _fallback_dossier(match, suspension_reason or "Account API-Football sospeso")
         _attach_editorial_research(result, match)
-        _attach_pitchapi_data(result, match)
+        _attach_pitchapi_data(result, match, db)
         _store_dossier_cache(db, match, result)
         return {**result, "cache_hit": False}
 
@@ -362,6 +362,6 @@ def get_pre_match_dossier(match_id: int, db: Session = Depends(get_db)):
         "home_team": match.home_team, "away_team": match.away_team, "status": match.status,
     }
     _attach_editorial_research(result, match)
-    _attach_pitchapi_data(result, match)
+    _attach_pitchapi_data(result, match, db)
     _store_dossier_cache(db, match, result)
     return {**result, "cache_hit": False}
