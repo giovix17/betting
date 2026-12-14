@@ -53,8 +53,9 @@ def test_value_scanner_fails_closed_when_no_model_or_backtest_exists():
     try:
         with Session(engine) as db:
             result = value_scanner(db)
-        assert result["enabled"] is False
+        assert result["status"] == "DATA_PIPELINE_NOT_READY"
         assert result["items"] == []
         assert result["checks"]
+        assert result["safety"]["signals_emitted"] is False
     finally:
         engine.dispose()
