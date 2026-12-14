@@ -16,7 +16,7 @@ Il piano gratuito ha copertura e limiti propri. Questo provider non copre formaz
 - Salvala nel backend come secret `PITCHAPI_API_KEY`.
 - L'applicazione usa solo richieste on-demand: riserva 15 chiamate per dossier e applica un tetto interno di 3.000 chiamate/giorno, condiviso tra i worker tramite PostgreSQL.
 - PitchAPI fornisce formazioni previste/confermate e dati xG da tiri quando coperti; non fornisce un feed infortuni verificato né quote.
-- **Licenza:** PitchAPI dichiara che il feed non è un'integrazione autorizzata per betting. Prima di qualsiasi utilizzo per finalità betting o redistribuzione, verifica i termini e ottieni l'autorizzazione necessaria.
+- **Diritti d'uso:** PitchAPI dichiara di non offrire un feed con licenza betting. I suoi termini API consentono un ampio uso degli output, ma non concedono diritti esclusivi sui dati di terze parti. Verifica i diritti applicabili prima di un'integrazione commerciale o redistribuzione.
 
 ### Quote Sisal
 - Crea un account su [odss-api.com](https://odss-api.com/en).
