@@ -111,3 +111,65 @@ def test_pitchapi_requires_a_server_side_key():
     import pytest
     with pytest.raises(ValueError, match="key is required"):
         PitchAPIProvider("")
+
+
+
+def test_pitchapi_does_not_count_missing_shot_xg_as_zero():
+    class IncompleteXgClient(FakeClient):
+        def get(self, url, params=None):
+            if url.endswith("/matches/m_recent_home/shots"):
+                return FakeResponse({"match_id": "m_recent_home", "periods": [{"period": "1H", "shots": [
+                    {"team_id": "t_inter", "expected_goals": 0.3},
+                    {"team_id": "t_torino"},
+                ]}]})
+            return super().get(url, params)
+
+    result = PitchAPIProvider("free-test-key", client_factory=IncompleteXgClient).get_dossier({
+        "kickoff": "2026-12-20T19:45:00Z",
+        "home_team": "Inter", "away_team": "Juventus", "competition": "SA",
+    })
+
+    home = result["xg_data"]["teams"]["home"]
+    assert home["matches_available"] == 0
+    assert home["avg_xg_for"] is None
+    assert result["xg_data"]["teams"]["away"]["matches_available"] == 1
+
+
+def test_dossier_cache_signature_changes_when_pitchapi_is_configured(monkeypatch):
+    from datetime import datetime, timezone
+    from app.api import dossier as dossier_api
+    from app.database.models import Match
+
+    match = Match(
+        competition="SA",
+        kickoff=datetime(2026, 12, 20, 19, 45, tzinfo=timezone.utc),
+        home_team="Inter",
+        away_team="Juventus",
+        status="scheduled",
+    )
+    monkeypatch.setattr(dossier_api.settings, "PITCHAPI_API_KEY", None)
+    without_pitchapi = dossier_api._match_signature(match)
+    monkeypatch.setattr(dossier_api.settings, "PITCHAPI_API_KEY", "test-key")
+    with_pitchapi = dossier_api._match_signature(match)
+
+    assert without_pitchapi != with_pitchapi
+
+
+
+def test_dossier_cache_ttl_shortens_near_kickoff():
+    from datetime import datetime, timedelta, timezone
+    from app.api import dossier as dossier_api
+    from app.database.models import Match
+
+    now = datetime(2026, 12, 20, 16, 0, tzinfo=timezone.utc)
+    match = Match(
+        competition="SA", kickoff=now + timedelta(hours=1),
+        home_team="Inter", away_team="Juventus", status="scheduled",
+    )
+    assert dossier_api._cache_ttl_for_match(match, now) == 600
+
+    match.kickoff = now + timedelta(hours=12)
+    assert dossier_api._cache_ttl_for_match(match, now) == 1800
+
+    match.kickoff = now + timedelta(days=2)
+    assert dossier_api._cache_ttl_for_match(match, now) == 21600

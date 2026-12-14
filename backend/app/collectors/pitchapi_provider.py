@@ -6,6 +6,7 @@ No undocumented endpoints or scraping are used.
 """
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
+import math
 from typing import Any
 
 import httpx
@@ -233,10 +234,28 @@ class PitchAPIProvider:
                 shots = self._flatten_shots(shot_payloads.get(match_id))
                 if not shots:
                     continue
-                own = [shot for shot in shots if str(shot.get("team_id")) == team_id]
-                opponent = [shot for shot in shots if str(shot.get("team_id")) != team_id]
-                xg_for = sum(float(shot.get("expected_goals") or 0) for shot in own)
-                xg_against = sum(float(shot.get("expected_goals") or 0) for shot in opponent)
+                fixture_home_id = self._team_id(item.get("home_team"))
+                fixture_away_id = self._team_id(item.get("away_team"))
+                valid_shots = []
+                complete_xg = True
+                for shot in shots:
+                    raw_xg = shot.get("expected_goals")
+                    shot_team_id = str(shot.get("team_id") or "")
+                    try:
+                        shot_xg = float(raw_xg)
+                    except (TypeError, ValueError):
+                        complete_xg = False
+                        break
+                    if (not math.isfinite(shot_xg) or not 0 <= shot_xg <= 1
+                            or shot_team_id not in {fixture_home_id, fixture_away_id}):
+                        complete_xg = False
+                        break
+                    valid_shots.append((shot_team_id, shot_xg))
+                # Never turn missing or malformed shot-level xG into a false zero.
+                if not complete_xg or not valid_shots:
+                    continue
+                xg_for = sum(value for shot_team_id, value in valid_shots if shot_team_id == team_id)
+                xg_against = sum(value for shot_team_id, value in valid_shots if shot_team_id != team_id)
                 opponent_name = ((item.get("away_team") if str((item.get("home_team") or {}).get("id")) == team_id
                                   else item.get("home_team")) or {}).get("name")
                 rows.append({
