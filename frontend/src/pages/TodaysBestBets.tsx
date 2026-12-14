@@ -36,7 +36,7 @@ const isTopFiveLeague = (value?: string) => {
 const marketType = (value: string) => {
   const v = (value || '').toLowerCase().replace(/[\s_-]+/g, '');
   if (['1x2','h2h','matchwinner','winner'].includes(v)) return '1X2';
-  if (v.includes('total') || v.includes('over') || v.includes('under')) return 'TOTALS';
+  if (['ou','totals','total','overunder'].includes(v) || v.includes('over') || v.includes('under')) return 'TOTALS';
   if (v.includes('btts') || v.includes('bothteams') || v.includes('goalno')) return 'BTTS';
   return 'OTHER';
 };
@@ -142,7 +142,7 @@ const TodaysBestBets = () => {
   const refresh = useCallback(async () => {
     setLoading(true); setError('');
     try {
-      const response = await getSisalOddsBoard(undefined, '1x2,totals,btts', 5000);
+      const response = await getSisalOddsBoard(undefined, '1x2,ou,btts', 5000);
       const data = response.data as BoardResponse;
       setBoard(data);
       setLastRefresh(new Date().toLocaleTimeString('it-IT'));
@@ -265,7 +265,7 @@ const TodaysBestBets = () => {
         <div className="mt-2 flex flex-wrap gap-2">
           {([
             ['ALL','Tutte'],['PRUDENT','Quote basse · ≤1,60'],['BALANCED','Quote medie · 1,61–2,50'],
-            ['INTERESTING','Quote medio-alte · 2,51–4,00'],['HIGH','Quote alte · 4,01–6,00'],['EXTREME','Quota pazza · >6,00'],['AVOID','Non valutabili · mercato incompleto']
+            ['INTERESTING','Quote medio-alte · 2,51–4,00'],['HIGH','Quote alte · 4,01–6,00'],['EXTREME','Quote molto alte · >6,00'],['AVOID','Non valutabili · mercato incompleto']
           ] as [AnalysisProfile,string][]).map(([value,label]) => <button key={value} onClick={() => setProfile(value)} className={'rounded-lg border px-3 py-2 text-xs transition ' + (profile === value ? 'border-cyan-500/60 bg-cyan-500/10 text-cyan-200' : 'border-slate-700 text-slate-400 hover:border-slate-500')}>{label}</button>)}
         </div>
         <p className="mt-2 text-xs text-slate-500">Le fasce classificano soltanto il prezzo decimale: non rappresentano probabilità, sicurezza o consigli di puntata. “Non valutabili” raccoglie mercati per cui non è calcolabile una probabilità no-vig completa.</p>
