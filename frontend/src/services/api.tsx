@@ -134,3 +134,7 @@ export const getBetLedgerAnalytics = () => isDemoMode
 export const getTopFiveModelCalibration = () => isDemoMode
   ? demoResponse({ leagues: [], evaluated_leagues: 0, value_scanner_enabled: false, policy: 'Demo mode has no verified walk-forward calibration results.' })
   : api.get('/historical/calibration');
+
+export const getArchivedSisalEvents = (league?: string, limit = 100) => isDemoMode
+  ? demoResponse({ items: [], count: 0, events_available: 0, provider_calls: 0, warning: 'La preview non contiene eventi reali archiviati.' })
+  : api.get('/odds/archive-events', { params: { league: league || undefined, limit } });
