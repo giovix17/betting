@@ -107,6 +107,7 @@ export const syncOpenFootballSerieA = (season: string) => isDemoMode ? demoUnava
 export const syncOpenFootballSerieAArchive = () => isDemoMode ? demoUnavailable() : api.post('/historical/import-openfootball-serie-a-archive', null, { timeout: 120000 });
 export const syncOpenFootballTopFiveArchive = (startYear = 2018, endYear = new Date().getFullYear()) => isDemoMode ? demoUnavailable() : api.post('/historical/import-openfootball-top-five-archive', null, { params: { start_year: startYear, end_year: endYear }, timeout: 240000 });
 export const prepareSerieAResearchEngine = () => isDemoMode ? demoUnavailable() : api.post('/historical/prepare-serie-a', null, { timeout: 240000 });
+export const prepareTopFiveResearchModels = (minMatches = 250) => isDemoMode ? demoUnavailable() : api.post('/historical/prepare-top-five', null, { params: { min_matches: minMatches }, timeout: 300000 });
 
 export const getOddsAnalytics = (hours = 24) => isDemoMode ? demoResponse({ demo: true, window_hours: hours, generated_at: demoNow.toISOString(), latest_observation_at: demoStamp(1), quotes_observed: demoOdds.length, events_observed: 2, bookmakers_observed: 2, stale_quotes: 0, fresh_quotes: demoOdds.length, complete_1x2_markets: 2, markets: demoMarkets, methodology: 'PREVIEW DEMO: dati interamente sintetici, creati per provare filtri e componenti. Nessun evento, bookmaker o prezzo rappresenta il mercato reale.' }) : api.get('/odds/analytics/overview', { params: { hours } });
 
