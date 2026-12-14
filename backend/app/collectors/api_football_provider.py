@@ -52,8 +52,15 @@ class ApiFootballProvider:
         "hellasverona": "verona",
         "veronafc": "verona",
         "torinofc": "torino",
-        "bolognfc1909": "bologna",
+        "bolognafc1909": "bologna",
         "bolognacf1909": "bologna",
+        "bolognfc1909": "bologna",
+        "atalantabc": "atalanta",
+        "comocalcio1907": "como",
+        "como1907": "como",
+        "pisasportingclub": "pisa",
+        "pisasc": "pisa",
+        "acmonza": "monza",
         "udinese calcio": "udinese",
         "udinesecalcio": "udinese",
         "cagliaricalcio": "cagliari",
@@ -144,6 +151,7 @@ class ApiFootballProvider:
         return cls.TEAM_ALIASES.get(normalized, normalized)
 
     def _find_fixture(self, match: dict) -> dict:
+        """Reconcile fixtures conservatively across local-date boundaries."""
         kickoff = match.get("kickoff")
         if not kickoff:
             raise ValueError("La partita non ha un orario valido.")
@@ -151,42 +159,86 @@ class ApiFootballProvider:
             kickoff = datetime.fromisoformat(kickoff.replace("Z", "+00:00"))
         if kickoff.tzinfo is None:
             kickoff = kickoff.replace(tzinfo=timezone.utc)
-        local_date = kickoff.astimezone(ZoneInfo("Europe/Rome")).date().isoformat()
-        payload = self._get("fixtures", {"date": local_date, "timezone": "Europe/Rome"})
+
+        local_day = kickoff.astimezone(ZoneInfo("Europe/Rome")).date()
+        from_day = (local_day - timedelta(days=1)).isoformat()
+        to_day = (local_day + timedelta(days=1)).isoformat()
+        payload = self._get("fixtures", {
+            "from": from_day, "to": to_day, "timezone": "Europe/Rome"
+        })
         home = self._norm(match["home_team"])
         away = self._norm(match["away_team"])
-        raw_competition = re.sub(r"[^a-z0-9 ]+", "", unicodedata.normalize("NFKD", str(match.get("competition") or "")).lower())
+        raw_competition = re.sub(
+            r"[^a-z0-9 ]+", "",
+            unicodedata.normalize("NFKD", str(match.get("competition") or "")).lower(),
+        )
         expected_competition = self.COMPETITION_ALIASES.get(raw_competition.replace(" ", ""))
-        exact = []
+        team_matches = []
         for item in payload.get("response") or []:
             teams = item.get("teams") or {}
             candidate_home = self._norm((teams.get("home") or {}).get("name", ""))
             candidate_away = self._norm((teams.get("away") or {}).get("name", ""))
-            league = (item.get("league") or {}).get("name") or ""
-            candidate_competition = re.sub(r"[^a-z0-9]+", "", unicodedata.normalize("NFKD", str(league)).lower())
-            candidate_competition = self.COMPETITION_ALIASES.get(candidate_competition, candidate_competition)
-            if candidate_home == home and candidate_away == away and (
-                expected_competition is None or candidate_competition == expected_competition
-            ):
-                exact.append(item)
-        if not exact:
-            raise LookupError("Partita non trovata su API-Football con corrispondenza esatta delle squadre. Nessun dato è stato associato.")
-        target = kickoff.timestamp()
-        ranked = [
-            (abs(datetime.fromisoformat(item["fixture"]["date"].replace("Z", "+00:00")).timestamp() - target), item)
-            for item in exact
-        ]
+            if candidate_home == home and candidate_away == away:
+                team_matches.append(item)
+
+        if not team_matches:
+            raise LookupError(
+                "API-Football non ha restituito la partita nel periodo "
+                f"{from_day}–{to_day} con le squadre nello stesso ordine "
+                f"({match['home_team']}–{match['away_team']}). "
+                "Controllare copertura del campionato e nomi del calendario."
+            )
+
+        def competition_key(value: str) -> str:
+            normalized = re.sub(
+                r"[^a-z0-9]+", "",
+                unicodedata.normalize("NFKD", str(value or "")).lower(),
+            )
+            return self.COMPETITION_ALIASES.get(normalized, normalized)
+
+        candidates = team_matches
+        if expected_competition:
+            competition_matches = [
+                item for item in team_matches
+                if competition_key((item.get("league") or {}).get("name") or "") == expected_competition
+            ]
+            if not competition_matches:
+                available = sorted({
+                    str((item.get("league") or {}).get("name") or "competizione non indicata")
+                    for item in team_matches
+                })
+                raise LookupError(
+                    "Squadre trovate su API-Football, ma la competizione non coincide. "
+                    f"Attesa: {match.get('competition')}; disponibili: {', '.join(available)}."
+                )
+            candidates = competition_matches
+
+        ranked = []
+        for item in candidates:
+            raw_date = (item.get("fixture") or {}).get("date")
+            if not raw_date:
+                continue
+            try:
+                fixture_date = datetime.fromisoformat(raw_date.replace("Z", "+00:00"))
+                if fixture_date.tzinfo is None:
+                    fixture_date = fixture_date.replace(tzinfo=timezone.utc)
+            except (TypeError, ValueError):
+                continue
+            ranked.append((abs(fixture_date.timestamp() - kickoff.timestamp()), item))
         ranked.sort(key=lambda pair: pair[0])
         tolerance_seconds = 15 * 60
         if not ranked or ranked[0][0] > tolerance_seconds:
             nearest_minutes = round(ranked[0][0] / 60) if ranked else None
             raise LookupError(
-                "Partita trovata per squadre ma orario API-Football non coerente "
+                "Squadre e competizione trovate su API-Football, ma l'orario non coincide "
                 f"(scostamento minimo: {nearest_minutes} minuti; tolleranza massima 15). "
                 "Nessun dato è stato associato."
             )
         if len(ranked) > 1 and abs(ranked[1][0] - ranked[0][0]) < 60:
-            raise LookupError("Più fixture API-Football risultano ugualmente compatibili. Associazione ambigua: nessun dato è stato associato.")
+            raise LookupError(
+                "Più fixture API-Football risultano ugualmente compatibili. "
+                "Associazione ambigua: nessun dato è stato associato."
+            )
         return ranked[0][1]
 
     def _optional(self, endpoint: str, params: dict) -> tuple[list, str | None]:
