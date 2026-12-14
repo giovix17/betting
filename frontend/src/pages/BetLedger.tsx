@@ -1,5 +1,5 @@
 import React, { FormEvent, useCallback, useEffect, useState } from 'react';
-import { createBetLedgerEntry, getBetLedger, getBetLedgerAnalytics, settleBetLedgerEntry } from '../services/api';
+import { createBetLedgerEntry, getBetLedger, getBetLedgerAnalytics, getArchivedSisalEvents, settleBetLedgerEntry } from '../services/api';
 
 const localDateTime = (date: Date) => {
   const offset = date.getTimezoneOffset();
@@ -18,15 +18,17 @@ const BetLedger = () => {
   const [placedAt, setPlacedAt] = useState(localDateTime(new Date()));
   const [notes, setNotes] = useState('');
   const [items, setItems] = useState<any[]>([]);
+  const [archivedEvents, setArchivedEvents] = useState<any[]>([]);
   const [analytics, setAnalytics] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
   const refresh = useCallback(async () => {
-    const [bets, stats] = await Promise.all([getBetLedger(undefined, 200), getBetLedgerAnalytics()]);
+    const [bets, stats, archive] = await Promise.all([getBetLedger(undefined, 200), getBetLedgerAnalytics(), getArchivedSisalEvents(undefined, 100)]);
     setItems(bets.data.items || []);
     setAnalytics(stats.data);
+    setArchivedEvents(archive.data.items || []);
   }, []);
 
   useEffect(() => { refresh().catch((err) => setError(err?.response?.data?.detail || 'Registro non disponibile.')); }, [refresh]);
@@ -59,6 +61,12 @@ const BetLedger = () => {
 
   const money = (v: any) => v == null ? '—' : Number(v).toFixed(2) + ' €';
   const pct = (v: any) => v == null ? '—' : Number(v).toFixed(2) + '%';
+  const selectedArchivedEvent = archivedEvents.find(item => item.event_id === eventId);
+  const availableSelections = selectedArchivedEvent?.selections?.filter((item:any) => item.market === market) || [];
+  const applyArchivedPrice = (marketValue: string, selectionValue: string) => {
+    const quote = selectedArchivedEvent?.selections?.find((item:any) => item.market === marketValue && item.selection === selectionValue);
+    if (quote) setOdds(String(quote.odds));
+  };
 
   return <div className="space-y-6">
     <header>
@@ -88,11 +96,12 @@ const BetLedger = () => {
     <form onSubmit={submit} className="panel space-y-4">
       <div><h2 className="section-title">Registra una giocata realmente piazzata</h2><p className="mt-1 text-xs text-slate-500">L’ID evento deve corrispondere all’event_id presente nell’archivio quote Sisal.</p></div>
       <div className="grid gap-3 md:grid-cols-2">
+        <label className="field-label md:col-span-2">Seleziona un evento già archiviato<select className="field-input" value={eventId} onChange={e=>{const item=archivedEvents.find(x=>x.event_id===e.target.value);if(item){setEventId(item.event_id);setEvent(item.event);setLeague(item.league || league);setKickoff(localDateTime(new Date(item.commence_time)));const first=item.selections.find((x:any)=>x.market==="1x2"||x.market==="h2h");if(first){setMarket(first.market);setSelection(first.selection);setOdds(String(first.odds));}}else{setEventId("");}}}><option value="">Scegli dall’archivio Sisal (facoltativo)</option>{archivedEvents.map(item=><option key={item.event_id} value={item.event_id}>{item.event} · {item.league} · {new Date(item.commence_time).toLocaleString("it-IT")}</option>)}</select><small className="text-xs text-slate-500">Elenco letto dal database locale: nessuna chiamata al provider.</small></label>
         <label className="field-label">ID evento Sisal / archivio<input required className="field-input" value={eventId} onChange={e=>setEventId(e.target.value)} placeholder="event_id"/></label>
         <label className="field-label">Partita<input required className="field-input" value={event} onChange={e=>setEvent(e.target.value)} placeholder="Inter - Juventus"/></label>
         <label className="field-label">Campionato<select className="field-input" value={league} onChange={e=>setLeague(e.target.value)}>{['Serie A','Premier League','Bundesliga','La Liga','Ligue 1'].map(x=><option key={x}>{x}</option>)}</select></label>
-        <label className="field-label">Mercato<select className="field-input" value={market} onChange={e=>{setMarket(e.target.value);setSelection(e.target.value==='1x2'?'HOME':e.target.value==='over_under'?'OVER 2.5':'YES');}}><option value="1x2">1X2</option><option value="over_under">Over / Under</option><option value="btts">Goal / No Goal</option></select></label>
-        <label className="field-label">Selezione<select className="field-input" value={selection} onChange={e=>setSelection(e.target.value)}>{(market==='1x2'?['HOME','DRAW','AWAY']:market==='over_under'?['OVER 2.5','UNDER 2.5']:['YES','NO']).map(x=><option key={x}>{x}</option>)}</select></label>
+        <label className="field-label">Mercato<select className="field-input" value={market} onChange={e=>{const value=e.target.value;setMarket(value);const found=selectedArchivedEvent?.selections?.find((x:any)=>x.market===value);const next=found?.selection || (value==='1x2'||value==='h2h'?'HOME':value==='over_under'||value==='totals'?'OVER 2.5':'YES');setSelection(next);if(found)setOdds(String(found.odds));}}><option value="1x2">1X2</option><option value="h2h">H2H</option><option value="over_under">Over / Under</option><option value="totals">Totals</option><option value="btts">Goal / No Goal</option></select></label>
+        <label className="field-label">Selezione<select className="field-input" value={selection} onChange={e=>{setSelection(e.target.value);applyArchivedPrice(market,e.target.value);}}>{(availableSelections.length?availableSelections.map((x:any)=>x.selection):(market==='1x2'||market==='h2h'?['HOME','DRAW','AWAY']:market==='over_under'||market==='totals'?['OVER 2.5','UNDER 2.5']:['YES','NO'])).map((x:any)=><option key={x}>{x}</option>)}</select></label>
         <label className="field-label">Quota effettivamente giocata<input required className="field-input" type="number" min="1.01" max="1000" step="0.01" value={odds} onChange={e=>setOdds(e.target.value)} placeholder="2.10"/></label>
         <label className="field-label">Importo puntato (€)<input required className="field-input" type="number" min="0.01" max="100000" step="0.01" value={stake} onChange={e=>setStake(e.target.value)}/></label>
         <label className="field-label">Orario effettivo della giocata<input required className="field-input" type="datetime-local" value={placedAt} onChange={e=>setPlacedAt(e.target.value)}/></label>

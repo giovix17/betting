@@ -283,6 +283,62 @@ def get_odds_analytics_overview(
     }
 
 
+
+@router.get("/archive-events")
+def get_archived_sisal_events(
+    league: str | None = Query(default=None, max_length=100),
+    limit: int = Query(default=100, ge=1, le=500),
+    db: Session = Depends(get_db),
+):
+    """List upcoming events from stored Sisal snapshots only; this never calls a provider."""
+    now = datetime.utcnow()
+    query = db.query(OddsSnapshot).filter(
+        OddsSnapshot.bookmaker == "sisal",
+        OddsSnapshot.playable_it.is_(True),
+        OddsSnapshot.is_stale.is_(False),
+        OddsSnapshot.commence_time.is_not(None),
+        OddsSnapshot.commence_time > now,
+    )
+    if league:
+        query = query.filter(OddsSnapshot.league == league)
+    rows = query.order_by(OddsSnapshot.fetched_at.desc()).limit(25000).all()
+
+    latest = {}
+    for row in rows:
+        if not _is_top_five_league(row.league):
+            continue
+        key = (row.event_id, row.market, row.selection, row.line)
+        latest.setdefault(key, row)
+
+    grouped = {}
+    for row in latest.values():
+        event = grouped.setdefault(row.event_id, {
+            "event_id": row.event_id,
+            "event": row.event,
+            "league": row.league,
+            "commence_time": row.commence_time.isoformat() if row.commence_time else None,
+            "selections": [],
+        })
+        event["selections"].append({
+            "market": row.market,
+            "selection": row.selection,
+            "line": row.line,
+            "odds": float(row.odds),
+            "observed_at": row.fetched_at.isoformat() if row.fetched_at else None,
+            "source": row.source,
+        })
+
+    events = sorted(grouped.values(), key=lambda item: (item["commence_time"] or "", item["event"]))
+    return {
+        "items": events[:limit],
+        "count": min(len(events), limit),
+        "events_available": len(events),
+        "source": "stored_sisal_odds_snapshots",
+        "provider_calls": 0,
+        "warning": "Solo eventi futuri già presenti nell'archivio. Una quota archiviata può non essere più disponibile sul bookmaker: verifica sempre il prezzo sul conto Sisal prima di registrare una giocata.",
+    }
+
+
 @router.get("/archive-coverage")
 def get_sisal_archive_coverage(db: Session = Depends(get_db)):
     """Report only observed Sisal quote history; never infer opening/closing prices."""
