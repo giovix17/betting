@@ -350,3 +350,14 @@ def test_sisal_feed_deduplicates_by_real_utc_time_and_keeps_periods_separate(mon
     first_half = next(item for item in result["items"] if item["period"] == "first_half")
     assert full_time["odds"] == 2.2
     assert first_half["odds"] == 1.9
+
+
+def test_snapshot_identity_separates_scope_and_period():
+    from app.api.odds import _snapshot_key
+
+    full_time = _snapshot_key("e1", "sisal", "1x2", "HOME", None, "match", "full_time")
+    first_half = _snapshot_key("e1", "sisal", "1x2", "HOME", None, "match", "first_half")
+    team_total = _snapshot_key("e1", "sisal", "totals", "OVER", 1.5, "team", "full_time")
+
+    assert full_time != first_half
+    assert full_time != team_total
