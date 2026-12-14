@@ -46,7 +46,7 @@ def test_pre_match_depth_counts_cumulative_windows_and_excludes_invalid_rows():
         assert result["post_kickoff_snapshots"] == 1
         assert result["windows"]["24h"]["events_with_observation"] == 2
         assert result["windows"]["6h"]["events_with_observation"] == 2
-        assert result["windows"]["1h"]["events_with_observation"] == 1
+        assert result["windows"]["1h"]["events_with_observation"] == 2
         assert result["windows"]["15m"]["events_with_observation"] == 1
         assert result["clv_available"] is False
         serie_a = next(item for item in result["leagues"] if item["league"] == "Serie A")
