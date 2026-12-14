@@ -103,11 +103,6 @@ const BetLedger = () => {
     }
   };
   const availableSelections = selectedArchivedEvent?.selections?.filter((item:any) => item.market === market) || [];
-  const applyArchivedPrice = (marketValue: string, selectionValue: string) => {
-    const quote = selectedArchivedEvent?.selections?.find((item:any) => item.market === marketValue && item.selection === selectionValue);
-    if (quote) setOdds(String(quote.odds));
-  };
-
   return <div className="space-y-6">
     <header>
       <p className="eyebrow">Performance reale · dati inseriti dall’utente</p>
