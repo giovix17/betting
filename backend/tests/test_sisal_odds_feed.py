@@ -218,7 +218,7 @@ def test_sisal_feed_marks_future_timestamp_stale_and_skips_missing_event_id(monk
          "bookmakers": [{"key": "sisal", "playable_it": True, "country": "IT", "last_update": future,
                          "outcomes": {"HOME": 2.0}}]},
         {"event": "No event id", "league": "Serie A", "market": "1x2",
-         "bookmakers": [{"key": "sisal", "playable_it": True, "last_update": future,
+         "bookmakers": [{"key": "sisal", "playable_it": True, "country": "IT", "last_update": future,
                          "outcomes": {"HOME": 2.0}}]},
     ]}
 
