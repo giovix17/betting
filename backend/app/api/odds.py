@@ -120,6 +120,7 @@ def _observation_changed(previous: OddsSnapshot | None, item: dict) -> bool:
         bool(previous.is_exchange),
         previous.derived_from,
         bool(previous.playable_it),
+        bool(getattr(previous, "is_stale", False)),
         getattr(previous, "scope", "match") or "match",
         getattr(previous, "period", "full_time") or "full_time",
     ) != (
@@ -128,6 +129,7 @@ def _observation_changed(previous: OddsSnapshot | None, item: dict) -> bool:
         bool(item.get("is_exchange", False)),
         item.get("derived_from"),
         bool(item.get("playable_it", False)),
+        bool(item.get("is_stale", False)),
         item.get("scope", "match") or "match",
         item.get("period", "full_time") or "full_time",
     )
