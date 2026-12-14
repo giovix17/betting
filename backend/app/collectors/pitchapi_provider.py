@@ -293,6 +293,7 @@ class PitchAPIProvider:
         return {
             'team_statistics': {'home': team_stats(home_id), 'away': team_stats(away_id)},
             'recent_form': form, 'standings': standings, 'head_to_head': h2h[:10],
+            'standings_methodology': 'Classifica ricostruita dai risultati disponibili della stagione corrente; ordinamento per punti, differenza reti e gol fatti. Non applica eventuali criteri ufficiali di spareggio.',
             'source': 'PitchAPI · risultati della stagione corrente e della stessa competizione',
         }
     def _recent_xg(self, client: httpx.Client, fixture: dict, kickoff: datetime) -> dict:
