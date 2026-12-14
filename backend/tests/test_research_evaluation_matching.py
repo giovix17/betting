@@ -95,21 +95,29 @@ def test_market_price_assessment_does_not_label_equal_or_worse_prices_as_value()
 
 
 def test_sisal_only_scanner_counts_latest_coherent_snapshots_not_multiple_books():
-    from datetime import datetime, timedelta
+    from datetime import datetime, timedelta, timezone
     from types import SimpleNamespace
     from app.api.analysis import _complete_sisal_market_count
 
-    now = datetime(2026, 12, 14, 12, 0)
+    now = datetime(2026, 12, 14, 12, 0, tzinfo=timezone.utc)
+
+    def quote(event_id, selection, seconds, *, bookmaker="sisal", period="full_time"):
+        return SimpleNamespace(
+            event_id=event_id, market="1x2", line=None, selection=selection,
+            bookmaker=bookmaker, odds=2.0, scope="match", period=period,
+            bookmaker_country="IT", playable_it=True, is_stale=False,
+            derived_from=None, last_update=(now + timedelta(seconds=seconds)).isoformat(),
+        )
+
     rows = [
-        SimpleNamespace(event_id="e1", market="1x2", line=None, selection="HOME", fetched_at=now),
-        SimpleNamespace(event_id="e1", market="1x2", line=None, selection="DRAW", fetched_at=now + timedelta(seconds=30)),
-        SimpleNamespace(event_id="e1", market="1x2", line=None, selection="AWAY", fetched_at=now + timedelta(seconds=60)),
-        SimpleNamespace(event_id="e1", market="1x2", line=None, selection="HOME", fetched_at=now + timedelta(seconds=90)),
-        SimpleNamespace(event_id="e2", market="1x2", line=None, selection="HOME", fetched_at=now),
-        SimpleNamespace(event_id="e2", market="1x2", line=None, selection="DRAW", fetched_at=now),
-        SimpleNamespace(event_id="e3", market="1x2", line=None, selection="HOME", fetched_at=now),
-        SimpleNamespace(event_id="e3", market="1x2", line=None, selection="X", fetched_at=now + timedelta(minutes=8)),
-        SimpleNamespace(event_id="e3", market="1x2", line=None, selection="2", fetched_at=now + timedelta(minutes=9)),
+        quote("e1", "HOME", 0), quote("e1", "DRAW", 30), quote("e1", "AWAY", 60),
+        quote("e1", "HOME", 90),
+        quote("e1", "HOME", 0, bookmaker="snai"),
+        quote("e2", "HOME", 0), quote("e2", "DRAW", 0),
+        quote("e3", "HOME", 0), quote("e3", "X", 8 * 60), quote("e3", "2", 9 * 60),
+        quote("e4", "HOME", 0, period="first_half"),
+        quote("e4", "DRAW", 30, period="first_half"),
+        quote("e4", "AWAY", 60, period="first_half"),
     ]
     assert _complete_sisal_market_count(rows) == 1
 
