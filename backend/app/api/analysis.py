@@ -58,6 +58,20 @@ def _complete_sisal_market_count(rows) -> int:
             complete += 1
     return complete
 
+def _canonical_competition(value: str | None) -> str | None:
+    normalized = unicodedata.normalize("NFKD", str(value or ""))
+    normalized = "".join(ch for ch in normalized if not unicodedata.combining(ch)).lower()
+    key = re.sub(r"[^a-z0-9]", "", normalized)
+    aliases = {
+        "sa": "SA", "seriea": "SA", "italyseriea": "SA", "italianseriea": "SA", "ita1": "SA",
+        "pl": "PL", "premierleague": "PL", "englandpremierleague": "PL", "epl": "PL",
+        "bl1": "BL1", "bundesliga": "BL1", "germanybundesliga": "BL1",
+        "pd": "PD", "laliga": "PD", "spainlaliga": "PD", "primeradivision": "PD",
+        "fl1": "FL1", "ligue1": "FL1", "franceligue1": "FL1",
+    }
+    return aliases.get(key)
+
+
 def _walk_forward_calibration_passes(validation: dict) -> bool:
     """Require robust chronological folds and positive skill against a simple baseline."""
     if not isinstance(validation, dict):
@@ -105,16 +119,32 @@ def value_scanner(db: Session = Depends(get_db)):
     # markets (one unique HOME/DRAW/AWAY triple), not isolated quote rows.
     fresh_quotes = len(fresh_rows)
     complete_sisal_markets = _complete_sisal_market_count(fresh_rows)
-    model_run = (
-        db.query(HistoricalModelRun)
-        .order_by(HistoricalModelRun.trained_at.desc(), HistoricalModelRun.id.desc())
-        .first()
-    )
+    model_competition_rows = [
+        row for row in fresh_rows
+        if model_run is not None and _canonical_competition(row.league) == model_run.competition
+    ]
+    complete_markets_for_model = _complete_sisal_market_count(model_competition_rows)
     latest_backtest = (
         db.query(HistoricalBacktestRun)
         .order_by(HistoricalBacktestRun.created_at.desc(), HistoricalBacktestRun.id.desc())
         .first()
     )
+    model_query = db.query(HistoricalModelRun)
+    if latest_backtest is not None:
+        model_query = model_query.filter(
+            HistoricalModelRun.competition == latest_backtest.competition,
+            HistoricalModelRun.season == latest_backtest.season,
+        )
+    else:
+        model_query = model_query.filter(HistoricalModelRun.id == -1)
+    model_run = model_query.order_by(
+        HistoricalModelRun.trained_at.desc(), HistoricalModelRun.id.desc()
+    ).first()
+    try:
+        fitted_model = json.loads(model_run.model_json) if model_run else {}
+    except (TypeError, ValueError):
+        fitted_model = {}
+    model_converged = fitted_model.get("converged") is True
 
     checks = [
         {
@@ -128,20 +158,20 @@ def value_scanner(db: Session = Depends(get_db)):
         {
             "id": "fresh_odds",
             "label": "Quote 1X2 fresche",
-            "status": "pass" if complete_sisal_markets >= 10 else "fail",
-            "observed": complete_sisal_markets,
+            "status": "pass" if complete_markets_for_model >= 10 else "fail",
+            "observed": complete_markets_for_model,
             "required": 10,
             "bookmaker": "sisal",
-            "detail": "Mercati 1X2 Sisal completi, con tre esiti univoci e quote fresche." if complete_sisal_markets >= 10 else "Servono almeno 10 mercati 1X2 Sisal completi (HOME, DRAW, AWAY), freschi e senza esiti duplicati. Non è richiesto alcun secondo bookmaker.",
+            "detail": "Mercati 1X2 Sisal completi e coerenti per lo stesso campionato del modello." if complete_markets_for_model >= 10 else "Servono almeno 10 mercati 1X2 Sisal completi, freschi e temporalmente coerenti nello stesso campionato del modello. Quote di campionati diversi non vengono sommate.",
         },
         {
             "id": "model",
             "label": "Modello statistico addestrato",
-            "status": "pass" if model_run and model_run.matches_used >= 500 else "fail",
+            "status": "pass" if model_run and model_run.matches_used >= 500 and model_run.model_status == "research_only_walk_forward_evaluated" and model_converged else "fail",
             "observed": model_run.matches_used if model_run else 0,
             "required": 500,
             "model_status": model_run.model_status if model_run else None,
-            "detail": "Modello disponibile per analisi." if model_run and model_run.matches_used >= 500 else "Nessun modello con almeno 500 partite di training è disponibile.",
+            "detail": "Modello convergente e associato alla stessa validazione cronologica." if model_run and model_run.matches_used >= 500 and model_run.model_status == "research_only_walk_forward_evaluated" and model_converged else "Manca un modello convergente, validato e associato alla stessa competizione/stagione dell'ultimo backtest.",
         },
         {
             "id": "chronological_validation",
@@ -201,6 +231,9 @@ def value_scanner(db: Session = Depends(get_db)):
             "fresh_1x2_quotes_15m": fresh_quotes,
             "fresh_sisal_quotes_15m": fresh_quotes,
             "complete_sisal_1x2_markets_15m": complete_sisal_markets,
+            "complete_sisal_1x2_markets_for_model_15m": complete_markets_for_model,
+            "model_competition": model_run.competition if model_run else None,
+            "model_converged": model_converged,
             "fresh_bookmakers_15m": 1 if fresh_quotes else 0,
             "latest_model_run_id": model_run.id if model_run else None,
             "latest_backtest_id": latest_backtest.id if latest_backtest else None,
