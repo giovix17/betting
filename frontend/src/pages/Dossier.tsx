@@ -348,9 +348,8 @@ const Dossier = () => {
         <p className="text-[11px] text-slate-500">Fonte: {data.source ?? 'n/d'} · {data.cache_hit ? 'Risposta da cache' : 'Risposta appena acquisita'} · aggiornato {data.fetched_at ? new Date(data.fetched_at).toLocaleString('it-IT') : 'n/d'}.</p>
       </section>
 
-      <details className="panel">
-        <summary className="cursor-pointer font-semibold text-white">Apri analisi dettagliata · forma, statistiche, classifica, assenze e precedenti</summary>
-        <div className="mt-4 space-y-4">
+      <section className="panel space-y-4">
+        <h2 className="section-title">Approfondimenti</h2>
       {!data.fallback?.active && <>
         <details className="panel">
           <summary className="cursor-pointer font-semibold text-white">Analisi approfondita · risultati, gol e andamento recente</summary>
