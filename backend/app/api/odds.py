@@ -105,8 +105,8 @@ def _store_odds_response(key: tuple, payload: dict, now: float | None = None) ->
             _ODDS_RESPONSE_CACHE.popitem(last=False)
 
 
-def _snapshot_key(event_id: str, bookmaker: str, market: str, selection: str, line: float | None):
-    return (event_id, bookmaker, market, selection, line)
+def _snapshot_key(event_id: str, bookmaker: str, market: str, selection: str, line: float | None, scope: str = "match", period: str = "full_time"):
+    return (event_id, bookmaker, market, selection, line, scope or "match", period or "full_time")
 
 
 def _observation_changed(previous: OddsSnapshot | None, item: dict) -> bool:
@@ -120,12 +120,16 @@ def _observation_changed(previous: OddsSnapshot | None, item: dict) -> bool:
         bool(previous.is_exchange),
         previous.derived_from,
         bool(previous.playable_it),
+        getattr(previous, "scope", "match") or "match",
+        getattr(previous, "period", "full_time") or "full_time",
     ) != (
         item.get("last_update"),
         item.get("bookmaker_country"),
         bool(item.get("is_exchange", False)),
         item.get("derived_from"),
         bool(item.get("playable_it", False)),
+        item.get("scope", "match") or "match",
+        item.get("period", "full_time") or "full_time",
     )
 
 
@@ -193,20 +197,22 @@ def _build_market_analytics(rows):
             selection is None
             or market not in {"1x2", "h2h", "match_winner"}
             or str(row.bookmaker or "").lower() != "sisal"
+            or row.scope not in {None, "match"}
+            or row.period not in {None, "full_time"}
             or row.playable_it is not True
             or not _snapshot_is_current(row)
         ):
             continue
-        key = (row.event_id, row.league, row.market, row.line, row.bookmaker, selection)
+        key = (row.event_id, row.league, row.market, row.line, row.bookmaker, row.scope or "match", row.period or "full_time", selection)
         latest_by_key.setdefault(key, row)
 
     books_by_market = defaultdict(list)
     for key, row in latest_by_key.items():
-        event_id, league, market, line, bookmaker, selection = key
-        books_by_market[(event_id, row.event, league, market, line)].append((bookmaker, selection, row))
+        event_id, league, market, line, bookmaker, scope, period, selection = key
+        books_by_market[(event_id, row.event, league, market, line, scope, period)].append((bookmaker, selection, row))
 
     market_results = []
-    for (event_id, event, league, market, line), quotes in books_by_market.items():
+    for (event_id, event, league, market, line, scope, period), quotes in books_by_market.items():
         by_book = defaultdict(dict)
         for bookmaker, selection, row in quotes:
             by_book[bookmaker][selection] = row
