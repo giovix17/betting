@@ -420,6 +420,12 @@ def get_sisal_odds_board(
     if cached_response is not None:
         return cached_response
 
+    # Reserve the same persistent daily/monthly quota used by the manual probe.
+    # This route is the main consumer path: protecting only /operations/probe left
+    # repeated board refreshes able to exceed the free provider allowance.
+    from app.api.operations import _reserve_sisal_odds_probe_budget
+    quota = _reserve_sisal_odds_probe_budget(db)
+
     provider = SisalOddsFeed(
         api_key=settings.ODDS_API_KEY,
         bookmakers=settings.ODDS_API_BOOKMAKERS,
@@ -508,6 +514,7 @@ def get_sisal_odds_board(
         db.commit()
     result["snapshots_saved"] = len(snapshots)
     result["snapshots_skipped_unchanged"] = unchanged
+    result["provider_quota"] = quota
     result["cache_hit"] = False
     result["cache_age_seconds"] = 0
     result["cache_ttl_seconds"] = settings.ODDS_TTL
