@@ -118,7 +118,6 @@ const MarketLab = () => {
           <option value={6}>Ultime 6 ore</option><option value={24}>Ultime 24 ore</option><option value={72}>Ultime 72 ore</option><option value={168}>Ultimi 7 giorni</option>
         </select></label>
         <button className="btn-secondary self-end" onClick={() => void refresh()} disabled={loading}>{loading ? 'Analisi…' : 'Aggiorna analisi'}</button>
-        <button className="btn-primary self-end" onClick={() => void acquireLiveOdds()} disabled={loading || acquiring}>{acquiring ? 'Acquisizione…' : 'Acquisisci quote live'}</button>
       </div>
     </header>
 
@@ -170,7 +169,7 @@ const MarketLab = () => {
         <label className="flex items-center gap-2">Ordina<select className="field-input !w-auto" value={sort} onChange={event => setSort(event.target.value)}><option value="overround">Margine più basso</option><option value="event">Evento A-Z</option></select></label>
         <span>Aggiornato alle {lastRefresh || '—'}</span>
       </div>
-      {visible.length === 0 ? <div className="empty-state">{loading || acquiring ? 'Calcolo delle statistiche…' : (data.quotes_observed ?? 0) === 0 ? 'Nessuno snapshot salvato. Premi “Acquisisci quote live” per interrogare il feed una sola volta e costruire lo storico.' : 'Nessun mercato completo corrisponde ai filtri. Non vengono completati esiti mancanti.'}</div> : <div className="space-y-3">
+      {visible.length === 0 ? <div className="empty-state">{loading ? 'Calcolo delle statistiche…' : (data.quotes_observed ?? 0) === 0 ? 'Nessuno snapshot disponibile nella finestra selezionata. Apri la scheda “Quote disponibili” per un aggiornamento manuale del feed.' : 'Nessun mercato completo corrisponde ai filtri. Non vengono completati esiti mancanti.'}</div> : <div className="space-y-3">
         {visible.map(row => <article key={row.event_id + row.market + String(row.line)} className="rounded-xl border border-slate-800 bg-slate-950/50 p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div><div className="font-semibold text-slate-100">{row.event}</div><div className="mt-1 text-xs text-slate-500">{row.league ?? 'Competizione n/d'} · {row.market.toUpperCase()} · mercato Sisal completo</div></div>
