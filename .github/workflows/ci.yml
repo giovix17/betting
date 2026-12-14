@@ -33,6 +33,24 @@ jobs:
           DATABASE_URL: sqlite:///./test-data/ci.sqlite
         run: |
           PYTHONPATH=. python -c "from app.main import app; assert app.routes; print(f'Loaded {len(app.routes)} routes')"
+      - name: Verify startup, health and database readiness
+        working-directory: backend
+        env:
+          DATA_MODE: DISABLED
+          DATABASE_URL: sqlite:///./test-data/ci.sqlite
+        run: |
+          PYTHONPATH=. python - <<'PY'
+          from fastapi.testclient import TestClient
+          from app.main import app
+
+          with TestClient(app) as client:
+              health = client.get("/health")
+              readiness = client.get("/ready")
+              assert health.status_code == 200, health.text
+              assert health.json()["status"] == "ok", health.text
+              assert readiness.status_code == 200, readiness.text
+              assert readiness.json()["database"] == "connected", readiness.text
+          PY
       - name: Run quantitative tests
         working-directory: backend
         env:
