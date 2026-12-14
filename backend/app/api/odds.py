@@ -519,6 +519,7 @@ def get_sisal_odds_board(
                 bookmaker_country=item.get("bookmaker_country"),
                 is_exchange=bool(item.get("is_exchange", False)),
                 derived_from=item.get("derived_from"),
+                suspension_known=bool(item.get("suspension_known", False)),
                 playable_it=bool(item.get("playable_it", False)),
                 odds=item["odds"],
                 last_update=item.get("last_update"),
