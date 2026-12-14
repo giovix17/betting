@@ -165,7 +165,6 @@ const MarketLab = () => {
       </div>
       <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400">
         <label className="flex items-center gap-2">Ordina<select className="field-input !w-auto" value={sort} onChange={event => setSort(event.target.value)}><option value="overround">Margine più basso</option><option value="event">Evento A-Z</option></select></label>
-        <span>Aggiornato alle {lastRefresh || '—'}</span>
       </div>
       {visible.length === 0 ? <div className="empty-state">{loading ? 'Calcolo delle statistiche…' : (data.quotes_observed ?? 0) === 0 ? 'Nessuno snapshot disponibile nella finestra selezionata. Apri la scheda “Quote disponibili” per un aggiornamento manuale del feed.' : 'Nessun mercato completo corrisponde ai filtri. Non vengono completati esiti mancanti.'}</div> : <div className="space-y-3">
         {visible.map(row => <article key={row.event_id + row.market + String(row.line)} className="rounded-xl border border-slate-800 bg-slate-950/50 p-4">
