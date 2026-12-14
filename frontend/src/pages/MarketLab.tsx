@@ -158,7 +158,7 @@ const MarketLab = () => {
           <span className="pill-neutral">{visible.length} mercati visibili</span>
         </div>
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
-          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3"><span className="text-xs text-slate-500">Quote fresche</span><strong className="mt-1 block text-xl text-emerald-300">{(data.fresh_quotes ?? 0).toLocaleString('it-IT')}</strong></div>
+          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3"><span className="text-xs text-slate-500">Snapshot freschi · tutti i mercati</span><strong className="mt-1 block text-xl text-emerald-300">{(data.fresh_quotes ?? 0).toLocaleString('it-IT')}</strong></div>
           <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3"><span className="text-xs text-slate-500">Margine Sisal medio</span><strong className="mt-1 block text-xl">{averageMargin == null ? '—' : percent(averageMargin)}</strong></div>
           <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3"><span className="text-xs text-slate-500">Ultima osservazione</span><strong className="mt-1 block text-sm">{dateTime(data.latest_observation_at)}</strong></div>
         </div>
