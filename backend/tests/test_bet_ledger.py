@@ -27,7 +27,7 @@ def _snapshot(event_id, selection, odds, fetched_at, kickoff):
 def test_actual_bet_ledger_records_settlement_and_real_pre_kickoff_clv():
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
-    kickoff = datetime(2026, 12, 20, 20, 0)
+    kickoff = datetime.utcnow() - timedelta(days=1)
     placed_at = kickoff - timedelta(hours=5)
     with Session(engine) as db:
         db.add_all([
@@ -72,7 +72,7 @@ def test_actual_bet_ledger_records_settlement_and_real_pre_kickoff_clv():
 def test_clv_is_unavailable_without_matching_pre_kickoff_snapshot():
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
-    kickoff = datetime(2026, 12, 20, 20, 0)
+    kickoff = datetime.utcnow() - timedelta(days=1)
     with Session(engine) as db:
         created = create_bet(BetCreate(
             event_id="evt-no-history",
@@ -92,7 +92,7 @@ def test_clv_is_unavailable_without_matching_pre_kickoff_snapshot():
 def test_settlement_is_idempotently_blocked():
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
-    kickoff = datetime(2026, 12, 20, 20, 0)
+    kickoff = datetime.utcnow() - timedelta(days=1)
     with Session(engine) as db:
         created = create_bet(BetCreate(
             event_id="evt-void",
