@@ -143,6 +143,7 @@ def test_partial_italian_odds_feed_marks_prior_snapshots_stale(monkeypatch):
             db.commit()
 
             result = odds.get_sisal_odds_board(league="partial-feed-test", markets="1x2", limit=1, db=db)
+            db.expire_all()
             saved = db.query(OddsSnapshot).filter(OddsSnapshot.event_id == "previous").one()
             count = db.query(OddsSnapshot).count()
 
