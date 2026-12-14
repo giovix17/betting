@@ -98,7 +98,7 @@ function noVigProbability(group: Quote[], quote: Quote): number | null {
   if (!required.length || !eventKey(quote) || !quote.bookmaker) return null;
 
   const sameMarket = group.filter(item =>
-    marketGroupKey(item) === marketGroupKey(quote) &&
+    item.suspension_known === true && marketGroupKey(item) === marketGroupKey(quote) &&
     typeof item.odds === 'number' && Number.isFinite(item.odds) && item.odds > 1
   );
   const byOutcome = new Map<string, Quote[]>();
