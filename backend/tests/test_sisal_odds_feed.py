@@ -335,13 +335,13 @@ def test_sisal_feed_deduplicates_by_real_utc_time_and_keeps_periods_separate(mon
                 "last_update": "2026-12-14T13:00:00+01:00", "outcomes": {"HOME": 2.0}}],
         },
         {
-            "event_id": "same-event", "event": "Roma - Lazio", "league": "Serie A",
+            "event_id": "same-event", "event": "Roma - Lazio", "commence_time": _future_kickoff(), "league": "Serie A",
             "market": "1x2", "scope": "match", "period": "full_time",
             "bookmakers": [{"key": "sisal", "playable_it": True, "country": "IT",
                 "last_update": "2026-12-14T12:30:00Z", "outcomes": {"HOME": 2.2}}],
         },
         {
-            "event_id": "same-event", "event": "Roma - Lazio", "league": "Serie A",
+            "event_id": "same-event", "event": "Roma - Lazio", "commence_time": _future_kickoff(), "league": "Serie A",
             "market": "1x2", "scope": "match", "period": "first_half",
             "bookmakers": [{"key": "sisal", "playable_it": True, "country": "IT",
                 "last_update": "2026-12-14T12:30:00Z", "outcomes": {"HOME": 1.9}}],
