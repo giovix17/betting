@@ -60,6 +60,7 @@ const Matches = () => {
   const [favoriteIds, setFavoriteIds] = useState<number[]>(() => { try { return JSON.parse(window.localStorage.getItem('betting_favorite_matches') || '[]'); } catch { return []; } });
   const [loadingMatches, setLoadingMatches] = useState(false);
   const [calendarError, setCalendarError] = useState('');
+  const [calendarStale, setCalendarStale] = useState(false);
   const [calendarMeta, setCalendarMeta] = useState<{ date_from?: string; date_to?: string; source?: string; coverage_note?: string; diagnostics?: any }>({});
   const [lastRefresh, setLastRefresh] = useState('');
   const [standingsCode, setStandingsCode] = useState('');
@@ -75,14 +76,15 @@ const Matches = () => {
       const items = (response.data.items ?? []) as MatchItem[];
       setMatches(items);
       setCalendarMeta(response.data);
+      setCalendarStale(response.data?.is_stale === true || response.data?.data_mode === 'STALE_CACHE');
     } catch (error: any) {
-      setMatches([]);
-      setCalendarError(error?.response?.data?.detail ?? error?.message ?? 'Calendario non raggiungibile.');
+      setCalendarStale(matches.length > 0);
+      setCalendarError(error?.response?.data?.detail ?? error?.message ?? 'Calendario non raggiungibile. I dati precedenti restano visibili se disponibili.');
     } finally {
       setLoadingMatches(false);
       setLastRefresh(new Date().toLocaleTimeString('it-IT'));
     }
-  }, [days]);
+  }, [days, matches.length]);
 
   useEffect(() => { try { window.localStorage.setItem('betting_favorite_matches', JSON.stringify(favoriteIds)); } catch { /* Favorites remain usable for the current session when storage is unavailable. */ } }, [favoriteIds]);
   const toggleFavorite = (id: number) => setFavoriteIds(current => current.includes(id) ? current.filter(value => value !== id) : [...current, id]);
@@ -154,6 +156,7 @@ const Matches = () => {
     </section>
 
     {calendarError && <div role="alert" className="rounded-xl border border-amber-800/70 bg-amber-950/30 p-4 text-sm text-amber-200">{calendarError}</div>}
+    {calendarStale && matches.length > 0 && <div role="status" className="rounded-xl border border-amber-900/50 bg-amber-950/20 px-4 py-3 text-xs text-amber-200">Stai visualizzando l’ultima copia disponibile del calendario. Ricontrolla orari e stato delle partite prima di usarli.</div>}
 
     <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-4 sm:p-5">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
