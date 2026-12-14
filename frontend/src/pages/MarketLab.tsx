@@ -73,8 +73,11 @@ const MarketLab = () => {
     return searchable.includes(query.toLowerCase())
       && (league === 'ALL' || row.league === league)
       ;
-  }).sort((a, b) => sort === 'event' ? a.event.localeCompare(b.event)
-    : a.average_overround - b.average_overround), [data.markets, query, league, sort]);
+  }).sort((a, b) => {
+    if (sort === 'event') return a.event.localeCompare(b.event);
+    const left = Number(a.average_overround), right = Number(b.average_overround);
+    return (Number.isFinite(left) ? left : Number.POSITIVE_INFINITY) - (Number.isFinite(right) ? right : Number.POSITIVE_INFINITY);
+  }), [data.markets, query, league, sort]);
 
   const exportCsv = () => {
     const headers = ['evento', 'competizione', 'mercato_completo_sisal', 'overround_pct', 'esito', 'probabilita_no_vig_pct', 'quota_sisal'];
@@ -95,7 +98,7 @@ const MarketLab = () => {
     document.body.appendChild(link);
     link.click();
     link.remove();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const averageMargin = visible.length
