@@ -78,13 +78,13 @@ const Matches = () => {
       setCalendarMeta(response.data);
       setCalendarStale(response.data?.is_stale === true || response.data?.data_mode === 'STALE_CACHE');
     } catch (error: any) {
-      setCalendarStale(matches.length > 0);
+      setCalendarStale(true);
       setCalendarError(error?.response?.data?.detail ?? error?.message ?? 'Calendario non raggiungibile. I dati precedenti restano visibili se disponibili.');
     } finally {
       setLoadingMatches(false);
       setLastRefresh(new Date().toLocaleTimeString('it-IT'));
     }
-  }, [days, matches.length]);
+  }, [days]);
 
   useEffect(() => { try { window.localStorage.setItem('betting_favorite_matches', JSON.stringify(favoriteIds)); } catch { /* Favorites remain usable for the current session when storage is unavailable. */ } }, [favoriteIds]);
   const toggleFavorite = (id: number) => setFavoriteIds(current => current.includes(id) ? current.filter(value => value !== id) : [...current, id]);
