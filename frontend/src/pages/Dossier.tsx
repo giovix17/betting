@@ -20,7 +20,12 @@ type Dossier = {
   fallback?: { active?: boolean; provider?: string; reason?: string; coverage?: string };
 };
 
-const dateTime = (value?: string) => value ? new Date(value).toLocaleString('it-IT', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Rome' }) : 'Orario n/d';
+const dateTime = (value?: string) => {
+  if (!value) return 'Orario n/d';
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? 'Orario non valido'
+    : parsed.toLocaleString('it-IT', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Rome' });
+};
 
 function StatGrid({ title, data }: { title: string; data: any }) {
   if (!data || typeof data !== 'object') return <div className="text-sm text-slate-500">Statistiche non disponibili per questa squadra.</div>;
@@ -352,7 +357,7 @@ const Dossier = () => {
           <strong className="text-slate-200">Come leggere il dato:</strong> una sezione assente non viene stimata. “Indisponibili” assente non significa rosa completa; formazioni assenti non sono sostituite da probabili formazioni inventate. xG non è attualmente fornito da questa integrazione.
         </div>
         {(data.coverage?.warnings ?? []).length > 0 && <details className="rounded-lg border border-amber-900/50 bg-amber-950/10 p-3"><summary className="cursor-pointer text-xs font-semibold text-amber-300">Dettagli sulle sezioni mancanti ({data.coverage!.warnings!.length})</summary><ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-amber-200">{data.coverage!.warnings!.map((warning:string,index:number) => <li key={index}>{warning}</li>)}</ul></details>}
-        <p className="text-[11px] text-slate-500">Fonte: {data.source ?? 'n/d'} · {data.cache_hit ? 'Risposta da cache' : 'Risposta appena acquisita'} · aggiornato {data.fetched_at ? new Date(data.fetched_at).toLocaleString('it-IT') : 'n/d'}.</p>
+        <p className="text-[11px] text-slate-500">Fonte: {data.source ?? 'n/d'} · {data.cache_hit ? 'Risposta da cache' : 'Risposta appena acquisita'} · aggiornato {dateTime(data.fetched_at)}.</p>
       </section>
 
       <section className="panel space-y-4">
