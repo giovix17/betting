@@ -201,6 +201,7 @@ def _build_market_analytics(rows):
             or getattr(row, "period", "full_time") not in {None, "full_time"}
             or row.playable_it is not True
             or getattr(row, "derived_from", None) is not None
+            or str(getattr(row, "bookmaker_country", "IT") or "").upper() not in {"IT", "ITALY"}
             or not _snapshot_is_current(row)
         ):
             continue
@@ -284,7 +285,7 @@ def get_odds_analytics_overview(
     since = datetime.utcnow() - timedelta(hours=hours)
     rows = (
         db.query(OddsSnapshot)
-        .filter(OddsSnapshot.fetched_at >= since, OddsSnapshot.bookmaker == "sisal", OddsSnapshot.derived_from.is_(None))
+        .filter(OddsSnapshot.fetched_at >= since, OddsSnapshot.bookmaker == "sisal", OddsSnapshot.derived_from.is_(None), OddsSnapshot.bookmaker_country.in_(["IT", "ITALY"]))
         .order_by(OddsSnapshot.fetched_at.desc())
         .limit(10000)
         .all()
@@ -323,6 +324,7 @@ def get_archived_sisal_events(
     query = db.query(OddsSnapshot).filter(
         OddsSnapshot.bookmaker == "sisal",
         OddsSnapshot.derived_from.is_(None),
+        OddsSnapshot.bookmaker_country.in_(["IT", "ITALY"]),
         OddsSnapshot.playable_it.is_(True),
         OddsSnapshot.is_stale.is_(False),
         OddsSnapshot.commence_time.is_not(None),
@@ -375,7 +377,7 @@ def get_sisal_archive_coverage(db: Session = Depends(get_db)):
     """Report only observed Sisal quote history; never infer opening/closing prices."""
     rows = (
         db.query(OddsSnapshot)
-        .filter(OddsSnapshot.bookmaker == "sisal", OddsSnapshot.derived_from.is_(None))
+        .filter(OddsSnapshot.bookmaker == "sisal", OddsSnapshot.derived_from.is_(None), OddsSnapshot.bookmaker_country.in_(["IT", "ITALY"]))
         .order_by(OddsSnapshot.fetched_at.asc())
         .limit(50000)
         .all()
