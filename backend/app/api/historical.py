@@ -796,3 +796,132 @@ async def prepare_serie_a_research_engine(db: Session = Depends(get_db)):
         },
         "warning": validation["warning"],
     }
+
+
+@router.post("/prepare-top-five")
+def prepare_top_five_research_models(
+    min_matches: int = Query(250, ge=250, le=5000),
+    db: Session = Depends(get_db),
+):
+    """Run independent past-only validation and research fitting for each top-five league.
+
+    Each league is isolated: insufficient data or optimizer failures never prevent
+    other competitions from being evaluated. The fitted model remains research-only.
+    """
+    results = []
+    for competition in OPENFOOTBALL_TOP_FIVE_FILES:
+        rows = (
+            db.query(HistoricalMatch)
+            .filter(HistoricalMatch.competition == competition)
+            .order_by(HistoricalMatch.match_date.asc(), HistoricalMatch.id.asc())
+            .all()
+        )
+        if len(rows) < min_matches:
+            results.append({
+                "competition": competition,
+                "status": "INSUFFICIENT_DATA",
+                "matches_available": len(rows),
+                "minimum_required": min_matches,
+                "message": "Importare altri risultati reali prima di addestrare il modello.",
+            })
+            continue
+
+        observations = [{
+            "date": row.match_date.date().isoformat(),
+            "home_team": row.home_team,
+            "away_team": row.away_team,
+            "home_goals": row.home_goals,
+            "away_goals": row.away_goals,
+        } for row in rows]
+        try:
+            validation = run_walk_forward_backtest(
+                observations,
+                n_splits=4,
+                initial_train_fraction=0.6,
+            )
+            fitted = fit_dixon_coles(observations)
+            if not fitted.get("converged"):
+                raise ValueError("Dixon-Coles optimizer did not converge.")
+        except (ValueError, ArithmeticError) as exc:
+            results.append({
+                "competition": competition,
+                "status": "MODEL_UNAVAILABLE",
+                "matches_available": len(rows),
+                "reason": str(exc)[:240],
+            })
+            continue
+
+        validation_run = HistoricalBacktestRun(
+            competition=competition,
+            season="all",
+            training_matches=validation["training_matches_first_fold"],
+            test_matches_available=sum(
+                fold["test_matches_available"] for fold in validation["fold_results"]
+            ),
+            test_matches_evaluated=validation["test_matches_evaluated"],
+            cutoff_date=datetime.fromisoformat(validation["fold_results"][0]["cutoff_date"]),
+            metrics_json=json.dumps(validation, separators=(",", ":")),
+            status=validation["status"],
+        )
+        model_run = HistoricalModelRun(
+            competition=competition,
+            season="all",
+            matches_used=len(rows),
+            first_match_date=rows[0].match_date,
+            last_match_date=rows[-1].match_date,
+            model_json=json.dumps(fitted, separators=(",", ":")),
+            model_status="research_only_walk_forward_evaluated",
+        )
+        db.add(validation_run)
+        db.add(model_run)
+        try:
+            db.commit()
+            db.refresh(validation_run)
+            db.refresh(model_run)
+        except Exception:
+            db.rollback()
+            results.append({
+                "competition": competition,
+                "status": "PERSISTENCE_FAILED",
+                "matches_available": len(rows),
+                "reason": "Could not persist model and validation run.",
+            })
+            continue
+
+        metrics = validation["aggregate_metrics"]
+        results.append({
+            "competition": competition,
+            "status": "RESEARCH_MODEL_READY",
+            "dataset": {
+                "matches": len(rows),
+                "seasons": len({row.season for row in rows}),
+                "from": rows[0].match_date.date().isoformat(),
+                "to": rows[-1].match_date.date().isoformat(),
+            },
+            "validation": {
+                "run_id": validation_run.id,
+                "folds_completed": validation["folds_completed"],
+                "matches_evaluated": validation["test_matches_evaluated"],
+                "log_loss": metrics["log_loss"],
+                "brier_score": metrics["brier_score"],
+                "brier_skill_vs_uniform": metrics["brier_skill_vs_uniform"],
+                "calibration_error": metrics["top_class_expected_calibration_error"],
+            },
+            "model": {
+                "run_id": model_run.id,
+                "teams": len(fitted["teams"]),
+                "converged": fitted["converged"],
+                "status": model_run.model_status,
+            },
+            "value_scanner_enabled": False,
+        })
+
+    ready = sum(item["status"] == "RESEARCH_MODEL_READY" for item in results)
+    return {
+        "status": "COMPLETED_WITH_RESEARCH_GATES",
+        "competitions_ready": ready,
+        "competitions_blocked": len(results) - ready,
+        "minimum_matches_per_competition": min_matches,
+        "results": results,
+        "policy": "Ogni campionato è addestrato e validato separatamente. I modelli restano research-only; nessuna probabilità abilita da sola il Value Scanner.",
+    }
