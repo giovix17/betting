@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { getCalendar, getSisalOddsBoard, getPreMatchDossier } from '../services/api';
+import { getCalendar, getPreMatchDossier } from '../services/api';
 
 type MatchItem = { id: number; competition?: string; competition_code?: string; kickoff?: string; home_team: string; away_team: string; status?: string };
 type Dossier = {
@@ -20,55 +20,7 @@ type Dossier = {
   fallback?: { active?: boolean; provider?: string; reason?: string; coverage?: string };
 };
 
-const topFiveLeagueCode = (value?: string) => {
-  const key = (value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  const aliases: Record<string, string> = {
-    sa: 'SA', seriea: 'SA', italyseriea: 'SA', italianseriea: 'SA', serieaitaly: 'SA', itseriea: 'SA', ita1: 'SA',
-    pl: 'PL', epl: 'PL', premierleague: 'PL', englandpremierleague: 'PL', englishpremierleague: 'PL', premierleagueengland: 'PL', engpremierleague: 'PL', eng1: 'PL',
-    bl1: 'BL1', bundesliga: 'BL1', germanybundesliga: 'BL1', bundesligagermany: 'BL1', gerbundesliga: 'BL1', ger1: 'BL1',
-    pd: 'PD', laliga: 'PD', spainlaliga: 'PD', laligaspain: 'PD', esplaliga: 'PD', esp1: 'PD', primeradivision: 'PD', primeradivisionspain: 'PD',
-    fl1: 'FL1', ligue1: 'FL1', franceligue1: 'FL1', ligue1france: 'FL1', fraligue1: 'FL1', fra1: 'FL1',
-  };
-  return aliases[key] ?? null;
-};
-
 const dateTime = (value?: string) => value ? new Date(value).toLocaleString('it-IT', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Rome' }) : 'Orario n/d';
-
-function bestQuotes(items: any[], match?: MatchItem) {
-  if (!match?.kickoff) return [];
-  const normalizeTeam = (value?: string) => (value ?? '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/^(fc|ac|as|afc|ssc|us)\s+/, '')
-    .replace(/\b(fc|cf|sc|calcio|club)\b/g, '')
-    .replace(/[^a-z0-9]/g, '');
-  const home = normalizeTeam(match.home_team);
-  const away = normalizeTeam(match.away_team);
-  const kickoff = new Date(match.kickoff).getTime();
-  const selections = ['HOME', 'DRAW', 'AWAY'];
-  return selections.map(selection => {
-    const candidates = items.filter(item => {
-      if (!item.event_id || !item.home_team || !item.away_team || !item.commence_time) return false;
-      if (String(item.bookmaker ?? '').toLowerCase() !== 'sisal' || item.playable_it !== true) return false;
-      if (item.bookmaker_country && !['IT', 'ITALY'].includes(String(item.bookmaker_country).toUpperCase())) return false;
-      if (String(item.market ?? '').toLowerCase() !== '1x2' || item.is_stale !== false) return false;
-      if ((item.scope && item.scope !== 'match') || (item.period && item.period !== 'full_time') || item.line != null) return false;
-      if (normalizeTeam(item.home_team) !== home || normalizeTeam(item.away_team) !== away) return false;
-      const matchLeague = match.competition_code || topFiveLeagueCode(match.competition);
-      const oddsLeague = topFiveLeagueCode(item.league);
-      if (!matchLeague || !oddsLeague || matchLeague !== oddsLeague) return false;
-      const quoteTime = new Date(item.commence_time).getTime();
-      if (!Number.isFinite(quoteTime) || Math.abs(quoteTime - kickoff) > 15 * 60 * 1000) return false;
-      const age = item.age_seconds != null && item.age_seconds !== '' && Number.isFinite(Number(item.age_seconds))
-        ? Number(item.age_seconds)
-        : item.last_update ? (Date.now() - new Date(item.last_update).getTime()) / 1000 : Infinity;
-      return Number.isFinite(age) && age >= 0 && age <= 900
-        && String(item.selection).toUpperCase() === selection && Number(item.odds) > 1;
-    }).sort((a,b) => Number(b.odds)-Number(a.odds));
-    return { selection, item: candidates[0] };
-  });
-}
 
 function StatGrid({ title, data }: { title: string; data: any }) {
   if (!data || typeof data !== 'object') return <div className="text-sm text-slate-500">Statistiche non disponibili per questa squadra.</div>;
@@ -234,29 +186,25 @@ const Dossier = () => {
   const [matches, setMatches] = useState<MatchItem[]>([]);
   const [selectedId, setSelectedId] = useState<number | ''>(() => validRequestedMatchId ?? '');
   const [data, setData] = useState<Dossier | null>(null);
-  const [quotes, setQuotes] = useState<any[]>([]);
   const [loadingMatches, setLoadingMatches] = useState(true);
   const [loading, setLoading] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [error, setError] = useState('');
-  const [quoteError, setQuoteError] = useState('');
   const [matchSearch, setMatchSearch] = useState('');
   const [competitionFilter, setCompetitionFilter] = useState('ALL');
 
   useEffect(() => {
-    Promise.allSettled([getCalendar(14), getSisalOddsBoard(undefined, '1x2', 5000)]).then(([calendar, odds]) => {
-      if (calendar.status === 'fulfilled') {
-        const list = (calendar.value.data.items ?? []) as MatchItem[];
-        setMatches(list);
-        if (list.length) {
-          const requestedMatch = validRequestedMatchId ? list.find(match => match.id === validRequestedMatchId) : undefined;
-          setSelectedId(requestedMatch?.id ?? list[0].id);
-          if (validRequestedMatchId && !requestedMatch) setError('La partita richiesta non è più presente nel calendario disponibile. Selezionane un’altra.');
-        }
-        if (calendar.value.data?.data_mode === 'STALE_CACHE') setError(calendar.value.data.warning ?? 'Calendario locale non aggiornato dal provider.');
-      } else setError((calendar.reason as any)?.response?.data?.detail ?? 'Calendario non raggiungibile.');
-      if (odds.status === 'fulfilled') setQuotes(odds.value.data.items ?? []);
-      else setQuoteError((odds.reason as any)?.response?.data?.detail ?? 'Feed quote non disponibile.');
+    getCalendar(14).then(response => {
+      const list = (response.data.items ?? []) as MatchItem[];
+      setMatches(list);
+      if (list.length) {
+        const requestedMatch = validRequestedMatchId ? list.find(match => match.id === validRequestedMatchId) : undefined;
+        setSelectedId(requestedMatch?.id ?? list[0].id);
+        if (validRequestedMatchId && !requestedMatch) setError('La partita richiesta non è più presente nel calendario disponibile. Selezionane un’altra.');
+      }
+      if (response.data?.data_mode === 'STALE_CACHE') setError(response.data.warning ?? 'Calendario locale non aggiornato dal provider.');
+    }).catch(error => {
+      setError(error?.response?.data?.detail ?? 'Calendario non raggiungibile.');
     }).finally(() => setLoadingMatches(false));
   }, []);
 
@@ -270,7 +218,6 @@ const Dossier = () => {
     }).sort((a,b) => new Date(a.kickoff ?? 0).getTime() - new Date(b.kickoff ?? 0).getTime());
   }, [matches, matchSearch, competitionFilter]);
   const selected = useMemo(() => matches.find(match => match.id === selectedId), [matches, selectedId]);
-  const quoteRows = useMemo(() => bestQuotes(quotes, selected), [quotes, selected]);
   const coverageItems = useMemo(() => {
     if (!data?.coverage) return [];
     const labels: Record<string, string> = {
@@ -340,12 +287,9 @@ const Dossier = () => {
     </section>
 
     {error && <div role="alert" className="rounded-xl border border-amber-800 bg-amber-950/30 p-4 text-sm text-amber-200">{error}</div>}
-    {quoteError && <div className="rounded-xl border border-slate-800 p-3 text-xs text-slate-400">Quote: {quoteError}</div>}
-
-    <section className="panel">
-      <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="section-title">Quote Sisal 1X2</h2><span className="text-xs text-slate-500">Quote Sisal osservate · aggregatore indipendente ODSS, non API ufficiale Sisal</span></div>
-      <div className="mt-3 grid grid-cols-3 gap-2">{quoteRows.map(row => <div key={row.selection} className="rounded-xl border border-slate-800 bg-slate-950/70 p-3"><div className="text-xs text-slate-500">{row.selection === 'HOME' ? '1 · Casa' : row.selection === 'DRAW' ? 'X · Pareggio' : '2 · Trasferta'}</div><div className="mt-1 text-xl font-bold text-emerald-300">{row.item ? Number(row.item.odds).toFixed(2) : '—'}</div><div className="mt-1 truncate text-xs text-slate-400">{row.item?.bookmaker ?? 'Prezzo non disponibile'}</div>{row.item?.last_update && <div className="mt-1 text-[10px] text-slate-600">Aggiornata {new Date(row.item.last_update).toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'})}</div>}</div>)}</div>
-      <p className="mt-2 text-xs text-slate-500">Mostriamo solo quote 1X2 attribuite a Sisal, marcate giocabili in Italia e aggiornate entro 15 minuti, con squadre e calcio d'inizio coerenti entro 15 minuti. Il feed è un aggregatore: il prezzo va ricontrollato presso Sisal prima di qualsiasi utilizzo.</p>
+    <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/40 p-4">
+      <div><h2 className="text-sm font-semibold text-white">Quote della partita</h2><p className="mt-1 text-xs text-slate-500">Le quotazioni non vengono richieste automaticamente aprendo il dossier, per evitare chiamate duplicate al provider. Consulta il Centro Quote per aggiornare il feed.</p></div>
+      <a href="#/quotes?view=board" className="shrink-0 rounded-lg border border-cyan-800/70 px-3 py-2 text-xs font-semibold text-cyan-300 hover:bg-cyan-950/30">Apri Centro Quote →</a>
     </section>
 
     {!data && !loading && <section className="panel"><h2 className="section-title">Informazioni sportive</h2><p className="mt-2 text-sm text-slate-400">Scegli una partita e premi “Genera dossier”. Per proteggere i piani gratuiti, le fonti vengono interrogate soltanto su richiesta.</p></section>}
