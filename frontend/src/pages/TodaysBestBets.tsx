@@ -187,7 +187,7 @@ const TodaysBestBets = () => {
     if (completeOnly) result = result.filter(item => item.fairProbability !== null);
     result.sort((a,b) => sort === 'ODDS' ? (b.odds || 0) - (a.odds || 0) : sort === 'FRESH' ? (a.age_seconds ?? Infinity) - (b.age_seconds ?? Infinity) : new Date(a.commence_time || 0).getTime() - new Date(b.commence_time || 0).getTime());
     return result;
-  }, [board, boardAgeSeconds, filter, search, sort, competition, minOdds, maxOdds, completeOnly, profile]);
+  }, [board, boardAgeSeconds, boardFresh, filter, search, sort, competition, minOdds, maxOdds, completeOnly, profile]);
   const toggleMovement = async (item: MarketRow) => {
     const key = movementKey(item);
     if (expandedMovement === key) {
@@ -228,7 +228,7 @@ const TodaysBestBets = () => {
   const invalidRange = (minValue !== null && (!Number.isFinite(minValue) || minValue < 1.01))
     || (maxValue !== null && (!Number.isFinite(maxValue) || maxValue < 1.01))
     || (minValue !== null && maxValue !== null && minValue > maxValue);
-  const rejectedRecords = (board?.items || []).filter(item => !item.event_id || !item.commence_time || item.bookmaker?.toLowerCase() !== 'sisal' || !isTopFiveLeague(item.league) || item.is_stale !== false || item.age_seconds === null || item.age_seconds === undefined || !Number.isFinite(Number(item.age_seconds)) || item.age_seconds < 0 || item.age_seconds > 900 || item.playable_it !== true || (item.bookmaker_country && !['IT', 'ITALY'].includes(item.bookmaker_country.toUpperCase()))).length;
+  const rejectedRecords = (board?.items || []).filter(item => !item.event_id || !item.commence_time || item.bookmaker?.toLowerCase() !== 'sisal' || !isTopFiveLeague(item.league) || item.is_stale !== false || item.age_seconds === null || item.age_seconds === undefined || !Number.isFinite(Number(item.age_seconds)) || item.age_seconds < 0 || item.age_seconds > 900 || item.playable_it !== true || (!item.bookmaker_country || !['IT', 'ITALY'].includes(item.bookmaker_country.toUpperCase()))).length;
   const events = new Set(rows.map(item => eventKey(item))).size;
   const completeMarkets = new Set(rows.filter(item => item.fairProbability !== null).map(item => marketGroupKey(item))).size;
   const fmtPct = (value: number | null) => value === null ? 'Non calcolabile' : `${(value * 100).toFixed(1)}%`;
