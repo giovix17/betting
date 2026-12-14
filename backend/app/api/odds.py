@@ -200,6 +200,7 @@ def _build_market_analytics(rows):
             or getattr(row, "scope", "match") not in {None, "match"}
             or getattr(row, "period", "full_time") not in {None, "full_time"}
             or row.playable_it is not True
+            or row.derived_from is not None
             or not _snapshot_is_current(row)
         ):
             continue
@@ -283,7 +284,7 @@ def get_odds_analytics_overview(
     since = datetime.utcnow() - timedelta(hours=hours)
     rows = (
         db.query(OddsSnapshot)
-        .filter(OddsSnapshot.fetched_at >= since, OddsSnapshot.bookmaker == "sisal")
+        .filter(OddsSnapshot.fetched_at >= since, OddsSnapshot.bookmaker == "sisal", OddsSnapshot.derived_from.is_(None))
         .order_by(OddsSnapshot.fetched_at.desc())
         .limit(10000)
         .all()
@@ -321,6 +322,7 @@ def get_archived_sisal_events(
     now = datetime.utcnow()
     query = db.query(OddsSnapshot).filter(
         OddsSnapshot.bookmaker == "sisal",
+        OddsSnapshot.derived_from.is_(None),
         OddsSnapshot.playable_it.is_(True),
         OddsSnapshot.is_stale.is_(False),
         OddsSnapshot.commence_time.is_not(None),
@@ -373,7 +375,7 @@ def get_sisal_archive_coverage(db: Session = Depends(get_db)):
     """Report only observed Sisal quote history; never infer opening/closing prices."""
     rows = (
         db.query(OddsSnapshot)
-        .filter(OddsSnapshot.bookmaker == "sisal")
+        .filter(OddsSnapshot.bookmaker == "sisal", OddsSnapshot.derived_from.is_(None))
         .order_by(OddsSnapshot.fetched_at.asc())
         .limit(50000)
         .all()
@@ -546,6 +548,7 @@ def get_odds_history(
     query = db.query(OddsSnapshot).filter(
         OddsSnapshot.event_id == event_id,
         OddsSnapshot.bookmaker == "sisal",
+        OddsSnapshot.derived_from.is_(None),
         OddsSnapshot.playable_it.is_(True),
     )
     if market:
@@ -646,6 +649,7 @@ def get_sisal_pre_match_depth(db: Session = Depends(get_db)):
         db.query(OddsSnapshot)
         .filter(
             OddsSnapshot.bookmaker == "sisal",
+            OddsSnapshot.derived_from.is_(None),
             OddsSnapshot.playable_it.is_(True),
             OddsSnapshot.scope == "match",
             OddsSnapshot.period == "full_time",
