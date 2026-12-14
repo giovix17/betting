@@ -18,6 +18,7 @@ type Dossier = {
   cache_hit?: boolean;
   notice?: string;
   fallback?: { active?: boolean; provider?: string; reason?: string; coverage?: string };
+  editorial_research?: { status?: string; items?: { title: string; publisher?: string; url: string; published_at?: string | null }[]; sources?: { name: string; topic?: string; url: string }[]; statistics_sources?: { name: string; url: string }[]; fetched_at?: string; warning?: string | null; note?: string };
 };
 
 const dateTime = (value?: string) => {
@@ -374,6 +375,31 @@ const Dossier = () => {
       </details>
       {!data.fallback?.active && <EvidenceSummary data={data} homeName={selected?.home_team ?? 'Casa'} awayName={selected?.away_team ?? 'Trasferta'}/>} 
       <SourceRegister data={data}/>
+      <section className="panel space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div><p className="eyebrow">Ricerca gratuita esterna</p><h2 className="section-title mt-1">Notizie, probabili formazioni e statistiche</h2></div>
+          <span className="pill-neutral">{data.editorial_research?.items?.length ?? 0} articoli trovati</span>
+        </div>
+        <p className="text-xs leading-5 text-slate-400">Feed RSS pubblico di Google News, senza API key, più ricerche mirate su fonti editoriali. Gli articoli non sono formazioni verificate: controlla sempre autore, data e contenuto originale.</p>
+        {(data.editorial_research?.items ?? []).length > 0 ? <div className="space-y-2">
+          {data.editorial_research!.items!.map((item,index) => <a key={item.url + index} href={item.url} target="_blank" rel="noreferrer" className="block rounded-lg border border-slate-800 bg-slate-950/60 p-3 hover:border-cyan-800">
+            <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-[11px] font-semibold text-cyan-300">{item.publisher ?? 'Fonte editoriale'}</span><span className="text-[11px] text-slate-500">{item.published_at ? dateTime(item.published_at ?? undefined) : 'Data non indicata'}</span></div>
+            <div className="mt-1 text-sm font-medium text-slate-200">{item.title}</div>
+          </a>)}
+        </div> : <p className="rounded-lg border border-slate-800 p-3 text-sm text-slate-500">Nessun titolo RSS disponibile in questo momento. Puoi comunque aprire le ricerche mirate qui sotto.</p>}
+        <div className="grid gap-2 sm:grid-cols-2">
+          {(data.editorial_research?.sources ?? []).map(source => <a key={source.name} href={source.url} target="_blank" rel="noreferrer" className="rounded-lg border border-slate-800 p-3 hover:border-cyan-800">
+            <div className="text-sm font-semibold text-slate-200">{source.name} <span className="text-cyan-300">↗</span></div><div className="mt-1 text-xs text-slate-500">{source.topic}</div>
+          </a>)}
+        </div>
+        <div className="border-t border-slate-800 pt-3">
+          <div className="text-xs font-semibold text-slate-300">Esplora xG e statistiche avanzate</div>
+          <div className="mt-2 flex flex-wrap gap-2">{(data.editorial_research?.statistics_sources ?? []).map(source => <a key={source.name} href={source.url} target="_blank" rel="noreferrer" className="rounded-md border border-slate-700 px-3 py-2 text-xs text-cyan-300 hover:bg-slate-900">{source.name} ↗</a>)}</div>
+          <p className="mt-2 text-[11px] text-slate-500">Questi collegamenti consentono la consultazione manuale. Non vengono importati valori xG da endpoint non ufficiali o da servizi con API a pagamento.</p>
+        </div>
+        {data.editorial_research?.warning && <p className="text-xs text-amber-300">{data.editorial_research.warning}</p>}
+        <p className="text-[11px] text-slate-500">{data.editorial_research?.note ?? "Fonti esterne da verificare prima di considerare un'informazione attendibile."}</p>
+      </section>
       <section className="panel space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="eyebrow">Contesto partita</p><h2 className="section-title mt-1">Dettagli dell'incontro</h2></div><span className="pill-neutral">Fonte: {data.source ?? 'n/d'}</span></div>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
