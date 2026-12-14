@@ -1,0 +1,223 @@
+"""Actual wager ledger and conservative closing-line-value diagnostics.
+
+Records are entered by the user after a wager is placed. No recommendation is
+silently treated as a bet, and CLV is computed only from a real stored pre-kickoff
+Sisal observation for the same event, market, selection and line.
+"""
+from datetime import datetime, timezone
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from app.database.db import get_db
+from app.database.models import BetPlacement, OddsSnapshot
+
+router = APIRouter()
+
+
+def _utc_naive(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is not None:
+        return value.astimezone(timezone.utc).replace(tzinfo=None)
+    return value
+
+
+class BetCreate(BaseModel):
+    event_id: str = Field(min_length=1, max_length=160)
+    event: str = Field(min_length=3, max_length=240)
+    league: str | None = Field(default=None, max_length=80)
+    market: str = Field(min_length=1, max_length=40)
+    selection: str = Field(min_length=1, max_length=80)
+    line: float | None = None
+    odds: float = Field(gt=1.0, le=1000)
+    stake: float = Field(gt=0, le=100000)
+    placed_at: datetime | None = None
+    kickoff: datetime | None = None
+    notes: str | None = Field(default=None, max_length=1000)
+
+
+class BetSettlement(BaseModel):
+    result: Literal["won", "lost", "void"]
+
+
+def _clv_for_bet(db: Session, bet: BetPlacement) -> dict:
+    if not bet.kickoff:
+        return {"available": False, "reason": "kickoff_missing", "closing_odds": None, "clv_percent": None}
+    query = db.query(OddsSnapshot).filter(
+        OddsSnapshot.event_id == bet.event_id,
+        OddsSnapshot.bookmaker == "sisal",
+        OddsSnapshot.playable_it.is_(True),
+        OddsSnapshot.is_stale.is_(False),
+        OddsSnapshot.market == bet.market,
+        OddsSnapshot.selection == bet.selection,
+        OddsSnapshot.fetched_at < bet.kickoff,
+    )
+    if bet.line is None:
+        query = query.filter(OddsSnapshot.line.is_(None))
+    else:
+        query = query.filter(OddsSnapshot.line == bet.line)
+    closing = query.order_by(OddsSnapshot.fetched_at.desc()).first()
+    if closing is None:
+        return {
+            "available": False,
+            "reason": "no_matching_pre_kickoff_sisal_observation",
+            "closing_odds": None,
+            "closing_observed_at": None,
+            "clv_percent": None,
+        }
+    close_odds = float(closing.odds)
+    if close_odds <= 1:
+        return {"available": False, "reason": "invalid_closing_price", "closing_odds": None, "clv_percent": None}
+    clv = (float(bet.odds) / close_odds - 1.0) * 100.0
+    return {
+        "available": True,
+        "reason": None,
+        "closing_odds": round(close_odds, 4),
+        "closing_observed_at": closing.fetched_at.isoformat() if closing.fetched_at else None,
+        "clv_percent": round(clv, 4),
+        "method": "decimal_price_ratio_vs_latest_stored_playable_sisal_snapshot_before_kickoff",
+    }
+
+
+def _serialize_bet(db: Session, bet: BetPlacement) -> dict:
+    return {
+        "id": bet.id,
+        "event_id": bet.event_id,
+        "event": bet.event,
+        "league": bet.league,
+        "market": bet.market,
+        "selection": bet.selection,
+        "line": bet.line,
+        "bookmaker": bet.bookmaker,
+        "odds": bet.odds,
+        "stake": bet.stake,
+        "placed_at": bet.placed_at.isoformat() if bet.placed_at else None,
+        "kickoff": bet.kickoff.isoformat() if bet.kickoff else None,
+        "status": bet.status,
+        "result": bet.result,
+        "profit": bet.profit,
+        "settled_at": bet.settled_at.isoformat() if bet.settled_at else None,
+        "notes": bet.notes,
+        "clv": _clv_for_bet(db, bet),
+    }
+
+
+@router.post("")
+def create_bet(payload: BetCreate, db: Session = Depends(get_db)):
+    """Create a manual record only after the user has actually placed the bet."""
+    placed_at = _utc_naive(payload.placed_at) or datetime.utcnow()
+    kickoff = _utc_naive(payload.kickoff)
+    if placed_at > datetime.utcnow():
+        raise HTTPException(status_code=422, detail="placed_at cannot be in the future.")
+    if kickoff and kickoff <= placed_at:
+        raise HTTPException(status_code=422, detail="kickoff must be after the placement timestamp.")
+    if payload.market.strip().lower() not in {"1x2", "h2h", "match_winner", "over_under", "totals", "btts"}:
+        raise HTTPException(status_code=422, detail="Unsupported market for the first ledger version.")
+    if payload.market.strip().lower() in {"1x2", "h2h", "match_winner"} and payload.selection.strip().upper() not in {"HOME", "DRAW", "AWAY", "1", "X", "2"}:
+        raise HTTPException(status_code=422, detail="For 1X2 use HOME, DRAW or AWAY.")
+    snapshot = (
+        db.query(OddsSnapshot)
+        .filter(
+            OddsSnapshot.event_id == payload.event_id,
+            OddsSnapshot.bookmaker == "sisal",
+            OddsSnapshot.market == payload.market,
+            OddsSnapshot.selection == payload.selection,
+        )
+        .order_by(OddsSnapshot.fetched_at.desc())
+        .first()
+    )
+    if kickoff is None and snapshot is not None:
+        kickoff = snapshot.commence_time
+    bet = BetPlacement(
+        event_id=payload.event_id.strip(),
+        event=payload.event.strip(),
+        league=payload.league.strip() if payload.league else (snapshot.league if snapshot else None),
+        market=payload.market.strip(),
+        selection=payload.selection.strip(),
+        line=payload.line,
+        bookmaker="sisal",
+        odds=float(payload.odds),
+        stake=float(payload.stake),
+        placed_at=placed_at,
+        kickoff=kickoff,
+        status="open",
+        notes=payload.notes.strip() if payload.notes else None,
+    )
+    db.add(bet)
+    db.commit()
+    db.refresh(bet)
+    return {"bet": _serialize_bet(db, bet), "message": "Bet recorded as manually entered; not imported from a bookmaker account."}
+
+
+@router.get("")
+def list_bets(
+    status: str | None = Query(default=None, pattern="^(open|won|lost|void)$"),
+    limit: int = Query(default=100, ge=1, le=500),
+    db: Session = Depends(get_db),
+):
+    query = db.query(BetPlacement)
+    if status:
+        query = query.filter(BetPlacement.status == status)
+    rows = query.order_by(BetPlacement.placed_at.desc()).limit(limit).all()
+    return {"items": [_serialize_bet(db, row) for row in rows], "count": len(rows)}
+
+
+@router.post("/{bet_id}/settle")
+def settle_bet(bet_id: int, payload: BetSettlement, db: Session = Depends(get_db)):
+    bet = db.query(BetPlacement).filter(BetPlacement.id == bet_id).first()
+    if bet is None:
+        raise HTTPException(status_code=404, detail="Bet not found.")
+    if bet.status != "open":
+        raise HTTPException(status_code=409, detail="Only open bets can be settled.")
+    bet.result = payload.result
+    bet.status = payload.result
+    bet.settled_at = datetime.utcnow()
+    bet.profit = (
+        round(bet.stake * (bet.odds - 1.0), 2) if payload.result == "won"
+        else round(-bet.stake, 2) if payload.result == "lost"
+        else 0.0
+    )
+    db.commit()
+    db.refresh(bet)
+    return {"bet": _serialize_bet(db, bet)}
+
+
+@router.get("/analytics")
+def bet_ledger_analytics(db: Session = Depends(get_db)):
+    rows = db.query(BetPlacement).order_by(BetPlacement.placed_at.asc()).limit(5000).all()
+    settled = [row for row in rows if row.status in {"won", "lost", "void"} and row.profit is not None]
+    total_staked = sum(float(row.stake) for row in settled)
+    net_profit = sum(float(row.profit) for row in settled)
+    wins = sum(1 for row in settled if row.status == "won")
+    losses = sum(1 for row in settled if row.status == "lost")
+    voids = sum(1 for row in settled if row.status == "void")
+    cumulative = 0.0
+    peak = 0.0
+    max_drawdown = 0.0
+    for row in settled:
+        cumulative += float(row.profit or 0)
+        peak = max(peak, cumulative)
+        max_drawdown = max(max_drawdown, peak - cumulative)
+    clv_rows = [_clv_for_bet(db, row) for row in rows if row.kickoff]
+    available_clv = [item["clv_percent"] for item in clv_rows if item.get("available")]
+    return {
+        "bets_total": len(rows),
+        "bets_open": sum(1 for row in rows if row.status == "open"),
+        "bets_settled": len(settled),
+        "wins": wins,
+        "losses": losses,
+        "voids": voids,
+        "total_staked": round(total_staked, 2),
+        "net_profit": round(net_profit, 2),
+        "roi_percent": round(net_profit / total_staked * 100.0, 4) if total_staked else None,
+        "yield_percent": round(net_profit / total_staked * 100.0, 4) if total_staked else None,
+        "max_drawdown_currency": round(max_drawdown, 2),
+        "clv_observations": len(available_clv),
+        "clv_coverage_percent": round(len(available_clv) / len(rows) * 100.0, 2) if rows else None,
+        "average_clv_percent": round(sum(available_clv) / len(available_clv), 4) if available_clv else None,
+        "methodology": "ROI/yield use settled stakes only; drawdown is peak-to-trough cumulative net profit in settlement order. CLV uses only a matching stored Sisal snapshot before known kickoff. No confidence interval is reported until sample size and dependence handling are implemented.",
+    }
