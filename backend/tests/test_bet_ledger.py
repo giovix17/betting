@@ -85,7 +85,7 @@ def test_clv_is_unavailable_without_matching_pre_kickoff_snapshot():
             kickoff=kickoff,
         ), db)
         assert created["bet"]["clv"]["available"] is False
-        assert created["bet"]["clv"]["reason"] == "no_matching_pre_kickoff_sisal_observation"
+        assert created["bet"]["clv"]["reason"] == "no_matching_sisal_observation_within_15m_after_placement"
     engine.dispose()
 
 
