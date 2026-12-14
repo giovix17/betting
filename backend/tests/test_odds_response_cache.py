@@ -35,10 +35,10 @@ def test_odds_response_cache_is_bounded_and_evicts_least_recently_used(monkeypat
     second = ("b", ("1x2",), 10, "sisal", "https://odss-api.com")
     third = ("c", ("1x2",), 10, "sisal", "https://odss-api.com")
 
-    odds._store_odds_response(first, {"items": [1]}, now=1.0)
-    odds._store_odds_response(second, {"items": [2]}, now=2.0)
+    odds._store_odds_response(first, {"items": [{"odds": 1.8}]}, now=1.0)
+    odds._store_odds_response(second, {"items": [{"odds": 2.0}]}, now=2.0)
     assert odds._get_cached_odds_response(first, now=3.0) is not None
-    odds._store_odds_response(third, {"items": [3]}, now=4.0)
+    odds._store_odds_response(third, {"items": [{"odds": 2.2}]}, now=4.0)
 
     assert len(odds._ODDS_RESPONSE_CACHE) == 2
     assert first in odds._ODDS_RESPONSE_CACHE
