@@ -31,7 +31,7 @@ def _complete_sisal_market_count(rows) -> int:
     """Count complete 1X2 triples only when scope, period and source timestamps agree."""
     grouped = {}
     for row in rows:
-        if row.scope not in {None, "match"} or row.period not in {None, "full_time"}:
+        if getattr(row, "scope", "match") not in {None, "match"} or getattr(row, "period", "full_time") not in {None, "full_time"}:
             continue
         outcome = str(row.selection or "").strip().upper()
         outcome = {"1": "HOME", "X": "DRAW", "2": "AWAY"}.get(outcome, outcome)
@@ -40,7 +40,7 @@ def _complete_sisal_market_count(rows) -> int:
         market = str(row.market or "").strip().lower()
         if market not in {"1x2", "h2h", "match_winner"}:
             continue
-        key = (row.event_id, market, row.line, row.bookmaker, row.scope or "match", row.period or "full_time")
+        key = (row.event_id, market, row.line, row.bookmaker, getattr(row, "scope", "match") or "match", getattr(row, "period", "full_time") or "full_time")
         outcomes = grouped.setdefault(key, {})
         observed_at = _parse_utc_timestamp(row.last_update)
         if observed_at is None:
