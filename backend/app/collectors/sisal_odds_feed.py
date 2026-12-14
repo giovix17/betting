@@ -153,6 +153,10 @@ class SisalOddsFeed:
                 country = str(book.get("country") or "").strip().upper()
                 if not playable_it or (country and country not in {"IT", "ITALY"}):
                     continue
+                # A derived quote is copied from another bookmaker, not a direct
+                # Sisal observation. Never label it as a Sisal price.
+                if book.get("derived_from"):
+                    continue
                 suspended_raw = book.get("suspended") or []
                 if isinstance(suspended_raw, str):
                     suspended_raw = [suspended_raw]
