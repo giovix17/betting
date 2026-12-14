@@ -125,6 +125,30 @@ def _reserve_budget(db: Session, now: datetime | None = None) -> None:
         raise HTTPException(status_code=429, detail="Budget prudenziale API-Football raggiunto: massimo 7 dossier completi al giorno per data UTC. La quota del provider resta separata.")
 
 
+def _reserve_pitchapi_budget(db: Session, now: datetime | None = None) -> bool:
+    """Reserve the worst-case request count atomically before calling PitchAPI."""
+    usage_date = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).date().isoformat()
+    table = ProviderDailyUsage.__table__
+    dialect = db.get_bind().dialect.name
+    insert_statement = pg_insert(table) if dialect == "postgresql" else sqlite_insert(table) if dialect == "sqlite" else None
+    if insert_statement is None:
+        return False
+    statement = insert_statement.values(
+        provider="pitchapi", usage_date=usage_date, calls=_PITCHAPI_MAX_CALLS_PER_DOSSIER,
+    ).on_conflict_do_update(
+        index_elements=[table.c.provider, table.c.usage_date],
+        set_={"calls": table.c.calls + _PITCHAPI_MAX_CALLS_PER_DOSSIER},
+        where=table.c.calls + _PITCHAPI_MAX_CALLS_PER_DOSSIER <= _PITCHAPI_DAILY_CALL_LIMIT,
+    ).returning(table.c.calls)
+    try:
+        reserved = db.execute(statement).scalar_one_or_none()
+        db.commit()
+        return reserved is not None
+    except Exception:
+        db.rollback()
+        return False
+
+
 def _attach_editorial_research(result: dict, match: Match) -> dict:
     result["editorial_research"] = build_editorial_research({
         "home_team": match.home_team, "away_team": match.away_team,
@@ -133,11 +157,16 @@ def _attach_editorial_research(result: dict, match: Match) -> dict:
     return result
 
 
-def _attach_pitchapi_data(result: dict, match: Match) -> dict:
+def _attach_pitchapi_data(result: dict, match: Match, db: Session) -> dict:
     """Enrich the dossier with free-tier xG and lineup data when a key is configured."""
     if not settings.PITCHAPI_API_KEY:
         result["pitchapi"] = {"configured": False, "active": False, "status": "not_configured",
                               "note": "PitchAPI non configurato. La chiave gratuita abilita xG recenti e formazioni previste/confermate."}
+        return result
+    if not _reserve_pitchapi_budget(db):
+        warning = "Budget giornaliero PitchAPI non disponibile o raggiunto: nessuna richiesta aggiuntiva è stata inviata."
+        result["pitchapi"] = {"configured": True, "active": False, "status": "quota_limited", "warning": warning}
+        result.setdefault("coverage", {}).setdefault("warnings", []).append(warning)
         return result
     provider_match = {"kickoff": match.kickoff.isoformat() if match.kickoff else None,
                       "home_team": match.home_team, "away_team": match.away_team,
@@ -278,7 +307,7 @@ def get_pre_match_dossier(match_id: int, db: Session = Depends(get_db)):
     if not settings.API_FOOTBALL_KEY:
         result = _fallback_dossier(match, "API_FOOTBALL_KEY non configurata")
         _attach_editorial_research(result, match)
-        _attach_pitchapi_data(result, match)
+        _attach_pitchapi_data(result, match, db)
         _store_dossier_cache(db, match, result)
         return {**result, "cache_hit": False}
 
