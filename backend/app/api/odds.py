@@ -197,13 +197,13 @@ def _build_market_analytics(rows):
             selection is None
             or market not in {"1x2", "h2h", "match_winner"}
             or str(row.bookmaker or "").lower() != "sisal"
-            or row.scope not in {None, "match"}
-            or row.period not in {None, "full_time"}
+            or getattr(row, "scope", "match") not in {None, "match"}
+            or getattr(row, "period", "full_time") not in {None, "full_time"}
             or row.playable_it is not True
             or not _snapshot_is_current(row)
         ):
             continue
-        key = (row.event_id, row.league, row.market, row.line, row.bookmaker, row.scope or "match", row.period or "full_time", selection)
+        key = (row.event_id, row.league, row.market, row.line, row.bookmaker, getattr(row, "scope", "match") or "match", getattr(row, "period", "full_time") or "full_time", selection)
         latest_by_key.setdefault(key, row)
 
     books_by_market = defaultdict(list)
@@ -334,7 +334,7 @@ def get_archived_sisal_events(
     for row in rows:
         if not _is_top_five_league(row.league):
             continue
-        key = (row.event_id, row.market, row.selection, row.line, row.scope, row.period)
+        key = (row.event_id, row.market, row.selection, row.line, getattr(row, "scope", "match"), getattr(row, "period", "full_time"))
         latest.setdefault(key, row)
 
     grouped = {}
