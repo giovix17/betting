@@ -5,7 +5,8 @@ silently treated as a bet, and CLV is computed only from a real stored pre-kicko
 Sisal observation for the same event, market, selection and line within the final 15 minutes after placement.
 """
 from datetime import datetime, timedelta, timezone
-from typing import Literal\nimport random
+from typing import Literal
+import random
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -54,7 +55,9 @@ def _clv_for_bet(db: Session, bet: BetPlacement) -> dict:
         OddsSnapshot.is_stale.is_(False),
         OddsSnapshot.market == bet.market,
         OddsSnapshot.selection == bet.selection,
-        OddsSnapshot.fetched_at < bet.kickoff,\n        OddsSnapshot.fetched_at >= bet.kickoff - timedelta(minutes=15),\n        OddsSnapshot.fetched_at >= bet.placed_at,
+        OddsSnapshot.fetched_at < bet.kickoff,
+        OddsSnapshot.fetched_at >= bet.kickoff - timedelta(minutes=15),
+        OddsSnapshot.fetched_at >= bet.placed_at,
     )
     if bet.line is None:
         query = query.filter(OddsSnapshot.line.is_(None))
@@ -242,7 +245,9 @@ def bet_ledger_analytics(db: Session = Depends(get_db)):
         "voids": voids,
         "total_staked": round(total_staked, 2),
         "net_profit": round(net_profit, 2),
-        "roi_percent": round(net_profit / total_staked * 100.0, 4) if total_staked else None,\n        "roi_confidence_interval_95": roi_ci,\n        "confidence_interval_status": "available" if roi_ci else "insufficient_independent_events_requires_30",
+        "roi_percent": round(net_profit / total_staked * 100.0, 4) if total_staked else None,
+        "roi_confidence_interval_95": roi_ci,
+        "confidence_interval_status": "available" if roi_ci else "insufficient_independent_events_requires_30",
         "yield_percent": round(net_profit / total_staked * 100.0, 4) if total_staked else None,
         "max_drawdown_currency": round(max_drawdown, 2),
         "clv_observations": len(available_clv),
