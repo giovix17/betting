@@ -104,6 +104,11 @@ class PitchAPIProvider:
                 if league_name and expected_competition:
                     league_key = _team_key(league_name)
                     competition_key = _team_key(expected_competition)
+                    competition_aliases = {
+                        "sa": "seriea", "pl": "premierleague", "bl1": "bundesliga",
+                        "pd": "laliga", "fl1": "ligue1",
+                    }
+                    competition_key = competition_aliases.get(competition_key, competition_key)
                     # Allow harmless country/league prefixes while still rejecting
                     # a different competition for the same pair of teams.
                     if league_key != competition_key and league_key not in competition_key and competition_key not in league_key:
