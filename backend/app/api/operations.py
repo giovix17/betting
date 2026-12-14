@@ -397,7 +397,7 @@ def get_data_status(db: Session = Depends(get_db)):
                     "maximum_dossiers_by_application_budget": 200,
                     "automatic_polling": False,
                 },
-                "licensing_note": "PitchAPI dichiara di non offrire un feed con licenza betting. I suoi termini consentono un ampio uso degli output API, ma non concedono diritti esclusivi sui dati di terze parti: verificare i diritti applicabili prima di integrazione commerciale o redistribuzione.",
+                "licensing_note": "I termini PitchAPI consentono un ampio uso degli output API, anche commerciale e con redistribuzione, ma non concedono diritti esclusivi sui dati di terze parti. Verificare i diritti applicabili sui dati delle competizioni prima di qualsiasi distribuzione pubblica o commerciale.",
             },
             "sisal_odds": {
                 "provider": "odss-api.com (independent aggregator; not an official Sisal API)",
