@@ -36,8 +36,12 @@ type Analytics = {
   demo?: boolean;
 };
 
-const percent = (value: number) => (value * 100).toLocaleString('it-IT', { maximumFractionDigits: 2 }) + '%';
-const dateTime = (value?: string | null) => value ? new Date(value).toLocaleString('it-IT', { dateStyle: 'medium', timeStyle: 'short' }) : 'n/d';
+const percent = (value: number) => Number.isFinite(value) ? (value * 100).toLocaleString('it-IT', { maximumFractionDigits: 2 }) + '%' : 'n/d';
+const dateTime = (value?: string | null) => {
+  if (!value) return 'n/d';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? 'Timestamp non valido' : date.toLocaleString('it-IT', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Rome' });
+};
 
 const MarketLab = () => {
   const [data, setData] = useState<Analytics>({});
