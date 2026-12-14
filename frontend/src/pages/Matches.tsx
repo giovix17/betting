@@ -64,7 +64,12 @@ const Matches = () => {
   const [competition, setCompetition] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [favoriteOnly, setFavoriteOnly] = useState(false);
-  const [favoriteIds, setFavoriteIds] = useState<number[]>(() => { try { return JSON.parse(window.localStorage.getItem('betting_favorite_matches') || '[]'); } catch { return []; } });
+  const [favoriteIds, setFavoriteIds] = useState<number[]>(() => {
+    try {
+      const parsed: unknown = JSON.parse(window.localStorage.getItem('betting_favorite_matches') || '[]');
+      return Array.isArray(parsed) ? parsed.filter((value): value is number => Number.isSafeInteger(value) && value > 0) : [];
+    } catch { return []; }
+  });
   const [loadingMatches, setLoadingMatches] = useState(false);
   const [calendarError, setCalendarError] = useState('');
   const [calendarStale, setCalendarStale] = useState(false);
