@@ -17,7 +17,7 @@ def _canonical_market(value: str | None) -> str:
     key = "".join(ch for ch in raw if ch.isalnum())
     if key in {"1x2", "h2h", "matchwinner", "winner", "matchresult", "fulltimeresult"}:
         return "1x2"
-    if key in {"totals", "total", "overunder", "totalgoals", "goals", "goalsou"}:
+    if key in {"ou", "totals", "total", "overunder", "totalgoals", "goals", "goalsou"}:
         return "totals"
     if key in {"btts", "bothteamstoscore", "bothteamscore", "goalnogoal"}:
         return "btts"
