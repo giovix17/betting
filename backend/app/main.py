@@ -119,6 +119,7 @@ def health():
         "live_match_provider": bool(app_settings.DATA_MODE == "LIVE" and app_settings.FOOTBALL_DATA_API_KEY),
         "live_odds_provider": bool(app_settings.ODDS_API_KEY),
         "api_football_configured": bool(app_settings.API_FOOTBALL_KEY),
+        "pitchapi_configured": bool(app_settings.PITCHAPI_API_KEY),
         "value_scanner_enabled": False,
         "dixon_coles_fitted": False,
     }
