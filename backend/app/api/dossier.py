@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session
 
 from app.collectors.api_football_provider import ApiFootballAccountSuspended, ApiFootballInvalidKey, ApiFootballProvider
 from app.collectors.dossier_fallback import build_partial_dossier, competition_code
-from app.collectors.editorial_research import build_editorial_research
 from app.collectors.pitchapi_provider import PitchAPIError, PitchAPIProvider
 from app.collectors.football_data_provider import FootballDataProvider
 from app.config import settings
@@ -174,14 +173,6 @@ def _reserve_pitchapi_budget(db: Session, now: datetime | None = None) -> bool:
     except Exception:
         db.rollback()
         return False
-
-
-def _attach_editorial_research(result: dict, match: Match) -> dict:
-    result["editorial_research"] = build_editorial_research({
-        "home_team": match.home_team, "away_team": match.away_team,
-        "competition": match.competition,
-    })
-    return result
 
 
 def _attach_pitchapi_data(result: dict, match: Match, db: Session) -> dict:
@@ -385,7 +376,6 @@ def get_pre_match_dossier(match_id: int, db: Session = Depends(get_db)):
     suspended, suspension_reason = ApiFootballProvider.suspension_state()
     if suspended:
         result = _fallback_dossier(match, suspension_reason or "Account API-Football sospeso")
-        _attach_editorial_research(result, match)
         _attach_pitchapi_data(result, match, db)
         _store_dossier_cache(db, match, result)
         return {**result, "cache_hit": False}
