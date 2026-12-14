@@ -42,6 +42,7 @@ export default function Dashboard() {
         <div className="mt-6 flex flex-wrap gap-3">
           <Link to="/matches" className="rounded-xl bg-cyan-400 px-5 py-3 text-sm font-bold text-slate-950 transition hover:bg-cyan-300">Esplora le partite <span aria-hidden="true">→</span></Link>
           <Link to="/quotes" className="rounded-xl border border-slate-600 bg-slate-900/60 px-5 py-3 text-sm font-semibold text-white transition hover:border-cyan-400/60">Consulta le quote</Link>
+          <Link to="/settings" className="rounded-xl border border-slate-700 px-4 py-3 text-sm font-medium text-slate-300 transition hover:border-slate-500">Stato delle fonti</Link>
         </div>
       </div>
       <div className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -60,8 +61,8 @@ export default function Dashboard() {
         <div className="mt-5 divide-y divide-slate-800">
           {loading && !calendar.items?.length ? <p className="py-8 text-center text-sm text-slate-500">Caricamento calendario…</p> : matches.map(match => <article key={match.id} className="flex items-center gap-3 py-4 first:pt-0 last:pb-0">
             <div className="w-16 shrink-0 text-center"><p className="text-xs font-bold uppercase text-cyan-300">{timeLabel(match.kickoff)}</p><p className="mt-1 text-[10px] text-slate-500">{dateLabel(match.kickoff)}</p></div>
-            <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-white">{match.home_team} <span className="font-normal text-slate-500">vs</span> {match.away_team}</p><p className="mt-1 truncate text-[11px] text-slate-500">{match.competition || match.competition_code || 'Competizione non indicata'}</p></div>
-            <span className="hidden rounded-full border border-slate-700 px-2.5 py-1 text-[10px] text-slate-400 sm:inline-flex">{match.is_stale ? 'Cache' : 'In programma'}</span>
+            <Link to={`/dossier?matchId=${match.id}`} className="min-w-0 flex-1 rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-400"><p className="truncate text-sm font-semibold text-white">{match.home_team} <span className="font-normal text-slate-500">vs</span> {match.away_team}</p><p className="mt-1 truncate text-[11px] text-slate-500">{match.competition || match.competition_code || 'Competizione non indicata'}</p></Link>
+            <Link to={`/dossier?matchId=${match.id}`} className="shrink-0 text-xs font-semibold text-cyan-300 hover:text-cyan-200">Analizza →</Link>
           </article>)}
           {!loading && !matches.length && <div className="py-8 text-center"><p className="text-sm font-semibold text-slate-300">Nessuna partita disponibile</p><p className="mt-1 text-xs text-slate-500">Controlla il calendario completo o lo stato delle fonti.</p><Link to="/settings" className="mt-3 inline-block text-xs font-semibold text-cyan-300">Verifica le fonti →</Link></div>}
         </div>
@@ -84,7 +85,7 @@ export default function Dashboard() {
     </section>
 
     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-4">
-      <p className="text-[11px] text-slate-600">Perimetro: Serie A · Premier League · Bundesliga · Liga · Ligue 1. Quote: feed aggregato con filtro Sisal, quando disponibili.</p>
+      <p className="text-[11px] text-slate-600">Campionati mostrati in base alla copertura effettiva del calendario, con priorità alle cinque principali leghe europee. Quote: feed aggregato con filtro Sisal, quando disponibili.</p>
       <button onClick={() => void refresh()} disabled={loading} className="rounded-lg border border-slate-700 px-3 py-2 text-xs font-semibold text-slate-300 hover:border-cyan-500/60 hover:text-white disabled:opacity-50">{loading ? 'Aggiornamento…' : '↻ Aggiorna dati'}</button>
     </div>
   </div>;
