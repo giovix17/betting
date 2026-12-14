@@ -403,7 +403,7 @@ const Dossier = () => {
       </details>}
 
       <section className="panel space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="eyebrow">Rendimento recente</p><h2 className="section-title mt-1">{data.fallback?.active ? 'Forma recente ricostruita dai risultati conclusi' : 'Confronto forma ultime 5 e 10 partite'}</h2></div><span className="text-xs text-slate-500">{data.recent_form_source ?? (data.fallback?.active ? 'Risultati conclusi della stessa competizione' : 'Solo gare concluse · API-Football')}</span></div>
+        <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="eyebrow">Rendimento recente</p><h2 className="section-title mt-1">{data.fallback?.active ? 'Forma recente ricostruita dai risultati conclusi' : 'Confronto forma ultime 5 e 10 partite'}</h2></div><span className="text-xs text-slate-500">Sinistra → destra: meno recente → più recente · {data.recent_form_source ?? (data.fallback?.active ? 'Risultati conclusi della stessa competizione' : 'Solo gare concluse · API-Football')}</span></div>
         <div className="grid gap-3 lg:grid-cols-2">
           {([['home', selected?.home_team ?? 'Casa'], ['away', selected?.away_team ?? 'Trasferta']] as [string,string][]).map(([side,teamName]) => {
             const form = data.recent_form?.[side];
