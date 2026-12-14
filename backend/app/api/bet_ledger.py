@@ -155,7 +155,7 @@ def create_bet(payload: BetCreate, db: Session = Depends(get_db)):
 
 @router.get("")
 def list_bets(
-    status: str | None = Query(default=None, regex="^(open|won|lost|void)$"),
+    status: str | None = Query(default=None, pattern="^(open|won|lost|void)$"),
     limit: int = Query(default=100, ge=1, le=500),
     db: Session = Depends(get_db),
 ):
