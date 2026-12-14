@@ -551,6 +551,7 @@ def get_odds_history(
         OddsSnapshot.event_id == event_id,
         OddsSnapshot.bookmaker == "sisal",
         OddsSnapshot.derived_from.is_(None),
+        OddsSnapshot.bookmaker_country.in_(["IT", "ITALY"]),
         OddsSnapshot.playable_it.is_(True),
     )
     if market:
@@ -653,6 +654,7 @@ def get_sisal_pre_match_depth(db: Session = Depends(get_db)):
         .filter(
             OddsSnapshot.bookmaker == "sisal",
             OddsSnapshot.derived_from.is_(None),
+            OddsSnapshot.bookmaker_country.in_(["IT", "ITALY"]),
             OddsSnapshot.playable_it.is_(True),
             OddsSnapshot.scope == "match",
             OddsSnapshot.period == "full_time",
