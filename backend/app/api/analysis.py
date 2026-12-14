@@ -84,6 +84,7 @@ def _quote_matches_fixture(row, fixtures: list[Match], now=None) -> bool:
     now_utc = _parse_utc_timestamp(now or datetime.now(timezone.utc))
     if not home or not away or not competition or kickoff is None or now_utc is None or kickoff <= now_utc:
         return False
+    matches = []
     for fixture in fixtures:
         if _canonical_competition(fixture.competition) != competition:
             continue
@@ -93,8 +94,9 @@ def _quote_matches_fixture(row, fixtures: list[Match], now=None) -> bool:
         if fixture_kickoff is None or fixture_kickoff <= now_utc:
             continue
         if abs((fixture_kickoff - kickoff).total_seconds()) <= 900:
-            return True
-    return False
+            matches.append(fixture)
+    # Duplicate fixture rows are ambiguous; fail closed rather than choosing one.
+    return len(matches) == 1
 
 
 def _walk_forward_calibration_passes(validation: dict) -> bool:
