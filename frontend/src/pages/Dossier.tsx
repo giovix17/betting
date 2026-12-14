@@ -429,8 +429,7 @@ const Dossier = () => {
         <div className="mt-4"><h2 className="section-title">Note sulla fonte</h2><p className="mt-2 text-xs leading-5 text-slate-400">{data.notice}</p><p className="mt-2 text-xs text-slate-500">La copertura varia in base alla competizione e alla partita. I dati sono descrittivi e non costituiscono pronostici, indicazioni di puntata o garanzie di accuratezza.</p></div>
       </details>
     </>}
-        </div>
-      </details>
+      </section>
   </div>;
 };
 
