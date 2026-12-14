@@ -243,7 +243,7 @@ def bet_ledger_analytics(db: Session = Depends(get_db)):
             "stake": 0.0, "profit": 0.0, "events": set(),
         })
         group["bets_settled"] += 1
-        group[row.status + "s" if row.status == "lost" else row.status + "s" if row.status == "void" else "wins"] += 1
+        group[{"won": "wins", "lost": "losses", "void": "voids"}[row.status]] += 1
         group["stake"] += float(row.stake or 0)
         group["profit"] += float(row.profit or 0)
         group["events"].add(row.event_id)
@@ -275,7 +275,8 @@ def bet_ledger_analytics(db: Session = Depends(get_db)):
         "confidence_interval_status": "available" if roi_ci else "insufficient_independent_events_requires_30",
         "yield_percent": round(net_profit / total_staked * 100.0, 4) if total_staked else None,
         "max_drawdown_currency": round(max_drawdown, 2),
-        "by_league": by_league,\n        "clv_observations": len(available_clv),
+        "by_league": by_league,
+        "clv_observations": len(available_clv),
         "clv_coverage_percent": round(len(available_clv) / len(rows) * 100.0, 2) if rows else None,
         "average_clv_percent": round(sum(available_clv) / len(available_clv), 4) if available_clv else None,
         "methodology": "ROI/yield use settled stakes only; drawdown is peak-to-trough cumulative net profit in settlement order. ROI confidence interval uses 2,000 deterministic bootstrap resamples clustered by event_id and is withheld below 30 independent events. CLV uses only a matching playable Sisal snapshot observed after placement and within 15 minutes before known kickoff.",
