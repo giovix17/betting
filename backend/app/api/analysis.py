@@ -75,13 +75,14 @@ def _canonical_competition(value: str | None) -> str | None:
     return aliases.get(key)
 
 
-def _quote_matches_fixture(row, fixtures: list[Match]) -> bool:
+def _quote_matches_fixture(row, fixtures: list[Match], now=None) -> bool:
     """Require the quote event to match a stored fixture by ordered teams, league and kickoff."""
     home = _team_key(getattr(row, "home_team", None) or "")
     away = _team_key(getattr(row, "away_team", None) or "")
     competition = _canonical_competition(getattr(row, "league", None))
     kickoff = _parse_utc_timestamp(getattr(row, "commence_time", None))
-    if not home or not away or not competition or kickoff is None:
+    now_utc = _parse_utc_timestamp(now or datetime.now(timezone.utc))
+    if not home or not away or not competition or kickoff is None or now_utc is None or kickoff <= now_utc:
         return False
     for fixture in fixtures:
         if _canonical_competition(fixture.competition) != competition:
@@ -89,7 +90,7 @@ def _quote_matches_fixture(row, fixtures: list[Match]) -> bool:
         if _team_key(fixture.home_team or "") != home or _team_key(fixture.away_team or "") != away:
             continue
         fixture_kickoff = _parse_utc_timestamp(fixture.kickoff or fixture.date)
-        if fixture_kickoff is None:
+        if fixture_kickoff is None or fixture_kickoff <= now_utc:
             continue
         if abs((fixture_kickoff - kickoff).total_seconds()) <= 900:
             return True
@@ -137,9 +138,13 @@ def value_scanner(db: Session = Depends(get_db)):
         )
         .all()
     )
+    now_utc = datetime.now(timezone.utc)
     fresh_rows = [
         row for row in fresh_rows
-        if _is_top_five_league(row.league) and _snapshot_is_current(row)
+        if _is_top_five_league(row.league)
+        and _snapshot_is_current(row)
+        and _parse_utc_timestamp(row.commence_time) is not None
+        and _parse_utc_timestamp(row.commence_time) > now_utc
     ]
     # Sisal is the only supported bookmaker by design. Count complete 1X2
     # markets (one unique HOME/DRAW/AWAY triple), not isolated quote rows.
@@ -171,14 +176,14 @@ def value_scanner(db: Session = Depends(get_db)):
         if model_run is not None and _canonical_competition(row.league) == model_run.competition
     ]
     complete_markets_for_model = _complete_sisal_market_count(model_competition_rows)
-    fixture_window_start = now - timedelta(hours=24)
+    fixture_window_start = now
     fixture_window_end = now + timedelta(days=30)
     fixtures = db.query(Match).filter(
-        Match.kickoff >= fixture_window_start,
+        Match.kickoff > fixture_window_start,
         Match.kickoff <= fixture_window_end,
     ).all()
     fixture_matched_model_rows = [
-        row for row in model_competition_rows if _quote_matches_fixture(row, fixtures)
+        row for row in model_competition_rows if _quote_matches_fixture(row, fixtures, now_utc)
     ]
     fixture_matched_markets_for_model = _complete_sisal_market_count(fixture_matched_model_rows)
 
