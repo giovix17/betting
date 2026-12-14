@@ -380,6 +380,8 @@ async def sync_openfootball_top_five_archive(
     final_year = end_year if end_year is not None else datetime.utcnow().year
     if final_year < start_year or final_year > datetime.utcnow().year:
         raise HTTPException(status_code=422, detail="end_year must be between start_year and the current year.")
+    if final_year - start_year > 14:
+        raise HTTPException(status_code=422, detail="A single archive import is limited to 15 seasons to protect the service and upstream source.")
 
     jobs = []
     for year in range(start_year, final_year + 1):
