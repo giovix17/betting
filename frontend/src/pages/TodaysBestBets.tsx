@@ -98,7 +98,7 @@ function noVigProbability(group: Quote[], quote: Quote): number | null {
   if (!required.length || !eventKey(quote) || !quote.bookmaker) return null;
 
   const sameMarket = group.filter(item =>
-    marketGroupKey(item) === marketGroupKey(quote) &&
+    item.suspension_known === true && marketGroupKey(item) === marketGroupKey(quote) &&
     typeof item.odds === 'number' && Number.isFinite(item.odds) && item.odds > 1
   );
   const byOutcome = new Map<string, Quote[]>();
@@ -283,7 +283,7 @@ const TodaysBestBets = () => {
       <div className="mt-4 space-y-3">
         {rows.map((item,index) => <article key={`${eventKey(item)}-${item.bookmaker}-${item.market}-${normalizedLine(item)}-${normalizeSelection(item.selection)}-${index}`} className="rounded-2xl border border-slate-800 bg-slate-950/60 p-4 transition hover:border-slate-600">
           <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><span className="text-[10px] font-semibold uppercase tracking-wider text-blue-300">{item.league || 'Competizione n/d'}</span><span className="pill-neutral">{marketLabel(item.market || '')}</span><span className="pill-neutral">{item.bookmaker} · osservata</span></div>
+            <div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><span className="text-[10px] font-semibold uppercase tracking-wider text-blue-300">{item.league || 'Competizione n/d'}</span><span className="pill-neutral">{marketLabel(item.market || '')}</span><span className="pill-neutral">{item.bookmaker} · osservata</span>{item.suspension_known === true ? <span className="pill-neutral">Stato sospensione noto</span> : <span className="pill-warning">Sospensione non verificata</span>}</div>
               <h3 className="mt-2 text-base font-semibold text-white">{item.event || [item.home_team,item.away_team].filter(Boolean).join(' vs ') || 'Evento non identificato'}</h3>
               <p className="mt-1 text-xs text-slate-500">{fmtTime(item.commence_time)} · {outcomeLabel(item.selection || '')}{normalizedLine(item) !== 'no-line' ? ` · Linea ${normalizedLine(item)}` : ''}</p>
             </div>
