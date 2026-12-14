@@ -106,6 +106,7 @@ def value_scanner(db: Session = Depends(get_db)):
             OddsSnapshot.scope == "match",
             OddsSnapshot.period == "full_time",
             OddsSnapshot.bookmaker == "sisal",
+            OddsSnapshot.derived_from.is_(None),
             OddsSnapshot.playable_it.is_(True),
             OddsSnapshot.odds > 1,
         )
