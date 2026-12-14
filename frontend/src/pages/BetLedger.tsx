@@ -13,6 +13,7 @@ const BetLedger = () => {
   const [market, setMarket] = useState('1x2');
   const [selection, setSelection] = useState('HOME');
   const [odds, setOdds] = useState('');
+  const [line, setLine] = useState('');
   const [stake, setStake] = useState('10');
   const [kickoff, setKickoff] = useState('');
   const [placedAt, setPlacedAt] = useState(localDateTime(new Date()));
@@ -39,13 +40,13 @@ const BetLedger = () => {
     try {
       await createBetLedgerEntry({
         event_id: eventId.trim(), event: event.trim(), league,
-        market, selection, odds: Number(odds), stake: Number(stake),
+        market, selection, line: line.trim() ? Number(line) : null, odds: Number(odds), stake: Number(stake),
         placed_at: placedAt ? new Date(placedAt).toISOString() : undefined,
         kickoff: kickoff ? new Date(kickoff).toISOString() : undefined,
         notes: notes.trim() || undefined,
       });
       setNotice('Scommessa registrata. Il CLV viene mostrato solo se esiste una rilevazione Sisal compatibile prima del calcio d’inizio.');
-      setEventId(''); setEvent(''); setOdds(''); setNotes('');
+      setEventId(''); setEvent(''); setOdds(''); setLine(''); setNotes('');
       await refresh();
     } catch (err: any) {
       setError(err?.response?.data?.detail || err?.message || 'Impossibile registrare la scommessa.');
@@ -84,7 +85,7 @@ const BetLedger = () => {
         ['Puntate chiuse', analytics?.bets_settled ?? '—'],
         ['Profitto netto', money(analytics?.net_profit)],
         ['ROI', pct(analytics?.roi_percent)],
-      ].map(([label, value]) => <div key={String(label)} className="metric-card"><span>{label}</span><strong>{value}</strong><small>Solo dati registrati e verificabili</small></div>)}
+      ].map(([label, value]) => <div key={String(label)} className="metric-card"><span>{label}</span><strong>{value}</strong><small>{label === 'ROI' && analytics?.roi_confidence_interval_95 ? 'IC 95%: ' + Number(analytics.roi_confidence_interval_95.lower_percent).toFixed(2) + '% – ' + Number(analytics.roi_confidence_interval_95.upper_percent).toFixed(2) + '%' : label === 'ROI' ? 'IC 95% non disponibile: servono 30 eventi indipendenti' : 'Solo dati registrati e verificabili'}</small></div>)}
     </section>
     <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <div className="metric-card"><span>Stake regolato</span><strong>{money(analytics?.total_staked)}</strong></div>
@@ -96,12 +97,13 @@ const BetLedger = () => {
     <form onSubmit={submit} className="panel space-y-4">
       <div><h2 className="section-title">Registra una giocata realmente piazzata</h2><p className="mt-1 text-xs text-slate-500">L’ID evento deve corrispondere all’event_id presente nell’archivio quote Sisal.</p></div>
       <div className="grid gap-3 md:grid-cols-2">
-        <label className="field-label md:col-span-2">Seleziona un evento già archiviato<select className="field-input" value={eventId} onChange={e=>{const item=archivedEvents.find(x=>x.event_id===e.target.value);if(item){setEventId(item.event_id);setEvent(item.event);setLeague(item.league || league);setKickoff(localDateTime(new Date(item.commence_time)));const first=item.selections.find((x:any)=>x.market==="1x2"||x.market==="h2h");if(first){setMarket(first.market);setSelection(first.selection);setOdds(String(first.odds));}}else{setEventId("");}}}><option value="">Scegli dall’archivio Sisal (facoltativo)</option>{archivedEvents.map(item=><option key={item.event_id} value={item.event_id}>{item.event} · {item.league} · {new Date(item.commence_time).toLocaleString("it-IT")}</option>)}</select><small className="text-xs text-slate-500">Elenco letto dal database locale: nessuna chiamata al provider.</small></label>
+        <label className="field-label md:col-span-2">Seleziona un evento già archiviato<select className="field-input" value={eventId} onChange={e=>{const item=archivedEvents.find(x=>x.event_id===e.target.value);if(item){setEventId(item.event_id);setEvent(item.event);setLeague(item.league || league);setKickoff(localDateTime(new Date(item.commence_time)));const first=item.selections.find((x:any)=>x.market==="1x2"||x.market==="h2h");if(first){setMarket(first.market);setSelection(first.selection);setOdds(String(first.odds));setLine(first.line == null ? '' : String(first.line));}}else{setEventId("");}}}><option value="">Scegli dall’archivio Sisal (facoltativo)</option>{archivedEvents.map(item=><option key={item.event_id} value={item.event_id}>{item.event} · {item.league} · {new Date(item.commence_time).toLocaleString("it-IT")}</option>)}</select><small className="text-xs text-slate-500">Elenco letto dal database locale: nessuna chiamata al provider.</small></label>
         <label className="field-label">ID evento Sisal / archivio<input required className="field-input" value={eventId} onChange={e=>setEventId(e.target.value)} placeholder="event_id"/></label>
         <label className="field-label">Partita<input required className="field-input" value={event} onChange={e=>setEvent(e.target.value)} placeholder="Inter - Juventus"/></label>
         <label className="field-label">Campionato<select className="field-input" value={league} onChange={e=>setLeague(e.target.value)}>{['Serie A','Premier League','Bundesliga','La Liga','Ligue 1'].map(x=><option key={x}>{x}</option>)}</select></label>
-        <label className="field-label">Mercato<select className="field-input" value={market} onChange={e=>{const value=e.target.value;setMarket(value);const found=selectedArchivedEvent?.selections?.find((x:any)=>x.market===value);const next=found?.selection || (value==='1x2'||value==='h2h'?'HOME':value==='over_under'||value==='totals'?'OVER 2.5':'YES');setSelection(next);if(found)setOdds(String(found.odds));}}><option value="1x2">1X2</option><option value="h2h">H2H</option><option value="over_under">Over / Under</option><option value="totals">Totals</option><option value="btts">Goal / No Goal</option></select></label>
-        <label className="field-label">Selezione<select className="field-input" value={selection} onChange={e=>{setSelection(e.target.value);applyArchivedPrice(market,e.target.value);}}>{(availableSelections.length?availableSelections.map((x:any)=>x.selection):(market==='1x2'||market==='h2h'?['HOME','DRAW','AWAY']:market==='over_under'||market==='totals'?['OVER 2.5','UNDER 2.5']:['YES','NO'])).map((x:any)=><option key={x}>{x}</option>)}</select></label>
+        <label className="field-label">Mercato<select className="field-input" value={market} onChange={e=>{const value=e.target.value;setMarket(value);const found=selectedArchivedEvent?.selections?.find((x:any)=>x.market===value);const next=found?.selection || (value==='1x2'||value==='h2h'?'HOME':value==='over_under'||value==='totals'?'OVER 2.5':'YES');setSelection(next);if(found){setOdds(String(found.odds));setLine(found.line == null ? '' : String(found.line));}}}><option value="1x2">1X2</option><option value="h2h">H2H</option><option value="over_under">Over / Under</option><option value="totals">Totals</option><option value="btts">Goal / No Goal</option></select></label>
+        <label className="field-label">Selezione<select className="field-input" value={selection} onChange={e=>{setSelection(e.target.value);applyArchivedPrice(market,e.target.value);const quote=selectedArchivedEvent?.selections?.find((x:any)=>x.market===market&&x.selection===e.target.value);if(quote)setLine(quote.line == null ? '' : String(quote.line));}}>{(availableSelections.length?availableSelections.map((x:any)=>x.selection):(market==='1x2'||market==='h2h'?['HOME','DRAW','AWAY']:market==='over_under'||market==='totals'?['OVER 2.5','UNDER 2.5']:['YES','NO'])).map((x:any)=><option key={x}>{x}</option>)}</select></label>
+        <label className="field-label">Linea (es. 2.5, se prevista)<input className="field-input" type="number" step="0.01" value={line} onChange={e=>setLine(e.target.value)} placeholder="Lascia vuoto per mercati senza linea"/></label>
         <label className="field-label">Quota effettivamente giocata<input required className="field-input" type="number" min="1.01" max="1000" step="0.01" value={odds} onChange={e=>setOdds(e.target.value)} placeholder="2.10"/></label>
         <label className="field-label">Importo puntato (€)<input required className="field-input" type="number" min="0.01" max="100000" step="0.01" value={stake} onChange={e=>setStake(e.target.value)}/></label>
         <label className="field-label">Orario effettivo della giocata<input required className="field-input" type="datetime-local" value={placedAt} onChange={e=>setPlacedAt(e.target.value)}/></label>
@@ -127,6 +129,7 @@ const BetLedger = () => {
           </div>
           {bet.status==='open' && <div className="mt-3 flex flex-wrap gap-2"><button disabled={busy} className="btn-secondary" onClick={()=>settle(bet.id,'won')}>Vinta</button><button disabled={busy} className="btn-secondary" onClick={()=>settle(bet.id,'lost')}>Persa</button><button disabled={busy} className="btn-secondary" onClick={()=>settle(bet.id,'void')}>Void / annullata</button></div>}
         </article>)}</div>}
+      {analytics?.by_league?.length > 0 && <div className="overflow-x-auto"><h3 className="mb-2 text-sm font-semibold">Risultati per campionato</h3><table className="min-w-full text-left text-xs"><thead className="text-slate-500"><tr><th className="p-2">Campionato</th><th className="p-2">Puntate</th><th className="p-2">Stake</th><th className="p-2">Profitto</th><th className="p-2">ROI</th><th className="p-2">Eventi indipendenti</th></tr></thead><tbody>{analytics.by_league.map((row:any)=><tr key={row.league} className="border-t border-slate-800"><td className="p-2">{row.league}</td><td className="p-2">{row.bets_settled}</td><td className="p-2">{money(row.stake)}</td><td className="p-2">{money(row.net_profit)}</td><td className="p-2">{pct(row.roi_percent)}</td><td className="p-2">{row.independent_events}</td></tr>)}</tbody></table></div>}
       <p className="text-xs leading-5 text-slate-500">{analytics?.methodology || 'Il ROI considera soltanto puntate regolate. Il CLV non è disponibile se manca una quota Sisal archiviata prima del calcio d’inizio.'}</p>
     </section>
   </div>;
