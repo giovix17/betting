@@ -244,10 +244,12 @@ def test_data_status_exposes_pitchapi_configuration_and_daily_budget(monkeypatch
             ProviderDailyUsage(provider="odds_aggregator", usage_date=usage_date, calls=7),
             ProviderMonthlyUsage(provider="odds_aggregator", usage_month=datetime.utcnow().strftime("%Y-%m"), calls=123),
             OddsSnapshot(event_id="direct", event="Roma - Lazio", market="1x2", selection="HOME",
-                         bookmaker="sisal", odds=2.0, source="test", fetched_at=datetime.utcnow()),
+                         bookmaker="sisal", bookmaker_country="IT", odds=2.0, source="test", fetched_at=datetime.utcnow()),
             OddsSnapshot(event_id="copied", event="Inter - Milan", market="1x2", selection="HOME",
-                         bookmaker="sisal", odds=2.0, source="test", fetched_at=datetime.utcnow(),
+                         bookmaker="sisal", bookmaker_country="IT", odds=2.0, source="test", fetched_at=datetime.utcnow(),
                          derived_from="pokerstars"),
+            OddsSnapshot(event_id="unknown-country", event="Milan - Napoli", market="1x2", selection="HOME",
+                         bookmaker="sisal", odds=2.0, source="test", fetched_at=datetime.utcnow()),
         ])
         db.commit()
         result = operations.get_data_status(db)
@@ -265,5 +267,7 @@ def test_data_status_exposes_pitchapi_configuration_and_daily_budget(monkeypatch
     assert odds_quota["shared_across_board_and_probe"] is True
     assert result["stored_data"]["odds_snapshots_sisal_direct"] == 1
     assert result["stored_data"]["odds_snapshots_sisal_derived"] == 1
+    assert result["stored_data"]["odds_snapshots_sisal_unknown_country"] == 1
     assert any("copiati da altri bookmaker" in warning for warning in result["warnings"])
+    assert any("paese di licenza IT verificato" in warning for warning in result["warnings"])
     engine.dispose()
