@@ -283,6 +283,51 @@ def get_odds_analytics_overview(
     }
 
 
+@router.get("/archive-coverage")
+def get_sisal_archive_coverage(db: Session = Depends(get_db)):
+    """Report only observed Sisal quote history; never infer opening/closing prices."""
+    rows = (
+        db.query(OddsSnapshot)
+        .filter(OddsSnapshot.bookmaker == "sisal")
+        .order_by(OddsSnapshot.fetched_at.asc())
+        .limit(50000)
+        .all()
+    )
+    rows = [row for row in rows if _is_top_five_league(row.league)]
+    by_league = defaultdict(list)
+    by_series = defaultdict(list)
+    for row in rows:
+        by_league[str(row.league or "unknown")].append(row)
+        by_series[(str(row.league or "unknown"), row.event_id, row.market, row.selection)].append(row)
+
+    leagues = []
+    for league, observations in sorted(by_league.items()):
+        series = [items for key, items in by_series.items() if key[0] == league]
+        repeated_series = sum(1 for items in series if len(items) >= 2)
+        events = {row.event_id for row in observations}
+        leagues.append({
+            "league": league,
+            "quotes_observed": len(observations),
+            "events_observed": len(events),
+            "markets_observed": len({row.market for row in observations}),
+            "selections_observed": len(series),
+            "series_with_multiple_observations": repeated_series,
+            "first_observation_at": min((row.fetched_at for row in observations if row.fetched_at), default=None).isoformat() if observations else None,
+            "last_observation_at": max((row.fetched_at for row in observations if row.fetched_at), default=None).isoformat() if observations else None,
+            "status": "history_available" if repeated_series else "single_observation_only" if observations else "no_data",
+        })
+
+    return {
+        "bookmaker": "sisal",
+        "quotes_observed": len(rows),
+        "events_observed": len({row.event_id for row in rows}),
+        "series_with_multiple_observations": sum(item["series_with_multiple_observations"] for item in leagues),
+        "leagues": leagues,
+        "limit_applied": 50000,
+        "methodology": "Conteggi basati esclusivamente sugli snapshot Sisal salvati. Una serie con più osservazioni consente di misurare movimenti osservati; non dimostra che la prima quota sia l apertura del mercato né che l ultima sia la quota di chiusura.",
+    }
+
+
 @router.get("/board")
 def get_sisal_odds_board(
     league: str | None = Query(default=None, max_length=100),
