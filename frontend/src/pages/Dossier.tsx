@@ -170,7 +170,7 @@ function EvidenceSummary({data,homeName,awayName}:{data:Dossier;homeName:string;
 function FormationBoard({team}:{team:any}){
   const players=Array.isArray(team?.startXI)?team.startXI:[];
   const formation=String(team?.formation??'').trim();
-  const parsed=formation.match(/^\\d+(?:-\\d+)*$/)?formation.split('-').map(Number):[];
+  const parsed=formation.match(/^\d+(?:-\\d+)*$/)?formation.split('-').map(Number):[];
   const lineCounts=parsed.length&&parsed.every((n:number)=>Number.isInteger(n)&&n>0)&&parsed.reduce((a:number,b:number)=>a+b,0)===10?parsed:[];
   // PitchAPI coordinates are normalized 0–1. Its starter position_id is a grid slot, not a role.
   const coordinatePairs: [number,number][] = players.map((p:any): [number,number] => [Number(p.pitch_x),Number(p.pitch_y)]);
