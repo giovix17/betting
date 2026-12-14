@@ -5,7 +5,7 @@ silently treated as a bet, and CLV is computed only from a real stored pre-kicko
 Sisal observation for the same event, market, selection and line within the final 15 minutes after placement.
 """
 from datetime import datetime, timedelta, timezone
-from typing import Literal
+from typing import Literal\nimport random
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -190,6 +190,7 @@ def settle_bet(bet_id: int, payload: BetSettlement, db: Session = Depends(get_db
 def bet_ledger_analytics(db: Session = Depends(get_db)):
     rows = db.query(BetPlacement).order_by(BetPlacement.placed_at.asc()).limit(5000).all()
     settled = [row for row in rows if row.status in {"won", "lost", "void"} and row.profit is not None]
+    settled.sort(key=lambda row: row.settled_at or row.placed_at)
     total_staked = sum(float(row.stake) for row in settled)
     net_profit = sum(float(row.profit) for row in settled)
     wins = sum(1 for row in settled if row.status == "won")
@@ -202,6 +203,34 @@ def bet_ledger_analytics(db: Session = Depends(get_db)):
         cumulative += float(row.profit or 0)
         peak = max(peak, cumulative)
         max_drawdown = max(max_drawdown, peak - cumulative)
+
+    # Cluster bootstrap by event, not by individual selection, to reduce the
+    # false precision caused by multiple bets on the same match.
+    event_clusters = {}
+    for row in settled:
+        cluster = event_clusters.setdefault(row.event_id, [0.0, 0.0])
+        cluster[0] += float(row.profit or 0)
+        cluster[1] += float(row.stake or 0)
+    roi_ci = None
+    if len(event_clusters) >= 30:
+        clusters = list(event_clusters.values())
+        rng = random.Random(20261214)
+        bootstrap_rois = []
+        for _ in range(2000):
+            sample = [clusters[rng.randrange(len(clusters))] for _ in range(len(clusters))]
+            sampled_profit = sum(item[0] for item in sample)
+            sampled_stake = sum(item[1] for item in sample)
+            if sampled_stake > 0:
+                bootstrap_rois.append(sampled_profit / sampled_stake * 100.0)
+        bootstrap_rois.sort()
+        if bootstrap_rois:
+            roi_ci = {
+                "level": 0.95,
+                "lower_percent": round(bootstrap_rois[int(0.025 * (len(bootstrap_rois) - 1))], 4),
+                "upper_percent": round(bootstrap_rois[int(0.975 * (len(bootstrap_rois) - 1))], 4),
+                "method": "2000 deterministic bootstrap resamples clustered by event_id",
+                "independent_events": len(event_clusters),
+            }
     clv_rows = [_clv_for_bet(db, row) for row in rows if row.kickoff]
     available_clv = [item["clv_percent"] for item in clv_rows if item.get("available")]
     return {
@@ -213,11 +242,11 @@ def bet_ledger_analytics(db: Session = Depends(get_db)):
         "voids": voids,
         "total_staked": round(total_staked, 2),
         "net_profit": round(net_profit, 2),
-        "roi_percent": round(net_profit / total_staked * 100.0, 4) if total_staked else None,
+        "roi_percent": round(net_profit / total_staked * 100.0, 4) if total_staked else None,\n        "roi_confidence_interval_95": roi_ci,\n        "confidence_interval_status": "available" if roi_ci else "insufficient_independent_events_requires_30",
         "yield_percent": round(net_profit / total_staked * 100.0, 4) if total_staked else None,
         "max_drawdown_currency": round(max_drawdown, 2),
         "clv_observations": len(available_clv),
         "clv_coverage_percent": round(len(available_clv) / len(rows) * 100.0, 2) if rows else None,
         "average_clv_percent": round(sum(available_clv) / len(available_clv), 4) if available_clv else None,
-        "methodology": "ROI/yield use settled stakes only; drawdown is peak-to-trough cumulative net profit in settlement order. CLV uses only a matching stored Sisal snapshot before known kickoff. No confidence interval is reported until sample size and dependence handling are implemented.",
+        "methodology": "ROI/yield use settled stakes only; drawdown is peak-to-trough cumulative net profit in settlement order. ROI confidence interval uses 2,000 deterministic bootstrap resamples clustered by event_id and is withheld below 30 independent events. CLV uses only a matching playable Sisal snapshot observed after placement and within 15 minutes before known kickoff.",
     }
