@@ -104,18 +104,14 @@ def test_sisal_only_scanner_counts_latest_coherent_snapshots_not_multiple_books(
         SimpleNamespace(event_id="e1", market="1x2", line=None, selection="HOME", fetched_at=now),
         SimpleNamespace(event_id="e1", market="1x2", line=None, selection="DRAW", fetched_at=now + timedelta(seconds=30)),
         SimpleNamespace(event_id="e1", market="1x2", line=None, selection="AWAY", fetched_at=now + timedelta(seconds=60)),
-        # A later recorded price for HOME is normal line movement; use the latest.
         SimpleNamespace(event_id="e1", market="1x2", line=None, selection="HOME", fetched_at=now + timedelta(seconds=90)),
-        # Incomplete event must not count.
         SimpleNamespace(event_id="e2", market="1x2", line=None, selection="HOME", fetched_at=now),
         SimpleNamespace(event_id="e2", market="1x2", line=None, selection="DRAW", fetched_at=now),
-        # A time-incoherent triple must not count.
         SimpleNamespace(event_id="e3", market="1x2", line=None, selection="HOME", fetched_at=now),
         SimpleNamespace(event_id="e3", market="1x2", line=None, selection="X", fetched_at=now + timedelta(minutes=8)),
         SimpleNamespace(event_id="e3", market="1x2", line=None, selection="2", fetched_at=now + timedelta(minutes=9)),
     ]
     assert _complete_sisal_market_count(rows) == 1
-
 
 def test_walk_forward_calibration_gate_requires_multiple_folds_and_beats_baseline():
     from app.api.analysis import _walk_forward_calibration_passes
