@@ -398,7 +398,7 @@ const Dossier = () => {
           <p className="mt-2 text-[11px] text-slate-500">Questi collegamenti consentono la consultazione manuale. Non vengono importati valori xG da endpoint non ufficiali o da servizi con API a pagamento.</p>
         </div>
         {data.editorial_research?.warning && <p className="text-xs text-amber-300">{data.editorial_research.warning}</p>}
-        <p className="text-[11px] text-slate-500">{data.editorial_research?.note ?? 'Fonti esterne da verificare prima di considerare un'informazione attendibile.'}</p>
+        <p className="text-[11px] text-slate-500">{data.editorial_research?.note ?? "Fonti esterne da verificare prima di considerare un'informazione attendibile."}</p>
       </section>
       <section className="panel space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="eyebrow">Contesto partita</p><h2 className="section-title mt-1">Dettagli dell'incontro</h2></div><span className="pill-neutral">Fonte: {data.source ?? 'n/d'}</span></div>
