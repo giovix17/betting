@@ -10,6 +10,7 @@ def _quote(event_id, selection, updated_at, *, scope="match", period="full_time"
         market="1x2",
         line=None,
         bookmaker="sisal",
+        odds=2.0,
         scope=scope,
         period=period,
         selection=selection,
