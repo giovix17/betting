@@ -20,7 +20,12 @@ type Dossier = {
   fallback?: { active?: boolean; provider?: string; reason?: string; coverage?: string };
 };
 
-const dateTime = (value?: string) => value ? new Date(value).toLocaleString('it-IT', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Rome' }) : 'Orario n/d';
+const dateTime = (value?: string) => {
+  if (!value) return 'Orario n/d';
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? 'Orario non valido'
+    : parsed.toLocaleString('it-IT', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Rome' });
+};
 
 function StatGrid({ title, data }: { title: string; data: any }) {
   if (!data || typeof data !== 'object') return <div className="text-sm text-slate-500">Statistiche non disponibili per questa squadra.</div>;
@@ -162,14 +167,21 @@ function SourceRegister({data}:{data:Dossier}){
   const keys=Object.keys(labels);
   const available=keys.filter(key=>data.coverage?.[key]===true||(key==='injuries'&&data.injuries?.status==='no_records_returned')).length;
   const percent=Math.round(available/keys.length*100);
-  const ageMinutes=data.fetched_at?Math.max(0,(Date.now()-new Date(data.fetched_at).getTime())/60000):null;
-  const freshness=ageMinutes===null?'Orario non disponibile':ageMinutes<15?'Acquisizione recente':ageMinutes<360?'Dati in cache':'Dati da aggiornare';
+  const fetchedAtMs = data.fetched_at ? new Date(data.fetched_at).getTime() : null;
+  const ageMinutes = fetchedAtMs !== null && Number.isFinite(fetchedAtMs) ? (Date.now() - fetchedAtMs) / 60000 : null;
+  const freshness = ageMinutes === null ? 'Timestamp non disponibile'
+    : ageMinutes < -5 ? 'Timestamp futuro · anomalia'
+    : ageMinutes < 15 ? 'Acquisizione recente'
+    : ageMinutes < 360 ? 'Dati in cache' : 'Dati da aggiornare';
+  const fetchedAtLabel = fetchedAtMs !== null && Number.isFinite(fetchedAtMs)
+    ? new Date(fetchedAtMs).toLocaleString('it-IT', { timeZone: 'Europe/Rome' })
+    : 'Timestamp assente o non valido';
   const coverageLabel=percent>=80?'Ampia':percent>=50?'Parziale':'Limitata';
   return <section className="panel space-y-3">
     <div><p className="eyebrow">Trasparenza</p><h2 className="section-title mt-1">Registro fonti e qualità informativa</h2><p className="mt-1 text-xs text-slate-500">Misura la presenza delle sezioni informative, non l'accuratezza del pronostico né la probabilità di vincita.</p></div>
     <div className="grid gap-3 sm:grid-cols-3">
       <div className="metric-card"><span>Copertura informativa</span><strong>{available}/{keys.length} · {percent}%</strong><small>{coverageLabel}</small></div>
-      <div className="metric-card"><span>Aggiornamento</span><strong className="text-base">{freshness}</strong><small>{data.fetched_at?new Date(data.fetched_at).toLocaleString('it-IT',{timeZone:'Europe/Rome'}):'Timestamp assente'}</small></div>
+      <div className="metric-card"><span>Aggiornamento</span><strong className="text-base">{freshness}</strong><small>{fetchedAtLabel}</small></div>
       <div className="metric-card"><span>Fonte principale</span><strong className="text-base">{data.source??'Non identificata'}</strong><small>{data.cache_hit?'Risposta da cache':'Richiesta al provider'}</small></div>
     </div>
     <div className="h-2 overflow-hidden rounded-full bg-slate-800"><div className="h-full rounded-full bg-cyan-500" style={{width:percent+'%'}}/></div>
@@ -345,7 +357,7 @@ const Dossier = () => {
           <strong className="text-slate-200">Come leggere il dato:</strong> una sezione assente non viene stimata. “Indisponibili” assente non significa rosa completa; formazioni assenti non sono sostituite da probabili formazioni inventate. xG non è attualmente fornito da questa integrazione.
         </div>
         {(data.coverage?.warnings ?? []).length > 0 && <details className="rounded-lg border border-amber-900/50 bg-amber-950/10 p-3"><summary className="cursor-pointer text-xs font-semibold text-amber-300">Dettagli sulle sezioni mancanti ({data.coverage!.warnings!.length})</summary><ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-amber-200">{data.coverage!.warnings!.map((warning:string,index:number) => <li key={index}>{warning}</li>)}</ul></details>}
-        <p className="text-[11px] text-slate-500">Fonte: {data.source ?? 'n/d'} · {data.cache_hit ? 'Risposta da cache' : 'Risposta appena acquisita'} · aggiornato {data.fetched_at ? new Date(data.fetched_at).toLocaleString('it-IT') : 'n/d'}.</p>
+        <p className="text-[11px] text-slate-500">Fonte: {data.source ?? 'n/d'} · {data.cache_hit ? 'Risposta da cache' : 'Risposta appena acquisita'} · aggiornato {dateTime(data.fetched_at)}.</p>
       </section>
 
       <section className="panel space-y-4">

@@ -36,8 +36,12 @@ type Analytics = {
   demo?: boolean;
 };
 
-const percent = (value: number) => (value * 100).toLocaleString('it-IT', { maximumFractionDigits: 2 }) + '%';
-const dateTime = (value?: string | null) => value ? new Date(value).toLocaleString('it-IT', { dateStyle: 'medium', timeStyle: 'short' }) : 'n/d';
+const percent = (value: number) => Number.isFinite(value) ? (value * 100).toLocaleString('it-IT', { maximumFractionDigits: 2 }) + '%' : 'n/d';
+const dateTime = (value?: string | null) => {
+  if (!value) return 'n/d';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? 'Timestamp non valido' : date.toLocaleString('it-IT', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Rome' });
+};
 
 const MarketLab = () => {
   const [data, setData] = useState<Analytics>({});
@@ -69,12 +73,29 @@ const MarketLab = () => {
     [data.markets],
   );
   const visible = useMemo(() => (data.markets ?? []).filter(row => {
+    const selections = row.selections;
+    const complete = Boolean(row.event_id && row.event)
+      && row.average_overround != null && Number.isFinite(row.average_overround)
+      && row.minimum_overround != null && Number.isFinite(row.minimum_overround)
+      && row.maximum_overround != null && Number.isFinite(row.maximum_overround)
+      && selections
+      && (['HOME', 'DRAW', 'AWAY'] as const).every(key =>
+        Number.isFinite(selections[key]?.best_odds) && Number(selections[key]?.best_odds) > 1
+        && selections[key]?.mean_fair_probability != null
+        && Number.isFinite(selections[key]?.mean_fair_probability)
+        && Number(selections[key]?.mean_fair_probability) >= 0
+        && Number(selections[key]?.mean_fair_probability) <= 1
+      );
+    if (!complete) return false;
     const searchable = `${row.event} ${row.league ?? ''} ${row.event_id}`.toLowerCase();
     return searchable.includes(query.toLowerCase())
       && (league === 'ALL' || row.league === league)
       ;
-  }).sort((a, b) => sort === 'event' ? a.event.localeCompare(b.event)
-    : a.average_overround - b.average_overround), [data.markets, query, league, sort]);
+  }).sort((a, b) => {
+    if (sort === 'event') return a.event.localeCompare(b.event);
+    const left = Number(a.average_overround), right = Number(b.average_overround);
+    return (Number.isFinite(left) ? left : Number.POSITIVE_INFINITY) - (Number.isFinite(right) ? right : Number.POSITIVE_INFINITY);
+  }), [data.markets, query, league, sort]);
 
   const exportCsv = () => {
     const headers = ['evento', 'competizione', 'mercato_completo_sisal', 'overround_pct', 'esito', 'probabilita_no_vig_pct', 'quota_sisal'];
@@ -95,7 +116,7 @@ const MarketLab = () => {
     document.body.appendChild(link);
     link.click();
     link.remove();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const averageMargin = visible.length

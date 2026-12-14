@@ -16,12 +16,19 @@ type MatchItem = {
 };
 
 const ITALY_TZ = 'Europe/Rome';
-const formatDay = (value?: string) => value
-  ? new Intl.DateTimeFormat('it-IT', { weekday: 'long', day: '2-digit', month: 'long', timeZone: ITALY_TZ }).format(new Date(value))
-  : 'Data non disponibile';
-const formatKickoff = (value?: string) => value
-  ? new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit', timeZone: ITALY_TZ }).format(new Date(value))
-  : 'Orario n/d';
+const validDate = (value?: string) => {
+  if (!value) return null;
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+};
+const formatDay = (value?: string) => {
+  const parsed = validDate(value);
+  return parsed ? new Intl.DateTimeFormat('it-IT', { weekday: 'long', day: '2-digit', month: 'long', timeZone: ITALY_TZ }).format(parsed) : 'Data non disponibile';
+};
+const formatKickoff = (value?: string) => {
+  const parsed = validDate(value);
+  return parsed ? new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit', timeZone: ITALY_TZ }).format(parsed) : 'Orario n/d';
+};
 const statusLabel = (status?: string) => {
   const key = (status ?? '').toUpperCase();
   if (['FINISHED', 'AWARDED'].includes(key)) return 'Terminata';
@@ -39,7 +46,7 @@ const exportMatchesCsv = (matches: MatchItem[]) => {
     return `"${safe.replace(/"/g, '""')}"`;
   };
   const rows = matches.map(match => [
-    match.kickoff ? new Date(match.kickoff).toLocaleString('it-IT', { timeZone: ITALY_TZ }) : '',
+    validDate(match.kickoff) ? validDate(match.kickoff)!.toLocaleString('it-IT', { timeZone: ITALY_TZ }) : '',
     match.competition ?? '', match.home_team, match.away_team, statusLabel(match.status), match.matchday ?? '',
   ].map(escapeCsv).join(';'));
   const csv = '\uFEFF' + [columns.map(escapeCsv).join(';'), ...rows].join('\r\n');
@@ -57,9 +64,15 @@ const Matches = () => {
   const [competition, setCompetition] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [favoriteOnly, setFavoriteOnly] = useState(false);
-  const [favoriteIds, setFavoriteIds] = useState<number[]>(() => { try { return JSON.parse(window.localStorage.getItem('betting_favorite_matches') || '[]'); } catch { return []; } });
+  const [favoriteIds, setFavoriteIds] = useState<number[]>(() => {
+    try {
+      const parsed: unknown = JSON.parse(window.localStorage.getItem('betting_favorite_matches') || '[]');
+      return Array.isArray(parsed) ? parsed.filter((value): value is number => Number.isSafeInteger(value) && value > 0) : [];
+    } catch { return []; }
+  });
   const [loadingMatches, setLoadingMatches] = useState(false);
   const [calendarError, setCalendarError] = useState('');
+  const [calendarStale, setCalendarStale] = useState(false);
   const [calendarMeta, setCalendarMeta] = useState<{ date_from?: string; date_to?: string; source?: string; coverage_note?: string; diagnostics?: any }>({});
   const [lastRefresh, setLastRefresh] = useState('');
   const [standingsCode, setStandingsCode] = useState('');
@@ -75,12 +88,13 @@ const Matches = () => {
       const items = (response.data.items ?? []) as MatchItem[];
       setMatches(items);
       setCalendarMeta(response.data);
+      setCalendarStale(response.data?.is_stale === true || response.data?.data_mode === 'STALE_CACHE');
+      setLastRefresh(new Date().toLocaleTimeString('it-IT', { timeZone: ITALY_TZ }));
     } catch (error: any) {
-      setMatches([]);
-      setCalendarError(error?.response?.data?.detail ?? error?.message ?? 'Calendario non raggiungibile.');
+      setCalendarStale(true);
+      setCalendarError(error?.response?.data?.detail ?? error?.message ?? 'Calendario non raggiungibile. I dati precedenti restano visibili se disponibili.');
     } finally {
       setLoadingMatches(false);
-      setLastRefresh(new Date().toLocaleTimeString('it-IT'));
     }
   }, [days]);
 
@@ -154,6 +168,7 @@ const Matches = () => {
     </section>
 
     {calendarError && <div role="alert" className="rounded-xl border border-amber-800/70 bg-amber-950/30 p-4 text-sm text-amber-200">{calendarError}</div>}
+    {calendarStale && matches.length > 0 && <div role="status" className="rounded-xl border border-amber-900/50 bg-amber-950/20 px-4 py-3 text-xs text-amber-200">Stai visualizzando l’ultima copia disponibile del calendario. Ricontrolla orari e stato delle partite prima di usarli.</div>}
 
     <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-4 sm:p-5">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">

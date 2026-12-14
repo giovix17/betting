@@ -2,8 +2,14 @@ import React, { FormEvent, useCallback, useEffect, useState } from 'react';
 import { createBetLedgerEntry, getBetLedger, getBetLedgerAnalytics, getArchivedSisalEvents, settleBetLedgerEntry } from '../services/api';
 
 const localDateTime = (date: Date) => {
+  if (!Number.isFinite(date.getTime())) return '';
   const offset = date.getTimezoneOffset();
   return new Date(date.getTime() - offset * 60000).toISOString().slice(0, 16);
+};
+const formatArchiveDate = (value?: string) => {
+  if (!value) return 'Orario n/d';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? 'Orario non valido' : date.toLocaleString('it-IT', { timeZone: 'Europe/Rome' });
 };
 
 const BetLedger = () => {
@@ -22,20 +28,48 @@ const BetLedger = () => {
   const [archivedEvents, setArchivedEvents] = useState<any[]>([]);
   const [analytics, setAnalytics] = useState<any>(null);
   const [busy, setBusy] = useState(false);
+  const [loadingLedger, setLoadingLedger] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [partialWarnings, setPartialWarnings] = useState<string[]>([]);
 
   const refresh = useCallback(async () => {
-    const [bets, stats, archive] = await Promise.all([getBetLedger(undefined, 200), getBetLedgerAnalytics(), getArchivedSisalEvents(undefined, 100)]);
-    setItems(bets.data.items || []);
-    setAnalytics(stats.data);
-    setArchivedEvents(archive.data.items || []);
+    setLoadingLedger(true);
+    const results = await Promise.allSettled([
+      getBetLedger(undefined, 200),
+      getBetLedgerAnalytics(),
+      getArchivedSisalEvents(undefined, 100),
+    ]);
+    const failures: string[] = [];
+    const labels = ['storico delle giocate', 'metriche di performance', 'archivio quote Sisal'];
+    results.forEach((result, index) => {
+      if (result.status === 'fulfilled') {
+        if (index === 0) setItems(result.value.data.items || []);
+        if (index === 1) setAnalytics(result.value.data);
+        if (index === 2) setArchivedEvents(result.value.data.items || []);
+      } else {
+        const status = result.reason?.response?.status;
+        failures.push(labels[index] + (status ? ' (HTTP ' + status + ')' : ' (non raggiungibile)'));
+      }
+    });
+    setPartialWarnings(failures);
+    setLoadingLedger(false);
   }, []);
 
-  useEffect(() => { refresh().catch((err) => setError(err?.response?.data?.detail || 'Registro non disponibile.')); }, [refresh]);
+  useEffect(() => { void refresh(); }, [refresh]);
+
+  const validOdds = Number.isFinite(Number(odds)) && Number(odds) > 1 && Number(odds) <= 1000;
+  const validStake = Number.isFinite(Number(stake)) && Number(stake) > 0 && Number(stake) <= 100000;
+  const validLine = !line.trim() || Number.isFinite(Number(line));
+  const validPlacedAt = !placedAt || Number.isFinite(new Date(placedAt).getTime());
+  const validKickoff = !kickoff || Number.isFinite(new Date(kickoff).getTime());
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (!validOdds || !validStake || !validLine || !validPlacedAt || !validKickoff) {
+      setError('Controlla quota, importo, linea e date: i valori devono essere numerici e validi.');
+      return;
+    }
     setBusy(true); setError(''); setNotice('');
     try {
       await createBetLedgerEntry({
@@ -61,14 +95,33 @@ const BetLedger = () => {
   };
 
   const money = (v: any) => v == null ? '—' : Number(v).toFixed(2) + ' €';
-  const pct = (v: any) => v == null ? '—' : Number(v).toFixed(2) + '%';
+  const pct = (v: any) => v == null || !Number.isFinite(Number(v)) ? '—' : Number(v).toFixed(2) + '%';
   const selectedArchivedEvent = archivedEvents.find(item => item.event_id === eventId);
-  const availableSelections = selectedArchivedEvent?.selections?.filter((item:any) => item.market === market) || [];
-  const applyArchivedPrice = (marketValue: string, selectionValue: string) => {
-    const quote = selectedArchivedEvent?.selections?.find((item:any) => item.market === marketValue && item.selection === selectionValue);
-    if (quote) setOdds(String(quote.odds));
+  const selectArchivedEvent = (value: string) => {
+    const item = archivedEvents.find(candidate => candidate.event_id === value);
+    setEventId(value);
+    setOdds('');
+    setLine('');
+    if (!item) {
+      setEvent('');
+      setKickoff('');
+      return;
+    }
+    setEvent(item.event ?? '');
+    setLeague(item.league || league);
+    setKickoff(item.commence_time && Number.isFinite(new Date(item.commence_time).getTime()) ? localDateTime(new Date(item.commence_time)) : '');
+    const first = item.selections?.find((quote: any) => quote.market === '1x2' || quote.market === 'h2h');
+    if (first) {
+      setMarket(first.market);
+      setSelection(first.selection);
+      setOdds(String(first.odds));
+      setLine(first.line == null ? '' : String(first.line));
+    } else {
+      setMarket('1x2');
+      setSelection('HOME');
+    }
   };
-
+  const availableSelections = selectedArchivedEvent?.selections?.filter((item:any) => item.market === market) || [];
   return <div className="space-y-6">
     <header>
       <p className="eyebrow">Performance reale · dati inseriti dall’utente</p>
@@ -77,6 +130,8 @@ const BetLedger = () => {
     </header>
 
     {error && <div role="alert" className="notice-warning">{error}</div>}
+    {partialWarnings.length > 0 && <div role="status" className="notice-warning">Alcune sezioni del registro non sono disponibili: {partialWarnings.join('; ')}. Le altre informazioni restano consultabili.</div>}
+    {!archivedEvents.length && <div role="status" className="rounded-xl border border-slate-800 bg-slate-900/50 p-3 text-xs text-slate-400">Archivio quote non disponibile o vuoto. Puoi comunque registrare una giocata reale inserendo manualmente evento e ID nella sezione avanzata.</div>}
     {notice && <div role="status" className="notice-success">{notice}</div>}
 
     <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -85,7 +140,7 @@ const BetLedger = () => {
         ['Puntate chiuse', analytics?.bets_settled ?? '—'],
         ['Profitto netto', money(analytics?.net_profit)],
         ['ROI', pct(analytics?.roi_percent)],
-      ].map(([label, value]) => <div key={String(label)} className="metric-card"><span>{label}</span><strong>{value}</strong><small>{label === 'ROI' && analytics?.roi_confidence_interval_95 ? 'IC 95%: ' + Number(analytics.roi_confidence_interval_95.lower_percent).toFixed(2) + '% – ' + Number(analytics.roi_confidence_interval_95.upper_percent).toFixed(2) + '%' : label === 'ROI' ? 'IC 95% non disponibile: servono 30 eventi indipendenti' : 'Solo dati registrati e verificabili'}</small></div>)}
+      ].map(([label, value]) => <div key={String(label)} className="metric-card"><span>{label}</span><strong>{value}</strong><small>{label === 'ROI' && analytics?.roi_confidence_interval_95?.lower_percent != null && analytics?.roi_confidence_interval_95?.upper_percent != null && Number.isFinite(Number(analytics.roi_confidence_interval_95.lower_percent)) && Number.isFinite(Number(analytics.roi_confidence_interval_95.upper_percent)) ? 'IC 95%: ' + Number(analytics.roi_confidence_interval_95.lower_percent).toFixed(2) + '% – ' + Number(analytics.roi_confidence_interval_95.upper_percent).toFixed(2) + '%' : label === 'ROI' ? 'IC 95% non disponibile: servono 30 eventi indipendenti' : 'Solo dati registrati e verificabili'}</small></div>)}
     </section>
     <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <div className="metric-card"><span>Stake regolato</span><strong>{money(analytics?.total_staked)}</strong></div>
@@ -97,10 +152,10 @@ const BetLedger = () => {
     <form onSubmit={submit} className="panel space-y-4">
       <div><h2 className="section-title">Registra una giocata realmente piazzata</h2><p className="mt-1 text-xs text-slate-500">Seleziona una partita dall’archivio per compilare i dati automaticamente. Per eventi non archiviati, apri l’inserimento manuale.</p></div>
       <div className="space-y-4">
-        <label className="field-label">Partita dall’archivio Sisal<select className="field-input" value={eventId} onChange={e=>{const item=archivedEvents.find(x=>x.event_id===e.target.value);if(item){setEventId(item.event_id);setEvent(item.event);setLeague(item.league || league);setKickoff(localDateTime(new Date(item.commence_time)));const first=item.selections.find((x:any)=>x.market==="1x2"||x.market==="h2h");if(first){setMarket(first.market);setSelection(first.selection);setOdds(String(first.odds));setLine(first.line == null ? '' : String(first.line));}}else{setEventId("");setEvent("");}}}><option value="">Seleziona una partita già archiviata</option>{archivedEvents.map(item=><option key={item.event_id} value={item.event_id}>{item.event} · {item.league} · {new Date(item.commence_time).toLocaleString("it-IT")}</option>)}</select><small className="text-xs text-slate-500">Selezionando una partita vengono compilati evento, campionato e calcio d’inizio senza nuove chiamate API.</small></label>
+        <label className="field-label">Partita dall’archivio Sisal<select aria-label="Partita dall’archivio Sisal" className="field-input" value={eventId} onChange={e=>selectArchivedEvent(e.target.value)}><option value="">Seleziona una partita già archiviata</option>{archivedEvents.map(item=><option key={item.event_id} value={item.event_id}>{item.event} · {item.league} · {formatArchiveDate(item.commence_time)}</option>)}</select><small className="text-xs text-slate-500">Selezionando una partita vengono compilati evento, campionato e calcio d’inizio senza nuove chiamate API.</small></label>
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="field-label">Mercato<select className="field-input" value={market} onChange={e=>{const value=e.target.value;setMarket(value);const found=selectedArchivedEvent?.selections?.find((x:any)=>x.market===value);const next=found?.selection || (value==='1x2'||value==='h2h'?'HOME':value==='over_under'||value==='totals'?'OVER 2.5':'YES');setSelection(next);if(found){setOdds(String(found.odds));setLine(found.line == null ? '' : String(found.line));}}}><option value="1x2">1X2</option><option value="h2h">H2H</option><option value="over_under">Over / Under</option><option value="totals">Totals</option><option value="btts">Goal / No Goal</option></select></label>
-          <label className="field-label">Esito<select className="field-input" value={selection} onChange={e=>{setSelection(e.target.value);applyArchivedPrice(market,e.target.value);const quote=selectedArchivedEvent?.selections?.find((x:any)=>x.market===market&&x.selection===e.target.value);if(quote)setLine(quote.line == null ? '' : String(quote.line));}}>{(availableSelections.length?availableSelections.map((x:any)=>x.selection):(market==='1x2'||market==='h2h'?['HOME','DRAW','AWAY']:market==='over_under'||market==='totals'?['OVER 2.5','UNDER 2.5']:['YES','NO'])).map((x:any)=><option key={x}>{x}</option>)}</select></label>
+          <label className="field-label">Mercato<select className="field-input" value={market} onChange={e=>{const value=e.target.value;setMarket(value);const found=selectedArchivedEvent?.selections?.find((x:any)=>x.market===value);const next=found?.selection || (value==='1x2'||value==='h2h'?'HOME':value==='over_under'||value==='totals'?'OVER 2.5':'YES');setSelection(next);setOdds(found ? String(found.odds) : '');setLine(found?.line == null ? '' : String(found.line));}}> <option value="1x2">1X2</option><option value="h2h">H2H</option><option value="over_under">Over / Under</option><option value="totals">Totals</option><option value="btts">Goal / No Goal</option></select></label>
+          <label className="field-label">Esito<select className="field-input" value={selection} onChange={e=>{const value=e.target.value;setSelection(value);const quote=selectedArchivedEvent?.selections?.find((x:any)=>x.market===market&&x.selection===value);if(quote){setOdds(String(quote.odds));setLine(quote.line == null ? '' : String(quote.line));}else if(selectedArchivedEvent){setOdds('');setLine('');}}}>{(availableSelections.length?availableSelections.map((x:any)=>x.selection):(market==='1x2'||market==='h2h'?['HOME','DRAW','AWAY']:market==='over_under'||market==='totals'?['OVER 2.5','UNDER 2.5']:['YES','NO'])).map((x:any)=><option key={x}>{x}</option>)}</select></label>
           <label className="field-label">Quota realmente giocata<input required className="field-input" type="number" min="1.01" max="1000" step="0.01" value={odds} onChange={e=>setOdds(e.target.value)} placeholder="2.10"/></label>
           <label className="field-label">Importo puntato (€)<input required className="field-input" type="number" min="0.01" max="100000" step="0.01" value={stake} onChange={e=>setStake(e.target.value)}/></label>
         </div>
@@ -118,12 +173,14 @@ const BetLedger = () => {
           <p className="mt-2 text-xs text-slate-500">Per registrare una giocata non presente nell’archivio, inserisci manualmente ID evento e nome partita. Il record deve restare riconciliabile con un evento reale.</p>
         </details>
       </div>
-      <button className="btn-primary" type="submit" disabled={busy || !eventId.trim() || !event.trim() || !(Number(odds)>1) || !(Number(stake)>0)}>{busy?'Salvataggio…':'Registra giocata'}</button>
+      <button className="btn-primary" type="submit" disabled={busy || !eventId.trim() || !event.trim() || !validOdds || !validStake || !validLine || !validPlacedAt || !validKickoff}>{busy?'Salvataggio…':'Registra giocata'}</button>
     </form>
 
     <section className="panel space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="section-title">Storico puntate</h2><button className="btn-secondary" disabled={busy} onClick={()=>refresh().catch(()=>setError('Aggiornamento non riuscito.'))}>Aggiorna</button></div>
-      {!items.length ? <div className="empty-state">Nessuna puntata registrata. Inserisci una giocata reale per iniziare a costruire uno storico personale.</div> :
+      {loadingLedger ? <div className="empty-state">Caricamento dello storico delle giocate…</div>
+        : partialWarnings.some(message => message.startsWith('storico delle giocate')) ? <div className="empty-state">Storico non disponibile in questo momento. I dati precedenti, se presenti, restano conservati; riprova ad aggiornare.</div>
+        : !items.length ? <div className="empty-state">Nessuna puntata registrata. Inserisci una giocata reale per iniziare a costruire uno storico personale.</div> :
         <div className="space-y-3">{items.map((bet:any)=><article key={bet.id} className="rounded-xl border border-slate-800 bg-slate-950/40 p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div><div className="font-semibold text-slate-100">{bet.event}</div><div className="mt-1 text-xs text-slate-500">{bet.league || 'Campionato non indicato'} · {bet.market} · {bet.selection} · Sisal</div></div>

@@ -10,8 +10,19 @@ type MatchItem = {
 type MatchResponse = { items?: MatchItem[]; data_mode?: string; warning?: string; message?: string; source?: string; is_stale?: boolean };
 type DataStatus = { data_mode?: string; stored_data?: { matches?: number; odds_snapshots_total?: number }; capabilities?: { value_scanner_enabled?: boolean; note?: string }; warnings?: string[] };
 
-const dateLabel = (value?: string) => value ? new Intl.DateTimeFormat('it-IT', { weekday: 'short', day: '2-digit', month: 'short' }).format(new Date(value)) : 'Data da verificare';
-const timeLabel = (value?: string) => value ? new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit' }).format(new Date(value)) : '—';
+const validDate = (value?: string) => {
+  if (!value) return null;
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+};
+const dateLabel = (value?: string) => {
+  const parsed = validDate(value);
+  return parsed ? new Intl.DateTimeFormat('it-IT', { weekday: 'short', day: '2-digit', month: 'short', timeZone: 'Europe/Rome' }).format(parsed) : 'Data da verificare';
+};
+const timeLabel = (value?: string) => {
+  const parsed = validDate(value);
+  return parsed ? new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Rome' }).format(parsed) : '—';
+};
 const isFinished = (status?: string) => ['FINISHED', 'AWARDED', 'CANCELLED'].includes((status || '').toUpperCase());
 
 export default function Dashboard() {
@@ -19,12 +30,14 @@ export default function Dashboard() {
   const [status, setStatus] = useState<DataStatus>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [statusError, setStatusError] = useState('');
   const refresh = useCallback(async () => {
     setLoading(true); setError('');
     const [matchesResult, statusResult] = await Promise.allSettled([getCalendar(7), getDataStatus()]);
     if (matchesResult.status === 'fulfilled') setCalendar(matchesResult.value.data);
     else setError(matchesResult.reason?.response?.data?.detail || matchesResult.reason?.message || 'Calendario momentaneamente non disponibile.');
-    if (statusResult.status === 'fulfilled') setStatus(statusResult.value.data);
+    if (statusResult.status === 'fulfilled') { setStatus(statusResult.value.data); setStatusError(''); }
+    else setStatusError('Lo stato delle fonti non è raggiungibile. I dati del calendario restano consultabili, ma la copertura non è verificata.');
     setLoading(false);
   }, []);
   useEffect(() => { void refresh(); }, [refresh]);
@@ -54,6 +67,7 @@ export default function Dashboard() {
     </section>
 
     {error && <div role="alert" className="rounded-xl border border-amber-800/70 bg-amber-950/30 p-4 text-sm text-amber-200">{error}</div>}
+    {statusError && <div role="status" className="rounded-xl border border-amber-900/50 bg-amber-950/20 p-3 text-xs text-amber-200">{statusError}</div>}
 
     <section className="grid gap-4 lg:grid-cols-[1.5fr_1fr]">
       <div className="rounded-2xl border border-slate-800 bg-slate-900/40 p-5 sm:p-6">

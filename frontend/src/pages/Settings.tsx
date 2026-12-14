@@ -59,7 +59,11 @@ const Metric = ({ label, value, detail }: { label: string; value: number | strin
   </div>
 );
 
-const formatDate = (value?: string | null) => value ? new Date(value).toLocaleString('it-IT') : 'Nessuna osservazione';
+const formatDate = (value?: string | null) => {
+  if (!value) return 'Nessuna osservazione';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? 'Timestamp non valido' : date.toLocaleString('it-IT', { timeZone: 'Europe/Rome' });
+};
 
 const Settings = () => {
   const [health, setHealth] = useState<Health>({});
