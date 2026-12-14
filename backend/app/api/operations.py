@@ -130,7 +130,7 @@ def _save_odds_observations(db: Session, items: list[dict], fetched_at: datetime
         )
         for row in existing:
             latest_by_key.setdefault(
-                _snapshot_key(row.event_id, row.bookmaker, row.market, row.selection, row.line),
+                _snapshot_key(row.event_id, row.bookmaker, row.market, row.selection, row.line, row.scope, row.period),
                 row,
             )
 
@@ -143,7 +143,8 @@ def _save_odds_observations(db: Session, items: list[dict], fetched_at: datetime
             skipped += 1
             continue
         key = _snapshot_key(
-            str(event_id), item["bookmaker"], item["market"], item["selection"], item.get("line")
+            str(event_id), item["bookmaker"], item["market"], item["selection"], item.get("line"),
+            item.get("scope", "match"), item.get("period", "full_time")
         )
         if key in seen:
             continue
