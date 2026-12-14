@@ -216,8 +216,8 @@ const TodaysBestBets = () => {
     <section className="relative overflow-hidden rounded-3xl border border-slate-800 bg-gradient-to-br from-slate-900 via-[#101b31] to-slate-950 p-5 sm:p-7">
       <div className="absolute -right-16 -top-20 h-64 w-64 rounded-full bg-blue-500/10 blur-3xl" />
       <div className="relative flex flex-wrap items-end justify-between gap-4">
-        <div><p className="eyebrow">Daily market intelligence · quote osservate</p><h1 className="page-title text-3xl sm:text-4xl">Opportunità di mercato</h1>
-          <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-400">Quote osservate dal feed, con controlli su freschezza, identità, mercato e completezza. Un prezzo interessante non diventa automaticamente una giocata.</p>
+        <div><p className="eyebrow">Feed Sisal · prezzi osservati</p><h1 className="page-title text-3xl sm:text-4xl">Prezzi e mercati disponibili</h1>
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-400">Prezzi osservati dal feed con controlli su freschezza, identità, mercato e completezza. Non sono pronostici: un prezzo interessante non diventa automaticamente una giocata.</p>
         </div>
         <button onClick={() => void refresh()} disabled={loading || isDemoMode} className="btn-primary min-w-40">{loading ? 'Sincronizzazione…' : '↻ Aggiorna quote'}</button>
       </div>
