@@ -14,6 +14,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.collectors.football_data_provider import FootballDataProvider
+from app.collectors.api_football_provider import ApiFootballInvalidKey, ApiFootballProvider
 from app.collectors.sisal_odds_feed import SisalOddsFeed
 from app.config import settings
 from app.database.db import get_db
@@ -206,8 +207,9 @@ def get_data_status(db: Session = Depends(get_db)):
         mode_enabled=settings.DATA_MODE == "LIVE",
     )
     odds_provider = _provider_state(True, bool(settings.ODDS_API_KEY))
-    api_football_provider = _provider_state(True, bool(settings.API_FOOTBALL_KEY))
     last_probe = _LAST_PROBE_SUMMARY
+    api_football_probe = (last_probe or {}).get("api_football", {})
+    api_football_provider = api_football_probe.get("status") or _provider_state(True, bool(settings.API_FOOTBALL_KEY))
 
     warnings = []
     if settings.DATA_MODE == "MOCK":
@@ -220,6 +222,12 @@ def get_data_status(db: Session = Depends(get_db)):
         warnings.append("ODDS_API_KEY is missing; the configured odds aggregator cannot be queried.")
     if api_football_provider == "missing_credentials":
         warnings.append("API_FOOTBALL_KEY is missing; the pre-match dossier cannot retrieve enriched fixture data.")
+    elif api_football_provider == "invalid_credentials":
+        warnings.append("API_FOOTBALL_KEY is present but API-Football rejected it. Check the API-Sports dashboard key and Render environment value.")
+    elif api_football_provider == "forbidden":
+        warnings.append("API-Football rejected the status check with HTTP 403. Check account status, subscription and API access permissions.")
+    elif api_football_provider == "error":
+        warnings.append("API-Football credential preflight failed. See the latest probe result for the provider diagnostic.")
     if duplicate_match_rows:
         warnings.append(f"Rilevate {duplicate_match_rows} righe partita duplicate con stessa competizione, orario e squadre; verifica l'identità degli eventi prima di associare quote.")
     if odds_unknown_age:
@@ -287,6 +295,7 @@ def get_data_status(db: Session = Depends(get_db)):
             "provider_reachability_verified": bool(last_probe and (
                 last_probe.get("fixtures_and_results", {}).get("status") == "reachable"
                 or last_probe.get("sisal_odds", {}).get("status") == "reachable"
+                or last_probe.get("api_football", {}).get("status") == "reachable"
             )),
             "value_scanner_enabled": False,
             "bet_builder_enabled": False,
@@ -318,7 +327,39 @@ def probe_live_data(db: Session = Depends(get_db)):
         "cooldown_seconds": _PROBE_COOLDOWN_SECONDS,
         "fixtures_and_results": {"status": "skipped", "message": "Modalità LIVE o credenziale non configurata."},
         "sisal_odds": {"status": "skipped", "message": "Credenziale non configurata."},
+        "api_football": {"status": "missing_credentials", "message": "API_FOOTBALL_KEY non configurata."},
     }
+
+    # API-Football /status validates the actual key without consuming fixture quota.
+    # This is deliberately separate from a dossier request: no nine-call budget is reserved.
+    if settings.API_FOOTBALL_KEY:
+        try:
+            ApiFootballProvider(settings.API_FOOTBALL_KEY).validate_credentials()
+            report["api_football"] = {
+                "status": "reachable",
+                "message": "API-Football ha accettato la chiave e restituito lo stato account.",
+                "source": "API-Football v3 /status",
+                "quota_consumed": 0,
+            }
+        except ApiFootballInvalidKey as exc:
+            report["api_football"] = {"status": "invalid_credentials", "message": str(exc), "quota_consumed": 0}
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            state = "invalid_credentials" if status == 401 else "forbidden" if status == 403 else "error"
+            report["api_football"] = {
+                "status": state,
+                "http_status": status,
+                "message": "API-Football ha rifiutato la richiesta di stato (HTTP %s). Controlla chiave, account e permessi." % status,
+                "quota_consumed": 0,
+            }
+        except httpx.HTTPError as exc:
+            report["api_football"] = {
+                "status": "error",
+                "message": "API-Football non raggiungibile durante il controllo credenziali (%s)." % type(exc).__name__,
+                "quota_consumed": 0,
+            }
+        except ValueError as exc:
+            report["api_football"] = {"status": "error", "message": str(exc)[:500], "quota_consumed": 0}
 
     if settings.DATA_MODE == "LIVE" and settings.FOOTBALL_DATA_API_KEY:
         try:
