@@ -15,7 +15,7 @@ def _snapshot(event_id, league, fetched_at, kickoff, *, playable=True):
         commence_time=kickoff,
         market="1x2",
         selection="HOME",
-        bookmaker="sisal",
+        bookmaker="sisal", bookmaker_country="IT",
         playable_it=playable,
         odds=2.0,
         source="odss-api.com",
