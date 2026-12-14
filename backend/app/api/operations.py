@@ -249,6 +249,13 @@ def get_data_status(db: Session = Depends(get_db)):
         .scalar()
         or 0
     )
+    odds_sisal_derived = (
+        db.query(func.count(OddsSnapshot.id))
+        .filter(OddsSnapshot.bookmaker == "sisal", OddsSnapshot.derived_from.is_not(None))
+        .scalar()
+        or 0
+    )
+    odds_sisal_direct = max(0, int(odds_sisal) - int(odds_sisal_derived))
     duplicate_match_groups = (
         db.query(Match.competition, Match.kickoff, Match.home_team, Match.away_team, func.count(Match.id))
         .group_by(Match.competition, Match.kickoff, Match.home_team, Match.away_team)
@@ -321,6 +328,8 @@ def get_data_status(db: Session = Depends(get_db)):
         warnings.append(f"{odds_not_playable_it} osservazioni archiviate non risultano esplicitamente giocabili in Italia e sono escluse dai confronti.")
     if odds_total and odds_sisal < odds_total:
         warnings.append("L'archivio contiene osservazioni di operatori diversi da Sisal: non vengono usate nella vista consumer limitata a Sisal.")
+    if odds_sisal_derived:
+        warnings.append(f"{odds_sisal_derived} snapshot etichettati Sisal risultano copiati da altri bookmaker: sono esclusi da prezzi diretti, storico, no-vig e scanner.")
     if odds_total == 0:
         warnings.append("No odds snapshots have been persisted yet.")
     elif odds_recent == 0:
@@ -391,6 +400,8 @@ def get_data_status(db: Session = Depends(get_db)):
             "odds_snapshots_unknown_age": odds_unknown_age,
             "odds_snapshots_not_playable_it": odds_not_playable_it,
             "odds_snapshots_sisal": odds_sisal,
+            "odds_snapshots_sisal_direct": odds_sisal_direct,
+            "odds_snapshots_sisal_derived": odds_sisal_derived,
             "odds_stale_ratio_pct": stale_ratio_pct,
             "duplicate_match_groups": len(duplicate_match_groups),
             "duplicate_match_rows": duplicate_match_rows,
