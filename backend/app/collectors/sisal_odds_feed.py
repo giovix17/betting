@@ -242,6 +242,7 @@ class SisalOddsFeed:
                         "bookmaker_country": book.get("country"),
                         "is_exchange": _as_bool(book.get("is_exchange", False)),
                         "derived_from": book.get("derived_from"),
+                        "suspension_known": suspension_known,
                         "last_update": last_update,
                         "age_seconds": age_seconds,
                         "is_stale": is_stale,
