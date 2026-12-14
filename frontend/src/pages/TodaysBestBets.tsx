@@ -150,8 +150,9 @@ const TodaysBestBets = () => {
     } finally { setLoading(false); }
   }, []);
   const boardFetchedAt = board?.fetched_at ? new Date(board.fetched_at).getTime() : Number.NaN;
-  const boardAgeSeconds = Number.isFinite(boardFetchedAt) ? Math.max(0, (clockNow - boardFetchedAt) / 1000) : Number.POSITIVE_INFINITY;
-  const boardFresh = Number.isFinite(boardAgeSeconds) && boardAgeSeconds <= 900;
+  const boardAgeRawSeconds = Number.isFinite(boardFetchedAt) ? (clockNow - boardFetchedAt) / 1000 : Number.NaN;
+  const boardAgeSeconds = Number.isFinite(boardAgeRawSeconds) ? Math.max(0, boardAgeRawSeconds) : Number.POSITIVE_INFINITY;
+  const boardFresh = Number.isFinite(boardAgeRawSeconds) && boardAgeRawSeconds >= -300 && boardAgeRawSeconds <= 900;
 
   const rows = useMemo<MarketRow[]>(() => {
     // Strict identity: records without provider event ID or kickoff are excluded.
