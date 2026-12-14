@@ -16,6 +16,7 @@ def _snapshot(event_id, league, selection, kickoff, *, bookmaker="sisal", bookma
         market="1x2",
         selection=selection,
         bookmaker=bookmaker,
+        bookmaker_country=bookmaker_country,
         playable_it=playable,
         is_stale=stale,
         odds=2.0,
