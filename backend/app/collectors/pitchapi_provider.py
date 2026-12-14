@@ -102,10 +102,12 @@ class PitchAPIProvider:
                 league_name = str((item.get("league") or {}).get("name") or "")
                 expected_competition = str(match.get("competition") or "")
                 if league_name and expected_competition:
-                    if _team_key(league_name) != _team_key(expected_competition):
-                        # Some provider catalogues use a country/league suffix.
-                        if not (target_home and target_away and league_name.lower() in expected_competition.lower()):
-                            continue
+                    league_key = _team_key(league_name)
+                    competition_key = _team_key(expected_competition)
+                    # Allow harmless country/league prefixes while still rejecting
+                    # a different competition for the same pair of teams.
+                    if league_key != competition_key and league_key not in competition_key and competition_key not in league_key:
+                        continue
                 candidate_time = self._as_datetime(item.get("time_utc"))
                 if candidate_time is None:
                     continue
@@ -295,7 +297,10 @@ class PitchAPIProvider:
                 available_sides = sum(bool(mapped[side]["startXI"]) for side in ("home", "away"))
                 if available_sides:
                     confirmed_sides = sum(bool(mapped[side]["confirmed"]) for side in ("home", "away") if mapped[side]["startXI"])
-                    status = "available" if available_sides == 2 and confirmed_sides == 2 else "predicted" if available_sides == 2 else "partial"
+                    status = ("available" if available_sides == 2 and confirmed_sides == 2
+                              else "predicted" if available_sides == 2 and confirmed_sides == 0
+                              else "mixed" if available_sides == 2
+                              else "partial")
                     lineups = {
                         "status": status, "teams": mapped,
                         "note": "Fonte PitchAPI. Ogni squadra riporta il flag confirmed: false indica formazione prevista, true indica formazione confermata.",
