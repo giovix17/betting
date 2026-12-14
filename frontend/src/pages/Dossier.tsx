@@ -184,26 +184,39 @@ function FormationBoard({team}:{team:any}){
   const formation=String(team?.formation??'');
   const parsed=formation.match(/^\d+(?:-\d+)*$/)?formation.split('-').map(Number):[];
   const lineCounts=parsed.length&&parsed.reduce((a,b)=>a+b,0)===10?parsed:[4,3,3];
-  const validCoords=players.length===11&&players.every((p:any)=>Number.isFinite(Number(p.pitch_x))&&Number.isFinite(Number(p.pitch_y))&&Number(p.pitch_x)>=0&&Number(p.pitch_x)<=100&&Number(p.pitch_y)>=0&&Number(p.pitch_y)<=100);
-  const keeperCandidates=players.filter((p:any)=>Number(p.position)===1);
-  const keeper=keeperCandidates.length===1?keeperCandidates[0]:players[0];
-  const outfield=players.filter((p:any)=>p!==keeper);
+  // PitchAPI documents starter coordinates as normalized values in [0,1].
+  // Starter position_id is a formation-grid slot, not a goalkeeper/defender role.
+  const coordinates=players.length===11&&players.every((p:any)=>{const x=Number(p.pitch_x),y=Number(p.pitch_y);return Number.isFinite(x)&&Number.isFinite(y)&&x>=0&&x<=1&&y>=0&&y<=1;});
+  const keeper=players[0];
+  const outfield=players.slice(1);
   let offset=0;
   const rows=lineCounts.map((count:number)=>{const row=outfield.slice(offset,offset+count);offset+=count;return row;});
-  const hasCompleteFormation=players.length===11&&rows.every((row:any[],i:number)=>row.length===lineCounts[i]);
-  const coordinates=validCoords;
+  const complete=players.length===11&&rows.every((row:any[],i:number)=>row.length===lineCounts[i]);
+  const status=team?.confirmed?'Formazione ufficiale':'Formazione prevista';
   return <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 sm:p-4">
-    <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><div className="font-semibold text-white">{team?.team??'Squadra'}</div><div className="text-xs text-slate-500">{team?.coach?`Allenatore: ${team.coach} · `:''}{team?.confirmed?'Formazione ufficiale':'Formazione prevista'}</div></div><div className="text-lg font-bold text-cyan-300">{formation||'Modulo n/d'}</div></div>
-    {players.length===0?<p className="py-8 text-center text-sm text-slate-500">Nessun undici iniziale restituito dalla fonte.</p>:<div className="relative mx-auto w-full max-w-[420px] overflow-hidden rounded-xl border border-emerald-700/80 bg-[#176b43] shadow-inner">
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><div className="font-semibold text-white">{team?.team??'Squadra'}</div><div className="text-xs text-slate-500">{team?.coach?`Allenatore: ${team.coach} · `:''}{status}</div></div><div className="text-lg font-bold text-cyan-300">{formation||'Modulo n/d'}</div></div>
+    {players.length===0?<p className="py-8 text-center text-sm text-slate-500">La fonte non ha restituito i titolari.</p>:<div className="relative mx-auto w-full max-w-[420px] overflow-hidden rounded-xl border border-emerald-700/80 bg-[#176b43] shadow-inner">
       <div className="pointer-events-none absolute inset-2 rounded border border-white/45"/><div className="pointer-events-none absolute left-2 right-2 top-1/2 border-t border-white/40"/><div className="pointer-events-none absolute left-1/2 top-1/2 h-16 w-16 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/40"/><div className="pointer-events-none absolute left-1/2 top-2 h-7 w-28 -translate-x-1/2 border-x border-b border-white/40"/><div className="pointer-events-none absolute bottom-2 left-1/2 h-7 w-28 -translate-x-1/2 border-x border-t border-white/40"/>
-      {coordinates?<div className="relative aspect-[4/5]">{players.map((p:any,i:number)=>{const x=Number(p.pitch_x);const y=Number(p.pitch_y);return <div key={p.name??i} className="absolute z-10 flex w-[22%] -translate-x-1/2 -translate-y-1/2 flex-col items-center text-center" style={{left:`${x}%`,top:`${100-y}%`}} title={p.name??''}><span className="grid h-7 w-7 place-items-center rounded-full border-2 border-white bg-slate-950 text-[10px] font-bold text-white shadow-lg sm:h-8 sm:w-8">{p.number??'•'}</span><span className="mt-0.5 max-w-full truncate rounded bg-slate-950/90 px-1 py-0.5 text-[9px] font-semibold leading-tight text-white sm:text-[10px]">{p.name??'Giocatore'}</span></div>})}</div>:<div className="relative flex aspect-[4/5] flex-col justify-around px-2 py-4">
+      {coordinates?<div className="relative aspect-[4/5]">{players.map((p:any,i:number)=>{const x=Number(p.pitch_x);const y=Number(p.pitch_y);return <div key={p.name??i} className="absolute z-10 flex w-[22%] -translate-x-1/2 -translate-y-1/2 flex-col items-center text-center" style={{left:`${x*100}%`,top:`${(1-y)*100}%`}} title={p.name??''}><span className="grid h-7 w-7 place-items-center rounded-full border-2 border-white bg-slate-950 text-[10px] font-bold text-white shadow-lg sm:h-8 sm:w-8">{p.number??'•'}</span><span className="mt-0.5 max-w-full truncate rounded bg-slate-950/90 px-1 py-0.5 text-[9px] font-semibold leading-tight text-white sm:text-[10px]">{p.name??'Giocatore'}</span></div>})}</div>:<div className="relative flex aspect-[4/5] flex-col justify-around px-2 py-4">
         {rows.slice().reverse().map((row:any[],i:number)=><div key={i} className="flex w-full items-center justify-around gap-1">{row.map((p:any,j:number)=><div key={p.name??j} className="flex min-w-0 flex-1 flex-col items-center text-center"><span className="grid h-8 w-8 place-items-center rounded-full border-2 border-white bg-slate-950 text-[10px] font-bold text-white shadow-lg sm:h-9 sm:w-9">{p.number??'•'}</span><span className="mt-0.5 max-w-full truncate rounded bg-slate-950/90 px-1 py-0.5 text-[9px] font-semibold leading-tight text-white sm:text-[10px]">{p.name??'Giocatore'}</span></div>)}</div>)}
         <div className="flex justify-center"><div className="flex w-24 flex-col items-center text-center"><span className="grid h-8 w-8 place-items-center rounded-full border-2 border-white bg-slate-950 text-[10px] font-bold text-white shadow-lg">{keeper?.number??'•'}</span><span className="mt-0.5 max-w-full truncate rounded bg-slate-950/90 px-1 py-0.5 text-[9px] font-semibold text-white">{keeper?.name??'Portiere'}</span></div></div>
       </div>}
     </div>}
-    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500"><span>{players.length} titolari ricevuti · {team?.substitutes?.length??0} riserve</span><span>{coordinates?'Posizioni fornite dalla fonte':hasCompleteFormation?'Disposizione ricostruita dal modulo':'Undici incompleto · disposizione indicativa'}</span></div>
+    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500"><span>{players.length} titolari ricevuti · {team?.substitutes?.length??0} riserve</span><span>{coordinates?'Coordinate reali PitchAPI · normalizzate 0–1':complete?'Schema ricostruito dal modulo · posizioni indicative':'Undici incompleto · disposizione indicativa'}</span></div>
     {(team?.substitutes??[]).length>0&&<details className="mt-2"><summary className="cursor-pointer text-xs text-cyan-300">Panchina ({team.substitutes.length})</summary><div className="mt-2 flex flex-wrap gap-2">{team.substitutes.map((p:any,i:number)=><span key={p.name??i} className="rounded bg-slate-900 px-2 py-1 text-xs text-slate-300">{p.number??''} {p.name??'Giocatore'}</span>)}</div></details>}
   </div>;
+}
+function XgComparison({data,homeName,awayName}:{data:Dossier;homeName:string;awayName:string}){
+  const xg=data.xg_data;
+  if(!xg||!['available','partial'].includes(String(xg.status))) return null;
+  const teams=xg.teams??{};
+  const rows:[string,any][]=[['home',teams.home],['away',teams.away]];
+  const fmt=(v:any)=>numeric(v)===null?'n/d':Number(v).toFixed(2);
+  return <section className="panel space-y-3"><div className="flex flex-wrap items-start justify-between gap-2"><div><p className="eyebrow">Qualità delle occasioni</p><h2 className="section-title mt-1">Expected goals · xG</h2><p className="mt-1 text-xs text-slate-500">Medie storiche delle ultime partite coperte, non una previsione della partita selezionata.</p></div><span className="pill-neutral">{xg.status==='available'?'Entrambe le squadre':'Campione parziale'}</span></div>
+    <div className="grid gap-3 sm:grid-cols-2">{rows.map(([side,team],i)=><div key={side} className="rounded-xl border border-slate-800 bg-slate-950/60 p-4"><div className="font-semibold text-white">{i===0?homeName:awayName}</div><div className="mt-1 text-[11px] text-slate-500">Campione: {team?.matches_available??0}/{team?.sample_requested??5} partite</div><div className="mt-3 grid grid-cols-2 gap-2"><div className="rounded-lg bg-slate-900 p-3"><div className="text-xs text-slate-500">xG creati / gara</div><div className="mt-1 text-2xl font-bold tabular-nums text-cyan-300">{fmt(team?.avg_xg_for)}</div></div><div className="rounded-lg bg-slate-900 p-3"><div className="text-xs text-slate-500">xG concessi / gara</div><div className="mt-1 text-2xl font-bold tabular-nums text-amber-300">{fmt(team?.avg_xg_against)}</div></div></div>
+      {(team?.matches??[]).length>0&&<details className="mt-3"><summary className="cursor-pointer text-xs text-cyan-300">Partite incluse nel campione</summary><div className="mt-2 space-y-1">{team.matches.map((m:any,j:number)=><div key={`${m.date}-${j}`} className="flex items-center justify-between gap-2 border-b border-slate-800 py-2 text-xs"><span className="min-w-0 truncate text-slate-400">{m.date?new Date(m.date).toLocaleDateString('it-IT'):'Data n/d'} · {m.opponent??'Avversario'}</span><span className="shrink-0 font-mono text-slate-200">{fmt(m.xg_for)} – {fmt(m.xg_against)}</span></div>)}</div></details>}</div>)}</div>
+    <p className="text-[11px] text-slate-500">Fonte: {xg.source??'PitchAPI'}. {xg.note??'Campione effettivo indicato per ciascuna squadra.'}</p>
+  </section>;
 }
 
 const Dossier = () => {
