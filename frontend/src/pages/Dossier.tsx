@@ -263,7 +263,7 @@ const Dossier = () => {
       standings: 'Classifica',
       head_to_head: 'Scontri diretti',
       injuries: 'Indisponibili',
-      lineups: 'Formazioni ufficiali',
+      lineups: 'Formazioni',
       recent_form: data.fallback?.active ? 'Forma recente da risultati (ultime 5/10)' : 'Forma ultime 10 partite',
       xg: 'Expected goals (xG)',
     };
@@ -349,7 +349,7 @@ const Dossier = () => {
     {data && <div className="space-y-4">
       {data.fallback?.active && <section className="panel border-amber-900/50 bg-amber-950/15 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2"><strong className="text-amber-200">Fonte primaria non disponibile · dossier combinato</strong><span className="text-xs text-amber-300">Base: {data.fallback.provider ?? "football-data.org"}</span></div>
-        <p className="text-sm text-slate-300">Classifica e forma derivano dal fallback gratuito: {selected?.home_team ?? "Casa"} ({fallbackHomeResults} risultati) · {selected?.away_team ?? "Trasferta"} ({fallbackAwayResults} risultati). {data.pitchapi?.active ? "PitchAPI ha aggiunto i dati indicati nelle rispettive sezioni (formazioni e xG, se coperti)." : "L’arricchimento PitchAPI non è disponibile per questa richiesta."} Le informazioni mancanti non vengono stimate.</p>
+        <p className="text-sm text-slate-300">Base informativa dal fallback gratuito: {selected?.home_team ?? "Casa"} ({fallbackHomeResults} risultati) · {selected?.away_team ?? "Trasferta"} ({fallbackAwayResults} risultati). {data.pitchapi?.active ? "PitchAPI integra statistiche stagionali, forma, precedenti, formazioni e xG quando coperti." : "L’arricchimento PitchAPI non è disponibile per questa richiesta."} Le informazioni mancanti non vengono stimate.</p>
         <details className="text-xs text-slate-500"><summary className="cursor-pointer">Motivo tecnico del fallback</summary><p className="mt-2">{data.fallback.reason ?? "Non comunicato"}</p></details>
       </section>}
       <section className="panel space-y-3">
