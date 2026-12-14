@@ -172,7 +172,7 @@ function FormationBoard({team}:{team:any}){
   const lineCounts=parsed.length&&parsed.reduce((a,b)=>a+b,0)===10?parsed:[4,3,3];
   // PitchAPI documents starter coordinates as normalized values in [0,1].
   // Starter position_id is a formation-grid slot, not a goalkeeper/defender role.
-  const coordinates=players.length===11&&players.every((p:any)=>{const x=Number(p.pitch_x),y=Number(p.pitch_y);return Number.isFinite(x)&&Number.isFinite(y)&&x>=0&&x<=1&&y>=0&&y<=1;});
+  const coordinates=players.length===11&&players.every((p:any)=>{const x=Number(p.pitch_x),y=Number(p.pitch_y);return p.pitch_x!==null&&p.pitch_x!==undefined&&p.pitch_x!==''&&p.pitch_y!==null&&p.pitch_y!==undefined&&p.pitch_y!==''&&Number.isFinite(x)&&Number.isFinite(y)&&x>=0&&x<=1&&y>=0&&y<=1;});
   const keeper=players[0];
   const outfield=players.slice(1);
   let offset=0;
