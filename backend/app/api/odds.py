@@ -334,7 +334,7 @@ def get_archived_sisal_events(
     for row in rows:
         if not _is_top_five_league(row.league):
             continue
-        key = (row.event_id, row.market, row.selection, row.line)
+        key = (row.event_id, row.market, row.selection, row.line, row.scope, row.period)
         latest.setdefault(key, row)
 
     grouped = {}
@@ -350,6 +350,8 @@ def get_archived_sisal_events(
             "market": row.market,
             "selection": row.selection,
             "line": row.line,
+            "scope": row.scope,
+            "period": row.period,
             "odds": float(row.odds),
             "observed_at": row.fetched_at.isoformat() if row.fetched_at else None,
             "source": row.source,
@@ -381,7 +383,7 @@ def get_sisal_archive_coverage(db: Session = Depends(get_db)):
     by_series = defaultdict(list)
     for row in rows:
         by_league[str(row.league or "unknown")].append(row)
-        by_series[(str(row.league or "unknown"), row.event_id, row.market, row.selection)].append(row)
+        by_series[(str(row.league or "unknown"), row.event_id, row.market, row.selection, row.line, row.scope, row.period)].append(row)
 
     leagues = []
     for league, observations in sorted(by_league.items()):
@@ -536,6 +538,8 @@ def get_odds_history(
     event_id: str,
     market: str | None = Query(default=None, max_length=80),
     selection: str | None = Query(default=None, max_length=80),
+    scope: str = Query(default="match", max_length=40),
+    period: str = Query(default="full_time", max_length=40),
     limit: int = Query(default=200, ge=1, le=1000),
     db: Session = Depends(get_db),
 ):
@@ -548,6 +552,7 @@ def get_odds_history(
         query = query.filter(OddsSnapshot.market == market)
     if selection:
         query = query.filter(OddsSnapshot.selection == selection.upper())
+    query = query.filter(OddsSnapshot.scope == scope, OddsSnapshot.period == period)
     rows = query.order_by(OddsSnapshot.fetched_at.desc()).limit(limit).all()
     rows = [row for row in rows if _is_top_five_league(row.league)]
     return {
@@ -582,6 +587,8 @@ def get_market_movement(
     event_id: str,
     market: str | None = Query(default=None, max_length=80),
     selection: str | None = Query(default=None, max_length=80),
+    scope: str = Query(default="match", max_length=40),
+    period: str = Query(default="full_time", max_length=40),
     bookmaker: str | None = Query(default=None, max_length=80),
     limit: int = Query(default=500, ge=1, le=5000),
     db: Session = Depends(get_db),
@@ -598,15 +605,16 @@ def get_market_movement(
         query = query.filter(OddsSnapshot.market == market)
     if selection:
         query = query.filter(OddsSnapshot.selection == selection.upper())
+    query = query.filter(OddsSnapshot.scope == scope, OddsSnapshot.period == period)
     rows = query.order_by(OddsSnapshot.fetched_at.desc()).limit(limit).all()
     rows = [row for row in rows if _is_top_five_league(row.league)]
     grouped = defaultdict(list)
     for row in rows:
-        key = (row.bookmaker, row.market, row.line, row.selection)
+        key = (row.bookmaker, row.market, row.line, row.selection, row.scope, row.period)
         grouped[key].append(row)
 
     movements = []
-    for (book, market_name, line, outcome), observations in grouped.items():
+    for (book, market_name, line, outcome, scope_name, period_name), observations in grouped.items():
         latest = max(observations, key=lambda row: row.fetched_at)
         summary = _summarize_market_movement(observations)
         summary["latest_is_stale"] = not _snapshot_is_current(latest)
@@ -615,6 +623,8 @@ def get_market_movement(
             "market": market_name,
             "line": line,
             "selection": outcome,
+            "scope": scope_name,
+            "period": period_name,
             **summary,
         })
     movements.sort(key=lambda item: (item["market"], item["selection"], item["bookmaker"]))
