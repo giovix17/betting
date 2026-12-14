@@ -23,7 +23,7 @@ Il piano gratuito ha copertura e limiti propri. Questo provider non copre formaz
 - Genera una API key e verifica che il piano abiliti il bookmaker Sisal Italia e i mercati richiesti.
 - Salvala nel backend come `ODDS_API_KEY`.
 
-**Vincolo importante:** l'integrazione è tramite un aggregatore indipendente, non un'API ufficiale Sisal. Il piano Free è indicato per uso personale interno e prevede un limite mensile. Il backend applica un budget persistente condiviso da board e probe: 15 richieste al giorno e 450 al mese. Non pubblicare quote o segnali a terzi senza verificare licenza e diritti di redistribuzione.
+**Vincolo importante:** l'integrazione è tramite un aggregatore indipendente, non un'API ufficiale Sisal. Il piano Free è indicato per uso personale interno e prevede un limite mensile. Il backend applica un budget persistente condiviso da board e probe: 14 richieste al giorno e 450 al mese, per restare sotto 450 anche nella finestra mobile di 30 giorni. Non pubblicare quote o segnali a terzi senza verificare licenza e diritti di redistribuzione.
 
 ## 2. Scelta hosting
 
