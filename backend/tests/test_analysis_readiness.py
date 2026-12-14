@@ -40,3 +40,21 @@ def test_competition_aliases_are_canonicalized_for_scanner_matching():
     assert _canonical_competition("La Liga") == "PD"
     assert _canonical_competition("Ligue 1") == "FL1"
     assert _canonical_competition("UEFA Champions League") is None
+
+
+def test_value_scanner_fails_closed_when_no_model_or_backtest_exists():
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.api.analysis import value_scanner
+    from app.database.models import Base
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    try:
+        with Session(engine) as db:
+            result = value_scanner(db)
+        assert result["enabled"] is False
+        assert result["items"] == []
+        assert result["checks"]
+    finally:
+        engine.dispose()
