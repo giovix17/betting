@@ -229,6 +229,7 @@ def _attach_pitchapi_data(result: dict, match: Match, db: Session) -> dict:
         if not coverage.get("standings") and season_data.get("standings"):
             result["standings"] = season_data["standings"]
             result["standings_source"] = season_data.get("source")
+            result["standings_methodology"] = season_data.get("standings_methodology")
             coverage["standings"] = True
         if not coverage.get("head_to_head") and season_data.get("head_to_head"):
             result["head_to_head"] = season_data["head_to_head"]
