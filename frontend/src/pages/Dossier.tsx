@@ -394,6 +394,9 @@ const Dossier = () => {
         <p className="text-[11px] text-slate-500">Fonte: {data.source ?? 'n/d'} · {data.cache_hit ? 'Risposta da cache' : 'Risposta appena acquisita'} · aggiornato {data.fetched_at ? new Date(data.fetched_at).toLocaleString('it-IT') : 'n/d'}.</p>
       </section>
 
+      <details className="panel">
+        <summary className="cursor-pointer font-semibold text-white">Apri analisi dettagliata · forma, statistiche, classifica, assenze e precedenti</summary>
+        <div className="mt-4 space-y-4">
       {!data.fallback?.active && <>
         <details className="panel">
           <summary className="cursor-pointer font-semibold text-white">Analisi approfondita · risultati, gol e andamento recente</summary>
@@ -473,6 +476,8 @@ const Dossier = () => {
         <div className="mt-4"><h2 className="section-title">Note sulla fonte</h2><p className="mt-2 text-xs leading-5 text-slate-400">{data.notice}</p><p className="mt-2 text-xs text-slate-500">La copertura varia in base alla competizione e alla partita. I dati sono descrittivi e non costituiscono pronostici, indicazioni di puntata o garanzie di accuratezza.</p></div>
       </details>
     </>}
+        </div>
+      </details>
   </div>;
 };
 
