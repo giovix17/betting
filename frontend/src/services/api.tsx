@@ -109,6 +109,8 @@ export const syncOpenFootballTopFiveArchive = (startYear = 2018, endYear = new D
 export const prepareSerieAResearchEngine = () => isDemoMode ? demoUnavailable() : api.post('/historical/prepare-serie-a', null, { timeout: 240000 });
 export const prepareTopFiveResearchModels = (minMatches = 250) => isDemoMode ? demoUnavailable() : api.post('/historical/prepare-top-five', null, { params: { min_matches: minMatches }, timeout: 300000 });
 
+export const getSisalArchiveCoverage = () => isDemoMode ? demoResponse({ bookmaker: 'sisal', quotes_observed: 0, events_observed: 0, series_with_multiple_observations: 0, leagues: [], methodology: 'Demo mode has no verified stored quote history.' }) : api.get('/odds/archive-coverage');
+
 export const getOddsAnalytics = (hours = 24) => isDemoMode ? demoResponse({ demo: true, window_hours: hours, generated_at: demoNow.toISOString(), latest_observation_at: demoStamp(1), quotes_observed: demoOdds.length, events_observed: 2, bookmakers_observed: 2, stale_quotes: 0, fresh_quotes: demoOdds.length, complete_1x2_markets: 2, markets: demoMarkets, methodology: 'PREVIEW DEMO: dati interamente sintetici, creati per provare filtri e componenti. Nessun evento, bookmaker o prezzo rappresenta il mercato reale.' }) : api.get('/odds/analytics/overview', { params: { hours } });
 
 export const getAiStatus = () => isDemoMode ? demoResponse({ enabled: false, active_provider: null, providers: {}, daily_requests_used: 0, daily_request_limit: 0, notice: 'AI disabilitata nella preview dimostrativa.' }) : api.get('/ai/status');
