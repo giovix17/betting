@@ -22,12 +22,21 @@ router = APIRouter()
 _CACHE_TTL = 6 * 60 * 60
 _MAX_DAILY_PROVIDER_CALLS = 70
 _PROVIDER_CALLS_PER_DOSSIER = 9
+_PITCHAPI_DAILY_CALL_LIMIT = 3000
+_PITCHAPI_MAX_CALLS_PER_DOSSIER = 15
+_DOSSIER_CACHE_SCHEMA = 2
 
 
 
 def _match_signature(match: Match) -> str:
     """Invalidate a cached dossier whenever fixture identity or kickoff changes."""
     identity = {
+        "schema": _DOSSIER_CACHE_SCHEMA,
+        "providers": {
+            "api_football": bool(settings.API_FOOTBALL_KEY),
+            "football_data": bool(settings.FOOTBALL_DATA_API_KEY),
+            "pitchapi": bool(settings.PITCHAPI_API_KEY),
+        },
         "competition": match.competition,
         "kickoff": match.kickoff.isoformat() if match.kickoff else None,
         "home_team": match.home_team,
