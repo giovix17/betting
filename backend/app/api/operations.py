@@ -304,6 +304,11 @@ def get_data_status(db: Session = Depends(get_db)):
         ProviderDailyUsage.usage_date == now.date().isoformat(),
     ).first()
     pitchapi_calls_today = int(pitchapi_usage.calls) if pitchapi_usage else 0
+    api_football_usage = db.query(ProviderDailyUsage).filter(
+        ProviderDailyUsage.provider == "api_football",
+        ProviderDailyUsage.usage_date == now.date().isoformat(),
+    ).first()
+    api_football_calls_today = int(api_football_usage.calls) if api_football_usage else 0
     odds_daily_usage = db.query(ProviderDailyUsage).filter(
         ProviderDailyUsage.provider == "odds_aggregator",
         ProviderDailyUsage.usage_date == now.date().isoformat(),
@@ -372,7 +377,9 @@ def get_data_status(db: Session = Depends(get_db)):
                 "last_preflight": api_football_probe or None,
                 "quota_policy": {
                     "estimated_provider_calls_per_dossier": 9,
-                    "maximum_dossiers_per_process_day": 7,
+                    "daily_call_limit": 70,
+                    "daily_calls_reserved": api_football_calls_today,
+                    "maximum_dossiers_per_day": 7,
                     "cache_ttl_seconds": 21600,
                     "automatic_polling": False,
                 },
