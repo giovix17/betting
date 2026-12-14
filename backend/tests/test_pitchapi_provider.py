@@ -173,3 +173,32 @@ def test_dossier_cache_ttl_shortens_near_kickoff():
 
     match.kickoff = now + timedelta(days=2)
     assert dossier_api._cache_ttl_for_match(match, now) == 21600
+
+
+
+def test_pitchapi_season_summary_builds_recent_form_splits_table_and_h2h():
+    from datetime import datetime, timezone
+
+    kickoff = datetime(2026, 12, 20, 19, 45, tzinfo=timezone.utc)
+    matches = [
+        {"id": "m1", "time_utc": "2026-12-10T18:00:00Z", "home_team": {"id": "h", "name": "Home FC"}, "away_team": {"id": "a", "name": "Away FC"}, "score_home": 2, "score_away": 1},
+        {"id": "m2", "time_utc": "2026-12-12T18:00:00Z", "home_team": {"id": "h", "name": "Home FC"}, "away_team": {"id": "x", "name": "Other FC"}, "score_home": 0, "score_away": 0},
+        {"id": "m3", "time_utc": "2026-12-14T18:00:00Z", "home_team": {"id": "a", "name": "Away FC"}, "away_team": {"id": "x", "name": "Other FC"}, "score_home": 3, "score_away": 0},
+        {"id": "future", "time_utc": "2026-12-21T18:00:00Z", "home_team": {"id": "h", "name": "Home FC"}, "away_team": {"id": "a", "name": "Away FC"}, "score_home": None, "score_away": None},
+    ]
+    result = PitchAPIProvider._season_summary(
+        matches, {"id": "h", "name": "Home FC"}, {"id": "a", "name": "Away FC"}, kickoff
+    )
+
+    home = result["recent_form"]["home"]
+    away = result["recent_form"]["away"]
+    assert home["last_10"]["played"] == 2
+    assert home["last_10"]["form"] == "DW"
+    assert home["last_10"]["points"] == 4
+    assert home["last_10"]["avg_goals_for"] == 1.0
+    assert result["team_statistics"]["home"]["fixtures"]["played"] == {"total": 2, "home": 2, "away": 0}
+    assert result["team_statistics"]["home"]["goals"]["for"]["average"]["home"] == 1.0
+    assert len(result["head_to_head"]) == 1
+    assert result["head_to_head"][0]["home_goals"] == 2
+    assert result["standings"][0]["team"] == "Home FC"
+    assert result["standings"][0]["goal_difference"] == 1

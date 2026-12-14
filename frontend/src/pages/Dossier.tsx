@@ -18,7 +18,11 @@ type Dossier = {
   cache_hit?: boolean;
   notice?: string;
   fallback?: { active?: boolean; provider?: string; reason?: string; coverage?: string };
-  editorial_research?: { status?: string; items?: { title: string; publisher?: string; url: string; published_at?: string | null }[]; sources?: { name: string; topic?: string; url: string }[]; statistics_sources?: { name: string; url: string }[]; fetched_at?: string; warning?: string | null; note?: string };
+  team_statistics_source?: string;
+  standings_source?: string;
+  head_to_head_source?: string;
+  head_to_head_scope?: string;
+  recent_form_source?: string;
   pitchapi?: { configured?: boolean; active?: boolean; status?: string; warning?: string; note?: string; fetched_at?: string };
   xg_data?: { source?: string; status?: string; note?: string; teams?: Record<string, { team?: string; matches_available?: number; sample_requested?: number; avg_xg_for?: number | null; avg_xg_against?: number | null; matches?: { date?: string; opponent?: string; venue?: string; xg_for?: number; xg_against?: number }[] }> };
 };
@@ -31,8 +35,7 @@ const dateTime = (value?: string) => {
 };
 
 function StatGrid({ title, data }: { title: string; data: any }) {
-  if (!data || typeof data !== 'object') return <div className="text-sm text-slate-500">Statistiche non disponibili per questa squadra.</div>;
-  const entries = Object.entries(data).filter(([key, value]) => !['team','league','country','form','fixtures','goals','biggest','clean_sheet','failed_to_score','penalty','lineups','cards'].includes(key) && (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')).slice(0, 18);
+  if (!data || typeof data !== 'object' || !(Number(data.fixtures?.played?.total) > 0)) return <div className="text-sm text-slate-500">Statistiche stagionali non disponibili per questa squadra.</div>;
   const summary = [
     ['Partite', data.fixtures?.played?.total],
     ['Vittorie', data.fixtures?.wins?.total],
@@ -44,7 +47,7 @@ function StatGrid({ title, data }: { title: string; data: any }) {
     ['Senza segnare', data.failed_to_score?.total],
     ['Forma recente', data.form],
   ].filter(([, value]) => value !== undefined && value !== null);
-  return <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4"><h3 className="font-semibold text-white">{title}</h3><div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">{summary.map(([label,value]) => <div key={String(label)} className="rounded-lg bg-slate-900 p-3"><div className="text-xs text-slate-500">{label}</div><div className="mt-1 text-lg font-bold tabular-nums text-slate-100">{String(value)}</div></div>)}</div>{entries.length > 0 && <details className="mt-3"><summary className="cursor-pointer text-xs text-cyan-300">Altri indicatori grezzi</summary><div className="mt-2 grid grid-cols-2 gap-2 text-xs">{entries.map(([key,value]) => <div key={key} className="flex justify-between gap-2 border-b border-slate-800 py-1"><span className="text-slate-500">{key.replace(/_/g, ' ')}</span><span className="text-slate-300">{String(value)}</span></div>)}</div></details>}</div>;
+  return <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4"><h3 className="font-semibold text-white">{title}</h3><div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">{summary.map(([label,value]) => <div key={String(label)} className="rounded-lg bg-slate-900 p-3"><div className="text-xs text-slate-500">{label}</div><div className="mt-1 text-lg font-bold tabular-nums text-slate-100">{String(value)}</div></div>)}</div></div>;
 }
 
 function VenueSplitGrid({ title, data, venue }: { title: string; data: any; venue: 'home' | 'away' }) {
@@ -162,48 +165,45 @@ function ComparativeAnalysis({ data, homeName, awayName }: { data: Dossier; home
 
 
 function GoalBands({data,homeName,awayName}:{data:Dossier;homeName:string;awayName:string}){return <section className="panel space-y-4"><div><p className="eyebrow">Distribuzione osservata</p><h2 className="section-title mt-1">Fasce di gol nelle ultime partite</h2><p className="mt-1 text-xs text-slate-500">Gol totali fatti + subiti nelle gare concluse restituite. Frequenze storiche, non previsioni.</p></div><div className="grid gap-3 lg:grid-cols-2">{([['home',homeName],['away',awayName]] as [string,string][]).map(([side,name])=>{const ms=data.recent_form?.[side]?.matches??[];const bs=[{l:'0–1 gol',n:ms.filter((m:any)=>Number(m.goals_for)+Number(m.goals_against)<=1).length},{l:'2–3 gol',n:ms.filter((m:any)=>{const t=Number(m.goals_for)+Number(m.goals_against);return t>=2&&t<=3}).length},{l:'4+ gol',n:ms.filter((m:any)=>Number(m.goals_for)+Number(m.goals_against)>=4).length}];return <div key={side} className="rounded-xl border border-slate-800 bg-slate-950/60 p-4"><div className="flex justify-between"><h3 className="font-semibold text-white">{name}</h3><span className="text-xs text-slate-500">{ms.length} gare</span></div>{ms.length?<div className="mt-4 space-y-3">{bs.map(b=><div key={b.l}><div className="mb-1 flex justify-between text-xs"><span>{b.l}</span><strong>{b.n}/{ms.length} · {(b.n/ms.length*100).toFixed(0)}%</strong></div><div className="h-2 overflow-hidden rounded-full bg-slate-800"><div className="h-full rounded-full bg-cyan-500" style={{width:(b.n/ms.length*100)+'%'}}/></div></div>)}</div>:<p className="mt-3 text-sm text-slate-500">Nessun dato storico disponibile.</p>}</div>})}</div></section>}
-function RecentResultsTimeline({data,homeName,awayName}:{data:Dossier;homeName:string;awayName:string}){return <section className="panel space-y-4"><div><p className="eyebrow">Archivio recente</p><h2 className="section-title mt-1">Cronologia risultati</h2><p className="mt-1 text-xs text-slate-500">Ultime gare concluse, dalla più recente. Punteggio dal punto di vista della squadra.</p></div><div className="grid gap-3 lg:grid-cols-2">{([['home',homeName],['away',awayName]] as [string,string][]).map(([side,name])=>{const ms=data.recent_form?.[side]?.matches??[];return <div key={side} className="rounded-xl border border-slate-800 bg-slate-950/60 p-4"><h3 className="mb-3 font-semibold text-white">{name}</h3>{ms.length?<div className="space-y-2">{ms.map((m:any,i:number)=><div key={m.date+'-'+i} className="flex items-center justify-between gap-3 rounded-lg bg-slate-900/80 px-3 py-2.5"><div className="min-w-0"><div className="text-[11px] text-slate-500">{m.date?new Date(m.date).toLocaleDateString('it-IT',{day:'2-digit',month:'short',year:'numeric'}):'Data n/d'} · {m.venue??'Sede n/d'}</div><div className="truncate text-sm text-slate-200">vs {m.opponent??'Avversario n/d'}</div></div><div className="shrink-0 text-right"><span className={'rounded px-2 py-1 text-[11px] font-bold '+(m.result==='W'?'bg-emerald-500/15 text-emerald-300':m.result==='L'?'bg-rose-500/15 text-rose-300':'bg-amber-500/15 text-amber-300')}>{m.result??'n/d'}</span><div className="mt-1 text-sm font-bold tabular-nums text-white">{m.goals_for??'—'} – {m.goals_against??'—'}</div></div></div>)}</div>:<p className="text-sm text-slate-500">Nessun risultato storico disponibile.</p>}</div>})}</div></section>}
-function SeasonalVsRecent({data,homeName,awayName}:{data:Dossier;homeName:string;awayName:string}){return <section className="panel space-y-4"><div><p className="eyebrow">Trend e contesto</p><h2 className="section-title mt-1">Stagione vs forma recente</h2><p className="mt-1 text-xs text-slate-500">Medie stagionali aggregate e ultime 10 partite. Campioni differenti: confronto descrittivo.</p></div><div className="grid gap-3 lg:grid-cols-2">{([['home',homeName],['away',awayName]] as [string,string][]).map(([side,name])=>{const st=data.team_statistics?.[side],r=data.recent_form?.[side]?.last_10;const rows:[string,number|null,number|null][]=[['Gol fatti / gara',numeric(st?.goals?.for?.average?.total),numeric(r?.avg_goals_for)],['Gol subiti / gara',numeric(st?.goals?.against?.average?.total),numeric(r?.avg_goals_against)]];return <div key={side} className="rounded-xl border border-slate-800 bg-slate-950/60 p-4"><h3 className="font-semibold text-white">{name}</h3><table className="mt-3 w-full text-xs"><thead className="text-slate-500"><tr><th className="py-2 text-left">Indicatore</th><th className="py-2 text-right">Stagione</th><th className="py-2 text-right">Ultime 10</th><th className="py-2 text-right">Scarto</th></tr></thead><tbody>{rows.map(([l,s,v])=><tr key={l} className="border-t border-slate-800"><td className="py-2 text-slate-300">{l}</td><td className="py-2 text-right">{displayMetric(s)}</td><td className="py-2 text-right">{displayMetric(v)}</td><td className="py-2 text-right">{s===null||v===null?'n/d':(v-s>0?'+':'')+(v-s).toFixed(2)}</td></tr>)}</tbody></table><div className="mt-2 text-[11px] text-slate-500">Campione recente: {r?.played??'n/d'} gare · API-Football</div></div>})}</div></section>}
 function EvidenceSummary({data,homeName,awayName}:{data:Dossier;homeName:string;awayName:string}){const h=data.recent_form?.home?.last_10,a=data.recent_form?.away?.last_10;const hp=numeric(h?.played)&&Number(h.played)>0?Number(h.points)/Number(h.played):null,ap=numeric(a?.played)&&Number(a.played)>0?Number(a.points)/Number(a.played):null,hg=numeric(h?.avg_goals_for),ag=numeric(a?.avg_goals_for),hs=numeric(h?.avg_goals_against),as=numeric(a?.avg_goals_against);const good:string[]=[],bad:string[]=[],missing:string[]=[];if(hp!==null&&ap!==null){if(hp>ap)good.push(homeName+' ha raccolto più punti per gara nel campione recente.');else if(ap>hp)bad.push(awayName+' ha raccolto più punti per gara nel campione recente.');else good.push('Punti per gara recenti allineati.')}else missing.push('Confronto punti per gara non disponibile.');if(hg!==null&&ag!==null){if(hg>ag)good.push(homeName+' ha segnato più gol per gara.');else if(ag>hg)bad.push(awayName+' ha segnato più gol per gara.');else good.push('Media realizzativa simile.')}else missing.push('Confronto gol segnati incompleto.');if(hs!==null&&as!==null){if(hs<as)good.push(homeName+' ha subito meno gol per gara.');else if(as<hs)bad.push(awayName+' ha subito meno gol per gara.');else good.push('Media dei gol subiti simile.')}else missing.push('Confronto gol subiti incompleto.');if(!data.coverage?.team_statistics)missing.push('Statistiche stagionali complete non disponibili.');if(!data.coverage?.injuries)missing.push('Quadro indisponibili non verificabile.');if(!data.coverage?.lineups)missing.push('Formazioni ufficiali non disponibili per entrambe.');const list=(xs:string[],empty:string)=><ul className="mt-2 list-disc space-y-2 pl-4 text-xs leading-5 text-slate-300">{xs.length?xs.map((x,i)=><li key={i}>{x}</li>):<li className="list-none text-slate-500">{empty}</li>}</ul>;return <section className="panel space-y-4"><div><p className="eyebrow">Sintesi informativa</p><h2 className="section-title mt-1">Cosa emerge dai dati disponibili</h2><p className="mt-1 text-xs text-slate-500">Evidenze comparative descrittive: non sono un pronostico o una raccomandazione di puntata.</p></div><div className="grid gap-3 lg:grid-cols-3"><div className="rounded-xl border border-emerald-900/50 bg-emerald-950/10 p-4"><h3 className="text-sm font-semibold text-emerald-300">Elementi relativamente favorevoli</h3>{list(good,'Nessuna evidenza sufficiente.')}</div><div className="rounded-xl border border-rose-900/50 bg-rose-950/10 p-4"><h3 className="text-sm font-semibold text-rose-300">Elementi contrari / dall'altra parte</h3>{list(bad,'Nessuna evidenza opposta sufficiente.')}</div><div className="rounded-xl border border-amber-900/50 bg-amber-950/10 p-4"><h3 className="text-sm font-semibold text-amber-300">Non verificabile / mancante</h3>{list(missing,'Nessuna lacuna principale individuata.')}</div></div><p className="text-[11px] text-slate-500">Non viene assegnato un vantaggio probabilistico. Differenze piccole e campioni ridotti richiedono cautela.</p></section>}
-function SourceRegister({data}:{data:Dossier}){
-  const labels:Record<string,string>={recent_form:'Forma recente',team_statistics:'Statistiche stagionali',standings:'Classifica',head_to_head:'Scontri diretti',injuries:'Indisponibili',lineups:'Formazioni',xg:'Expected goals (xG)'};
-  const items=Object.entries(labels).map(([key,label])=>({key,label,available:data.coverage?.[key]===true}));
-  const available=items.filter(x=>x.available).length;
-  const fetchedAtMs=data.fetched_at?new Date(data.fetched_at).getTime():null;
-  const ageMinutes=fetchedAtMs!==null&&Number.isFinite(fetchedAtMs)?(Date.now()-fetchedAtMs)/60000:null;
-  const freshness=ageMinutes===null?'Orario non disponibile':ageMinutes<15?'Aggiornato da poco':ageMinutes<360?'In cache':'Da aggiornare';
-  return <section className="panel space-y-3"><div><p className="eyebrow">Qualità dei dati</p><h2 className="section-title mt-1">Fonti e aggiornamento</h2></div>
-    <div className="grid gap-2 sm:grid-cols-3"><div className="metric-card"><span>Dati presenti</span><strong>{available}/{items.length}</strong><small>Copertura, non affidabilità del pronostico</small></div><div className="metric-card"><span>Ultimo recupero</span><strong className="text-base">{freshness}</strong><small>{fetchedAtMs!==null&&Number.isFinite(fetchedAtMs)?new Date(fetchedAtMs).toLocaleString('it-IT',{timeZone:'Europe/Rome'}):'Orario non disponibile'}</small></div><div className="metric-card"><span>Fonte principale</span><strong className="text-base">{data.source??'Non identificata'}</strong><small>{data.cache_hit?'Risposta in cache':'Richiesta live'}</small></div></div>
-    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{items.map(item=><div key={item.key} className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2.5"><span className="text-xs text-slate-300">{item.label}</span><span className={'text-[11px] font-semibold '+(item.available?'text-emerald-300':'text-amber-300')}>{item.available?'Presente':'Non disponibile'}</span></div>)}</div>
-    {(data.coverage?.warnings??[]).length>0&&<details className="rounded-lg border border-slate-800 p-3"><summary className="cursor-pointer text-xs font-semibold text-slate-300">Problemi tecnici ({data.coverage!.warnings!.length})</summary><ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-slate-400">{data.coverage!.warnings!.map((w:string,i:number)=><li key={i}>{w}</li>)}</ul></details>}
-  </section>;
-}
-
 function FormationBoard({team}:{team:any}){
   const players=Array.isArray(team?.startXI)?team.startXI:[];
   const formation=String(team?.formation??'');
   const parsed=formation.match(/^\d+(?:-\d+)*$/)?formation.split('-').map(Number):[];
   const lineCounts=parsed.length&&parsed.reduce((a,b)=>a+b,0)===10?parsed:[4,3,3];
-  const validCoords=players.length===11&&players.every((p:any)=>Number.isFinite(Number(p.pitch_x))&&Number.isFinite(Number(p.pitch_y))&&Number(p.pitch_x)>=0&&Number(p.pitch_x)<=100&&Number(p.pitch_y)>=0&&Number(p.pitch_y)<=100);
-  const keeperCandidates=players.filter((p:any)=>Number(p.position)===1);
-  const keeper=keeperCandidates.length===1?keeperCandidates[0]:players[0];
-  const outfield=players.filter((p:any)=>p!==keeper);
+  // PitchAPI documents starter coordinates as normalized values in [0,1].
+  // Starter position_id is a formation-grid slot, not a goalkeeper/defender role.
+  const coordinates=players.length===11&&players.every((p:any)=>{const x=Number(p.pitch_x),y=Number(p.pitch_y);return p.pitch_x!==null&&p.pitch_x!==undefined&&p.pitch_x!==''&&p.pitch_y!==null&&p.pitch_y!==undefined&&p.pitch_y!==''&&Number.isFinite(x)&&Number.isFinite(y)&&x>=0&&x<=1&&y>=0&&y<=1;});
+  const keeper=players[0];
+  const outfield=players.slice(1);
   let offset=0;
   const rows=lineCounts.map((count:number)=>{const row=outfield.slice(offset,offset+count);offset+=count;return row;});
-  const hasCompleteFormation=players.length===11&&rows.every((row:any[],i:number)=>row.length===lineCounts[i]);
-  const coordinates=validCoords;
+  const complete=players.length===11&&rows.every((row:any[],i:number)=>row.length===lineCounts[i]);
+  const status=team?.confirmed?'Formazione ufficiale':'Formazione prevista';
   return <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 sm:p-4">
-    <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><div className="font-semibold text-white">{team?.team??'Squadra'}</div><div className="text-xs text-slate-500">{team?.coach?`Allenatore: ${team.coach} · `:''}{team?.confirmed?'Formazione ufficiale':'Formazione prevista'}</div></div><div className="text-lg font-bold text-cyan-300">{formation||'Modulo n/d'}</div></div>
-    {players.length===0?<p className="py-8 text-center text-sm text-slate-500">Nessun undici iniziale restituito dalla fonte.</p>:<div className="relative mx-auto w-full max-w-[420px] overflow-hidden rounded-xl border border-emerald-700/80 bg-[#176b43] shadow-inner">
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><div className="font-semibold text-white">{team?.team??'Squadra'}</div><div className="text-xs text-slate-500">{team?.coach?`Allenatore: ${team.coach} · `:''}{status}</div></div><div className="text-lg font-bold text-cyan-300">{formation||'Modulo n/d'}</div></div>
+    {players.length===0?<p className="py-8 text-center text-sm text-slate-500">La fonte non ha restituito i titolari.</p>:<div className="relative mx-auto w-full max-w-[420px] overflow-hidden rounded-xl border border-emerald-700/80 bg-[#176b43] shadow-inner">
       <div className="pointer-events-none absolute inset-2 rounded border border-white/45"/><div className="pointer-events-none absolute left-2 right-2 top-1/2 border-t border-white/40"/><div className="pointer-events-none absolute left-1/2 top-1/2 h-16 w-16 -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/40"/><div className="pointer-events-none absolute left-1/2 top-2 h-7 w-28 -translate-x-1/2 border-x border-b border-white/40"/><div className="pointer-events-none absolute bottom-2 left-1/2 h-7 w-28 -translate-x-1/2 border-x border-t border-white/40"/>
-      {coordinates?<div className="relative aspect-[4/5]">{players.map((p:any,i:number)=>{const x=Number(p.pitch_x);const y=Number(p.pitch_y);return <div key={p.name??i} className="absolute z-10 flex w-[22%] -translate-x-1/2 -translate-y-1/2 flex-col items-center text-center" style={{left:`${x}%`,top:`${100-y}%`}} title={p.name??''}><span className="grid h-7 w-7 place-items-center rounded-full border-2 border-white bg-slate-950 text-[10px] font-bold text-white shadow-lg sm:h-8 sm:w-8">{p.number??'•'}</span><span className="mt-0.5 max-w-full truncate rounded bg-slate-950/90 px-1 py-0.5 text-[9px] font-semibold leading-tight text-white sm:text-[10px]">{p.name??'Giocatore'}</span></div>})}</div>:<div className="relative flex aspect-[4/5] flex-col justify-around px-2 py-4">
+      {coordinates?<div className="relative aspect-[4/5]">{players.map((p:any,i:number)=>{const x=Number(p.pitch_x);const y=Number(p.pitch_y);return <div key={p.name??i} className="absolute z-10 flex w-[22%] -translate-x-1/2 -translate-y-1/2 flex-col items-center text-center" style={{left:`${x*100}%`,top:`${(1-y)*100}%`}} title={p.name??''}><span className="grid h-7 w-7 place-items-center rounded-full border-2 border-white bg-slate-950 text-[10px] font-bold text-white shadow-lg sm:h-8 sm:w-8">{p.number??'•'}</span><span className="mt-0.5 max-w-full truncate rounded bg-slate-950/90 px-1 py-0.5 text-[9px] font-semibold leading-tight text-white sm:text-[10px]">{p.name??'Giocatore'}</span></div>})}</div>:<div className="relative flex aspect-[4/5] flex-col justify-around px-2 py-4">
         {rows.slice().reverse().map((row:any[],i:number)=><div key={i} className="flex w-full items-center justify-around gap-1">{row.map((p:any,j:number)=><div key={p.name??j} className="flex min-w-0 flex-1 flex-col items-center text-center"><span className="grid h-8 w-8 place-items-center rounded-full border-2 border-white bg-slate-950 text-[10px] font-bold text-white shadow-lg sm:h-9 sm:w-9">{p.number??'•'}</span><span className="mt-0.5 max-w-full truncate rounded bg-slate-950/90 px-1 py-0.5 text-[9px] font-semibold leading-tight text-white sm:text-[10px]">{p.name??'Giocatore'}</span></div>)}</div>)}
         <div className="flex justify-center"><div className="flex w-24 flex-col items-center text-center"><span className="grid h-8 w-8 place-items-center rounded-full border-2 border-white bg-slate-950 text-[10px] font-bold text-white shadow-lg">{keeper?.number??'•'}</span><span className="mt-0.5 max-w-full truncate rounded bg-slate-950/90 px-1 py-0.5 text-[9px] font-semibold text-white">{keeper?.name??'Portiere'}</span></div></div>
       </div>}
     </div>}
-    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500"><span>{players.length} titolari ricevuti · {team?.substitutes?.length??0} riserve</span><span>{coordinates?'Posizioni fornite dalla fonte':hasCompleteFormation?'Disposizione ricostruita dal modulo':'Undici incompleto · disposizione indicativa'}</span></div>
+    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500"><span>{players.length} titolari ricevuti · {team?.substitutes?.length??0} riserve</span><span>{coordinates?'Coordinate reali PitchAPI · normalizzate 0–1':complete?'Schema ricostruito dal modulo · posizioni indicative':'Undici incompleto · disposizione indicativa'}</span></div>
     {(team?.substitutes??[]).length>0&&<details className="mt-2"><summary className="cursor-pointer text-xs text-cyan-300">Panchina ({team.substitutes.length})</summary><div className="mt-2 flex flex-wrap gap-2">{team.substitutes.map((p:any,i:number)=><span key={p.name??i} className="rounded bg-slate-900 px-2 py-1 text-xs text-slate-300">{p.number??''} {p.name??'Giocatore'}</span>)}</div></details>}
   </div>;
+}
+function XgComparison({data,homeName,awayName}:{data:Dossier;homeName:string;awayName:string}){
+  const xg=data.xg_data;
+  if(!xg||!['available','partial'].includes(String(xg.status))) return null;
+  const teams=xg.teams??{};
+  const rows:[string,any][]=[['home',teams.home],['away',teams.away]];
+  const fmt=(v:any)=>numeric(v)===null?'n/d':Number(v).toFixed(2);
+  return <section className="panel space-y-3"><div className="flex flex-wrap items-start justify-between gap-2"><div><p className="eyebrow">Qualità delle occasioni</p><h2 className="section-title mt-1">Expected goals · xG</h2><p className="mt-1 text-xs text-slate-500">Medie storiche delle ultime partite coperte, non una previsione della partita selezionata.</p></div><span className="pill-neutral">{xg.status==='available'?'Entrambe le squadre':'Campione parziale'}</span></div>
+    <div className="grid gap-3 sm:grid-cols-2">{rows.map(([side,team],i)=><div key={side} className="rounded-xl border border-slate-800 bg-slate-950/60 p-4"><div className="font-semibold text-white">{i===0?homeName:awayName}</div><div className="mt-1 text-[11px] text-slate-500">Campione: {team?.matches_available??0}/{team?.sample_requested??5} partite</div><div className="mt-3 grid grid-cols-2 gap-2"><div className="rounded-lg bg-slate-900 p-3"><div className="text-xs text-slate-500">xG creati / gara</div><div className="mt-1 text-2xl font-bold tabular-nums text-cyan-300">{fmt(team?.avg_xg_for)}</div></div><div className="rounded-lg bg-slate-900 p-3"><div className="text-xs text-slate-500">xG concessi / gara</div><div className="mt-1 text-2xl font-bold tabular-nums text-amber-300">{fmt(team?.avg_xg_against)}</div></div></div>
+      {(team?.matches??[]).length>0&&<details className="mt-3"><summary className="cursor-pointer text-xs text-cyan-300">Partite incluse nel campione</summary><div className="mt-2 space-y-1">{team.matches.map((m:any,j:number)=><div key={`${m.date}-${j}`} className="flex items-center justify-between gap-2 border-b border-slate-800 py-2 text-xs"><span className="min-w-0 truncate text-slate-400">{m.date?new Date(m.date).toLocaleDateString('it-IT'):'Data n/d'} · {m.opponent??'Avversario'}</span><span className="shrink-0 font-mono text-slate-200">{fmt(m.xg_for)} – {fmt(m.xg_against)}</span></div>)}</div></details>}</div>)}</div>
+    <p className="text-[11px] text-slate-500">Fonte: {xg.source??'PitchAPI'}. {xg.note??'Campione effettivo indicato per ciascuna squadra.'}</p>
+  </section>;
 }
 
 const Dossier = () => {
@@ -263,7 +263,7 @@ const Dossier = () => {
       standings: 'Classifica',
       head_to_head: 'Scontri diretti',
       injuries: 'Indisponibili',
-      lineups: 'Formazioni ufficiali',
+      lineups: 'Formazioni',
       recent_form: data.fallback?.active ? 'Forma recente da risultati (ultime 5/10)' : 'Forma ultime 10 partite',
       xg: 'Expected goals (xG)',
     };
@@ -272,7 +272,6 @@ const Dossier = () => {
     }));
   }, [data]);
   const coverageCount = coverageItems.filter(item => item.available).length;
-  const coveragePercent = coverageItems.length ? Math.round(coverageCount / coverageItems.length * 100) : 0;
   const fallbackHomeResults = data?.recent_form?.home?.matches?.length ?? 0;
   const fallbackAwayResults = data?.recent_form?.away?.matches?.length ?? 0;
 
@@ -349,16 +348,16 @@ const Dossier = () => {
       </section>}
     {data && <div className="space-y-4">
       {data.fallback?.active && <section className="panel border-amber-900/50 bg-amber-950/15 space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2"><strong className="text-amber-200">Dossier parziale · modalità di continuità</strong><span className="text-xs text-amber-300">Fonte alternativa: {data.fallback.provider ?? 'football-data.org'}</span></div>
-        <p className="text-sm text-slate-300">API-Football non è disponibile. La fonte alternativa ha restituito classifica e risultati conclusi recenti: {selected?.home_team ?? 'Casa'} ({fallbackHomeResults} gare) e {selected?.away_team ?? 'Trasferta'} ({fallbackAwayResults} gare). I risultati disponibili sono consultabili qui sotto, non soltanto come forma W-D-L. Statistiche avanzate, xG, infortuni e formazioni non sono forniti da questa fonte. Nessun dato mancante è stato stimato.</p>
-        {data.fallback.reason && <p className="text-xs text-slate-500">Motivo del passaggio: {data.fallback.reason}</p>}
+        <div className="flex flex-wrap items-center justify-between gap-2"><strong className="text-amber-200">Fonte primaria non disponibile · dossier combinato</strong><span className="text-xs text-amber-300">Base: {data.fallback.provider ?? "football-data.org"}</span></div>
+        <p className="text-sm text-slate-300">Base informativa dal fallback gratuito: {selected?.home_team ?? "Casa"} ({fallbackHomeResults} risultati) · {selected?.away_team ?? "Trasferta"} ({fallbackAwayResults} risultati). {data.pitchapi?.active ? "PitchAPI integra statistiche stagionali, forma, precedenti, formazioni e xG quando coperti." : "L’arricchimento PitchAPI non è disponibile per questa richiesta."} Le informazioni mancanti non vengono stimate.</p>
+        <details className="text-xs text-slate-500"><summary className="cursor-pointer">Motivo tecnico del fallback</summary><p className="mt-2">{data.fallback.reason ?? "Non comunicato"}</p></details>
       </section>}
       <section className="panel space-y-3">
         <div><h2 className="section-title">Riepilogo rapido</h2><p className="mt-1 text-xs leading-5 text-slate-500">Prima di leggere i dettagli: la disponibilità delle informazioni non equivale a una previsione. Dati assenti non significano assenza di problemi o rosa completa.</p></div>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <div className="panel"><div className="text-xs text-slate-500">Competizione</div><div className="mt-2 font-semibold text-white">{data.fixture?.league ?? 'n/d'}</div><div className="text-xs text-slate-500">Stagione {data.fixture?.season ?? 'n/d'}</div></div>
-        <div className="panel"><div className="text-xs text-slate-500">Precedenti trovati</div><div className="mt-2 text-2xl font-bold text-white">{data.head_to_head?.length ?? 0}</div><div className="text-xs text-slate-500">Ultimi incontri diretti restituiti</div></div>
-        <div className="panel"><div className="text-xs text-slate-500">Indisponibili / dubbi</div><div className="mt-2 text-lg font-bold text-white">{data.injuries?.status === "reported" ? `${data.injuries.count ?? 0} segnalazioni` : data.injuries?.status === "no_records_returned" ? "Nessun dato restituito" : "Non disponibile"}</div><div className="text-xs text-slate-500">Non equivale a rosa completa</div></div>
+        <div className="panel"><div className="text-xs text-slate-500">Precedenti trovati</div><div className="mt-2 text-2xl font-bold text-white">{data.coverage?.head_to_head ? (data.head_to_head?.length ?? 0) : "n/d"}</div><div className="text-xs text-slate-500">Ultimi incontri diretti restituiti</div></div>
+        <div className="panel"><div className="text-xs text-slate-500">Indisponibili / dubbi</div><div className="mt-2 text-lg font-bold text-white">{data.injuries?.status === "reported" ? `${data.injuries.count ?? 0} segnalazioni` : data.injuries?.status === "no_records_returned" ? "Nessuna segnalazione" : "n/d"}</div><div className="text-xs text-slate-500">Non equivale a rosa completa</div></div>
         <div className="panel"><div className="text-xs text-slate-500">Formazioni pubblicate</div><div className="mt-2 text-2xl font-bold text-white">{data.lineups?.status === 'available' ? 'Confermate' : data.lineups?.status === 'predicted' ? 'Previste' : data.lineups?.status === 'mixed' ? 'Miste' : data.lineups?.status === 'partial' ? 'Parziale' : 'Non disponibili'}</div><div className="text-xs text-slate-500">Non sono probabili formazioni</div></div>
       </div></section>
 
@@ -372,36 +371,33 @@ const Dossier = () => {
         </div>
         <p className="text-[11px] text-slate-500">Le sezioni non presenti vengono escluse dall’analisi: non sono stimate né considerate valori pari a zero.</p>
         {(data.coverage?.warnings ?? []).length > 0 && <details className="rounded-lg border border-amber-900/50 bg-amber-950/10 p-3"><summary className="cursor-pointer text-xs font-semibold text-amber-300">Dettagli sulle sezioni mancanti ({data.coverage!.warnings!.length})</summary><ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-amber-200">{data.coverage!.warnings!.map((warning:string,index:number) => <li key={index}>{warning}</li>)}</ul></details>}
-        <p className="text-[11px] text-slate-500">Fonte: {data.source ?? 'n/d'} · {data.cache_hit ? 'Risposta da cache' : 'Risposta appena acquisita'} · aggiornato {dateTime(data.fetched_at)}.</p>
+        <p className="text-[11px] text-slate-500">Fonte principale: {data.source ?? 'n/d'} · {data.cache_hit ? 'cache' : 'live'} · {dateTime(data.fetched_at)}{data.pitchapi?.active ? ` · Arricchimento PitchAPI: ${dateTime(data.pitchapi.fetched_at)}` : ''}.</p>
       </section>
 
       <section className="panel space-y-4">
         <h2 className="section-title">Approfondimenti</h2>
-      <details className="panel">
-        <summary className="cursor-pointer font-semibold text-white">Analisi approfondita · risultati, gol e andamento recente</summary>
-        <div className="mt-4 space-y-4">
-          <RecentResultsTimeline data={data} homeName={selected?.home_team ?? 'Casa'} awayName={selected?.away_team ?? 'Trasferta'}/>
-          <GoalBands data={data} homeName={selected?.home_team ?? 'Casa'} awayName={selected?.away_team ?? 'Trasferta'}/>
-          {!data.fallback?.active && <SeasonalVsRecent data={data} homeName={selected?.home_team ?? 'Casa'} awayName={selected?.away_team ?? 'Trasferta'}/>}
-        </div>
-      </details>
-      {!data.fallback?.active && <EvidenceSummary data={data} homeName={selected?.home_team ?? 'Casa'} awayName={selected?.away_team ?? 'Trasferta'}/>} 
-      <SourceRegister data={data}/>
+      {(data.recent_form?.home?.matches?.length || data.recent_form?.away?.matches?.length) ? <details className="panel">
+        <summary className="cursor-pointer font-semibold text-white">Distribuzione dei gol nelle gare recenti</summary>
+        <div className="mt-4"><GoalBands data={data} homeName={selected?.home_team ?? "Casa"} awayName={selected?.away_team ?? "Trasferta"}/></div>
+      </details> : null}
+      {(data.recent_form?.home?.available || data.recent_form?.away?.available) && <EvidenceSummary data={data} homeName={selected?.home_team ?? 'Casa'} awayName={selected?.away_team ?? 'Trasferta'}/>} 
+
       <section className="panel space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="eyebrow">Contesto partita</p><h2 className="section-title mt-1">Dettagli dell'incontro</h2></div><span className="pill-neutral">Fonte: {data.source ?? 'n/d'}</span></div>
+        <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="eyebrow">Contesto partita</p><h2 className="section-title mt-1">Dettagli dell'incontro</h2></div><span className="pill-neutral">Fonte: {data.team_statistics_source ?? data.source ?? 'n/d'}</span></div>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
           {[['Stadio', data.fixture?.venue], ['Città', data.fixture?.city], ['Arbitro', data.fixture?.referee], ['Stato provider', data.fixture?.status]].map(([label, value]) => <div key={label} className="rounded-lg border border-slate-800 bg-slate-950/60 p-3"><div className="text-[11px] text-slate-500">{label}</div><div className="mt-1 text-sm font-medium text-slate-200">{value || 'Non comunicato'}</div></div>)}
         </div>
       </section>
       {(data.recent_form?.home?.available || data.recent_form?.away?.available) && <ComparativeAnalysis data={data} homeName={selected?.home_team ?? 'Casa'} awayName={selected?.away_team ?? 'Trasferta'}/>}
-      {!data.fallback?.active && <section className="panel space-y-3"><div><h2 className="section-title">Rendimento casa / trasferta</h2><p className="mt-1 text-xs text-slate-500">Confronto descrittivo: rendimento casalingo della squadra di casa e rendimento esterno della squadra ospite. Dati stagionali del provider, non previsioni.</p></div><div className="grid gap-3 lg:grid-cols-2"><VenueSplitGrid title={selected?.home_team ?? 'Squadra di casa'} data={data.team_statistics?.home} venue="home"/><VenueSplitGrid title={selected?.away_team ?? 'Squadra ospite'} data={data.team_statistics?.away} venue="away"/></div></section>}
-      <details className="panel">
-        <summary className="cursor-pointer list-none font-semibold text-white">Approfondisci · Statistiche stagionali</summary>
-        <div className="mt-4"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="section-title">Statistiche stagionali</h2><span className="text-xs text-slate-500">Fonte: {data.source ?? 'n/d'} · {data.cache_hit ? 'cache' : 'richiesta live'}</span></div><div className="grid gap-3 lg:grid-cols-2"><StatGrid title={selected?.home_team ?? 'Casa'} data={data.team_statistics?.home}/><StatGrid title={selected?.away_team ?? 'Trasferta'} data={data.team_statistics?.away}/></div></div>
-      </details>
+      <XgComparison data={data} homeName={selected?.home_team ?? 'Casa'} awayName={selected?.away_team ?? 'Trasferta'}/>
+      {data.coverage?.team_statistics && <section className="panel space-y-3"><div><h2 className="section-title">Rendimento casa / trasferta</h2><p className="mt-1 text-xs text-slate-500">Confronto descrittivo: rendimento casalingo della squadra di casa e rendimento esterno della squadra ospite. Dati stagionali del provider, non previsioni.</p></div><div className="grid gap-3 lg:grid-cols-2"><VenueSplitGrid title={selected?.home_team ?? 'Squadra di casa'} data={data.team_statistics?.home} venue="home"/><VenueSplitGrid title={selected?.away_team ?? 'Squadra ospite'} data={data.team_statistics?.away} venue="away"/></div></section>}
+      {data.coverage?.team_statistics && <details className="panel">
+        <summary className="cursor-pointer list-none font-semibold text-white">Statistiche stagionali dettagliate</summary>
+        <div className="mt-4 grid gap-3 lg:grid-cols-2"><StatGrid title={selected?.home_team ?? 'Casa'} data={data.team_statistics?.home}/><StatGrid title={selected?.away_team ?? 'Trasferta'} data={data.team_statistics?.away}/></div>
+      </details>}
 
       <section className="panel space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="eyebrow">Rendimento recente</p><h2 className="section-title mt-1">{data.fallback?.active ? 'Forma recente ricostruita dai risultati conclusi' : 'Confronto forma ultime 5 e 10 partite'}</h2></div><span className="text-xs text-slate-500">{data.fallback?.active ? 'Risultati conclusi della stessa competizione · dati e punteggi effettivi' : 'Solo gare concluse · API-Football'}</span></div>
+        <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="eyebrow">Rendimento recente</p><h2 className="section-title mt-1">{data.fallback?.active ? 'Forma recente ricostruita dai risultati conclusi' : 'Confronto forma ultime 5 e 10 partite'}</h2></div><span className="text-xs text-slate-500">{data.recent_form_source ?? (data.fallback?.active ? 'Risultati conclusi della stessa competizione' : 'Solo gare concluse · API-Football')}</span></div>
         <div className="grid gap-3 lg:grid-cols-2">
           {([['home', selected?.home_team ?? 'Casa'], ['away', selected?.away_team ?? 'Trasferta']] as [string,string][]).map(([side,teamName]) => {
             const form = data.recent_form?.[side];
@@ -429,28 +425,28 @@ const Dossier = () => {
         <p className="text-[11px] leading-5 text-slate-500">Le percentuali Over e Goal sono frequenze osservate nelle partite concluse disponibili, non probabilità previsionali. Se il campione è inferiore a 5 o 10 gare, il numero effettivo è indicato nella scheda.</p>
       </section>
 
-      <details className="panel">
-        <summary className="cursor-pointer list-none font-semibold text-white">Approfondisci · Classifica</summary>
-        <div className="mt-4"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="section-title">Classifica del campionato</h2><span className="text-xs text-slate-500">Stagione {data.fixture?.season ?? 'n/d'} · {data.source ?? 'n/d'}</span></div>{(data.standings ?? []).length ? <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[720px] text-xs"><thead className="border-b border-slate-700 text-slate-500"><tr><th className="px-2 py-2 text-left">#</th><th className="px-2 py-2 text-left">Squadra</th><th className="px-2 py-2">PG</th><th className="px-2 py-2">V</th><th className="px-2 py-2">N</th><th className="px-2 py-2">P</th><th className="px-2 py-2">GF-GS</th><th className="px-2 py-2">DR</th><th className="px-2 py-2">PT</th><th className="px-2 py-2">Forma</th></tr></thead><tbody>{data.standings!.map((row:any,index:number) => <tr key={row.rank ?? index} className={row.team === selected?.home_team || row.team === selected?.away_team ? 'border-b border-slate-800 bg-cyan-950/30' : 'border-b border-slate-800/70'}><td className="px-2 py-2 text-slate-500">{row.rank ?? '—'}</td><td className="px-2 py-2 font-medium text-slate-200">{row.team ?? '—'}</td><td className="px-2 py-2 text-center">{row.played ?? '—'}</td><td className="px-2 py-2 text-center">{row.won ?? '—'}</td><td className="px-2 py-2 text-center">{row.drawn ?? '—'}</td><td className="px-2 py-2 text-center">{row.lost ?? '—'}</td><td className="px-2 py-2 text-center">{row.goals_for ?? '—'}-{row.goals_against ?? '—'}</td><td className="px-2 py-2 text-center">{row.goal_difference ?? '—'}</td><td className="px-2 py-2 text-center font-bold text-white">{row.points ?? '—'}</td><td className="px-2 py-2 font-mono text-cyan-300">{row.form ?? 'n/d'}</td></tr>)}</tbody></table></div> : <p className="mt-2 text-sm text-slate-500">Classifica non restituita per questa competizione o stagione.</p>}</div>
-      </details>
+      {data.coverage?.standings && <details className="panel">
+        <summary className="cursor-pointer list-none font-semibold text-white">Classifica</summary>
+        <div className="mt-4"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="section-title">Classifica del campionato</h2><span className="text-xs text-slate-500">Stagione {data.fixture?.season ?? 'n/d'} · {data.standings_source ?? data.source ?? 'n/d'}</span></div>{(data.standings ?? []).length ? <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[720px] text-xs"><thead className="border-b border-slate-700 text-slate-500"><tr><th className="px-2 py-2 text-left">#</th><th className="px-2 py-2 text-left">Squadra</th><th className="px-2 py-2">PG</th><th className="px-2 py-2">V</th><th className="px-2 py-2">N</th><th className="px-2 py-2">P</th><th className="px-2 py-2">GF-GS</th><th className="px-2 py-2">DR</th><th className="px-2 py-2">PT</th><th className="px-2 py-2">Forma</th></tr></thead><tbody>{data.standings!.map((row:any,index:number) => <tr key={row.rank ?? index} className={row.team === selected?.home_team || row.team === selected?.away_team ? 'border-b border-slate-800 bg-cyan-950/30' : 'border-b border-slate-800/70'}><td className="px-2 py-2 text-slate-500">{row.rank ?? '—'}</td><td className="px-2 py-2 font-medium text-slate-200">{row.team ?? '—'}</td><td className="px-2 py-2 text-center">{row.played ?? '—'}</td><td className="px-2 py-2 text-center">{row.won ?? '—'}</td><td className="px-2 py-2 text-center">{row.drawn ?? '—'}</td><td className="px-2 py-2 text-center">{row.lost ?? '—'}</td><td className="px-2 py-2 text-center">{row.goals_for ?? '—'}-{row.goals_against ?? '—'}</td><td className="px-2 py-2 text-center">{row.goal_difference ?? '—'}</td><td className="px-2 py-2 text-center font-bold text-white">{row.points ?? '—'}</td><td className="px-2 py-2 font-mono text-cyan-300">{row.form ?? 'n/d'}</td></tr>)}</tbody></table></div> : <p className="mt-2 text-sm text-slate-500">Classifica non restituita per questa competizione o stagione.</p>}</div>
+      </details>}
 
-      <details className="panel">
-        <summary className="cursor-pointer list-none font-semibold text-white">Approfondisci · Indisponibili e dubbi</summary>
+      {data.injuries?.status === 'reported' && (data.injuries?.items?.length ?? 0) > 0 && <details className="panel">
+        <summary className="cursor-pointer list-none font-semibold text-white">Indisponibili e dubbi ({data.injuries.count ?? data.injuries.items?.length})</summary>
         <div className="mt-4"><h2 className="section-title">Indisponibili e giocatori in dubbio</h2>{(data.injuries?.items ?? []).length ? <div className="mt-3 space-y-2">{data.injuries!.items!.map((item:any,index:number) => <div key={index} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 p-3"><div><div className="font-medium text-slate-200">{item.player ?? 'Giocatore n/d'}</div><div className="text-xs text-slate-500">{item.team ?? 'Squadra n/d'} · {item.reason ?? 'Motivazione non specificata'}</div></div><span className="text-xs text-amber-300">{item.status === 'questionable' ? 'In dubbio' : 'Indisponibile'}</span></div>)}</div> : <p className="mt-2 text-sm text-slate-500">{data.injuries?.note ?? 'Il provider non ha restituito segnalazioni verificabili. Non equivale a conferma che entrambe le rose siano al completo.'}</p>}</div>
-      </details>
+      </details>}
 
-      <details className="panel">
-        <summary className="cursor-pointer list-none font-semibold text-white">Approfondisci · Formazioni probabili e ufficiali</summary>
+      {data.coverage?.lineups && <details className="panel">
+        <summary className="cursor-pointer list-none font-semibold text-white">Formazioni e moduli</summary>
         <div className="mt-4"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="section-title">Formazioni e moduli</h2><span className="text-xs text-slate-500">{data.lineups?.status === 'available' ? 'Ufficiali per entrambe' : data.lineups?.status === 'predicted' ? 'Previste · da confermare' : data.lineups?.status === 'mixed' ? 'Stato misto' : data.lineups?.status === 'partial' ? 'Parziali' : 'Non disponibili'}</span></div><p className="mt-2 text-xs text-slate-500">{data.lineups?.note}</p><div className="mt-3 grid gap-3 lg:grid-cols-2">{(['home','away'] as const).map(side=><FormationBoard key={side} team={data.lineups?.teams?.[side]}/>)}</div></div>
-      </details>
+      </details>}
+
+      {data.coverage?.head_to_head && <details className="panel">
+        <summary className="cursor-pointer list-none font-semibold text-white">Precedenti diretti {data.head_to_head_scope ? "· stagione corrente" : ""}</summary>
+        <div className="mt-4"><h2 className="section-title">Precedenti diretti</h2><p className="mt-1 text-xs text-slate-500">{data.head_to_head_scope ?? ""}</p>{(data.head_to_head ?? []).length ? <div className="mt-3 overflow-x-auto"><table className="w-full text-sm"><thead className="text-xs text-slate-500"><tr><th className="py-2 text-left">Data</th><th className="py-2 text-left">Partita</th><th className="py-2 text-right">Risultato</th></tr></thead><tbody>{data.head_to_head!.map((item:any,index:number) => <tr key={index} className="border-t border-slate-800"><td className="py-2 text-slate-400">{item.date ? new Date(item.date).toLocaleDateString('it-IT') : '—'}</td><td className="py-2 text-slate-200">{item.home} – {item.away}</td><td className="py-2 text-right font-semibold text-white">{item.home_goals ?? '—'} – {item.away_goals ?? '—'}</td></tr>)}</tbody></table></div> : <p className="mt-2 text-sm text-slate-500">Precedenti non restituiti per questa partita.</p>}</div>
+      </details>}
 
       <details className="panel">
-        <summary className="cursor-pointer list-none font-semibold text-white">Approfondisci · Precedenti diretti</summary>
-        <div className="mt-4"><h2 className="section-title">Precedenti diretti</h2>{(data.head_to_head ?? []).length ? <div className="mt-3 overflow-x-auto"><table className="w-full text-sm"><thead className="text-xs text-slate-500"><tr><th className="py-2 text-left">Data</th><th className="py-2 text-left">Partita</th><th className="py-2 text-right">Risultato</th></tr></thead><tbody>{data.head_to_head!.map((item:any,index:number) => <tr key={index} className="border-t border-slate-800"><td className="py-2 text-slate-400">{item.date ? new Date(item.date).toLocaleDateString('it-IT') : '—'}</td><td className="py-2 text-slate-200">{item.home} – {item.away}</td><td className="py-2 text-right font-semibold text-white">{item.home_goals ?? '—'} – {item.away_goals ?? '—'}</td></tr>)}</tbody></table></div> : <p className="mt-2 text-sm text-slate-500">Precedenti non restituiti per questa partita.</p>}</div>
-      </details>
-
-      <details className="panel">
-        <summary className="cursor-pointer list-none font-semibold text-white">Approfondisci · Dettagli sulle fonti</summary>
+        <summary className="cursor-pointer list-none font-semibold text-white">Dettagli sulle fonti</summary>
         <div className="mt-4"><h2 className="section-title">Note sulla fonte</h2><p className="mt-2 text-xs leading-5 text-slate-400">{data.notice}</p><p className="mt-2 text-xs text-slate-500">La copertura varia in base alla competizione e alla partita. I dati sono descrittivi e non costituiscono pronostici, indicazioni di puntata o garanzie di accuratezza.</p></div>
       </details>
       </section>

@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session
 
 from app.collectors.api_football_provider import ApiFootballAccountSuspended, ApiFootballInvalidKey, ApiFootballProvider
 from app.collectors.dossier_fallback import build_partial_dossier, competition_code
-from app.collectors.editorial_research import build_editorial_research
 from app.collectors.pitchapi_provider import PitchAPIError, PitchAPIProvider
 from app.collectors.football_data_provider import FootballDataProvider
 from app.config import settings
@@ -176,14 +175,6 @@ def _reserve_pitchapi_budget(db: Session, now: datetime | None = None) -> bool:
         return False
 
 
-def _attach_editorial_research(result: dict, match: Match) -> dict:
-    result["editorial_research"] = build_editorial_research({
-        "home_team": match.home_team, "away_team": match.away_team,
-        "competition": match.competition,
-    })
-    return result
-
-
 def _attach_pitchapi_data(result: dict, match: Match, db: Session) -> dict:
     """Enrich the dossier with free-tier xG and lineup data when a key is configured."""
     if not settings.PITCHAPI_API_KEY:
@@ -214,13 +205,56 @@ def _attach_pitchapi_data(result: dict, match: Match, db: Session) -> dict:
     existing_lineups = result.get("lineups") or {}
     if pitch_lineups.get("status") in {"available", "predicted", "mixed", "partial"} and existing_lineups.get("status") != "available":
         result["lineups"] = pitch_lineups
-        coverage["lineups"] = pitch_lineups.get("status") in {"available", "predicted", "mixed"}
+        # A partial lineup is still real evidence for one side; represent the
+        # completeness in lineups.status rather than hiding the entire section.
+        coverage["lineups"] = pitch_lineups.get("status") in {"available", "predicted", "mixed", "partial"} and any(
+            bool((pitch_lineups.get("teams") or {}).get(side, {}).get("startXI"))
+            for side in ("home", "away")
+        )
     elif pitch_lineups.get("status") == "unavailable":
         warnings.append(pitch_lineups.get("note") or "PitchAPI non ha restituito le formazioni.")
     xg_data = data.get("xg_data") or {}
+    season_data = xg_data.pop("season_data", None) or {}
     result["xg_data"] = xg_data
-    coverage["xg"] = xg_data.get("status") == "available"
-    if xg_data.get("status") != "available":
+    # Reuse the same free league-results response for useful pre-match context.
+    # Never overwrite richer API-Football/football-data fields with a smaller sample.
+    if season_data:
+        if not coverage.get("team_statistics") and season_data.get("team_statistics"):
+            result["team_statistics"] = season_data["team_statistics"]
+            result["team_statistics_source"] = season_data.get("source")
+            coverage["team_statistics"] = any(
+                int((((season_data["team_statistics"].get(side) or {}).get("fixtures") or {}).get("played") or {}).get("total") or 0) > 0
+                for side in ("home", "away")
+            )
+        if not coverage.get("standings") and season_data.get("standings"):
+            result["standings"] = season_data["standings"]
+            result["standings_source"] = season_data.get("source")
+            coverage["standings"] = True
+        if not coverage.get("head_to_head") and season_data.get("head_to_head"):
+            result["head_to_head"] = season_data["head_to_head"]
+            result["head_to_head_source"] = season_data.get("source")
+            result["head_to_head_scope"] = "Solo incontri della stagione corrente nella stessa competizione"
+            coverage["head_to_head"] = True
+        current_form = result.setdefault("recent_form", {})
+        pitch_form_used = False
+        for side in ("home", "away"):
+            incoming = (season_data.get("recent_form") or {}).get(side) or {}
+            current = current_form.get(side) or {}
+            if incoming.get("available") and len(incoming.get("matches") or []) > len(current.get("matches") or []):
+                current_form[side] = incoming
+                pitch_form_used = True
+        if pitch_form_used:
+            result["recent_form_source"] = season_data.get("source")
+            coverage["recent_form"] = any(
+                bool((current_form.get(side) or {}).get("available"))
+                for side in ("home", "away")
+            )
+    # Partial xG is useful if the actual sample size is shown per team.
+    coverage["xg"] = xg_data.get("status") in {"available", "partial"} and any(
+        int(((xg_data.get("teams") or {}).get(side) or {}).get("matches_available") or 0) > 0
+        for side in ("home", "away")
+    )
+    if xg_data.get("status") not in {"available", "partial"}:
         warnings.append(xg_data.get("note") or "Campione xG PitchAPI incompleto o non disponibile.")
     return result
 
@@ -333,7 +367,6 @@ def get_pre_match_dossier(match_id: int, db: Session = Depends(get_db)):
     # Do not fail the whole dossier when API-Football is not configured.
     if not settings.API_FOOTBALL_KEY:
         result = _fallback_dossier(match, "API_FOOTBALL_KEY non configurata")
-        _attach_editorial_research(result, match)
         _attach_pitchapi_data(result, match, db)
         _store_dossier_cache(db, match, result)
         return {**result, "cache_hit": False}
@@ -343,7 +376,6 @@ def get_pre_match_dossier(match_id: int, db: Session = Depends(get_db)):
     suspended, suspension_reason = ApiFootballProvider.suspension_state()
     if suspended:
         result = _fallback_dossier(match, suspension_reason or "Account API-Football sospeso")
-        _attach_editorial_research(result, match)
         _attach_pitchapi_data(result, match, db)
         _store_dossier_cache(db, match, result)
         return {**result, "cache_hit": False}
@@ -388,7 +420,6 @@ def get_pre_match_dossier(match_id: int, db: Session = Depends(get_db)):
         "kickoff": match.kickoff.isoformat() if match.kickoff else None,
         "home_team": match.home_team, "away_team": match.away_team, "status": match.status,
     }
-    _attach_editorial_research(result, match)
     _attach_pitchapi_data(result, match, db)
     _store_dossier_cache(db, match, result)
     return {**result, "cache_hit": False}
