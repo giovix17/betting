@@ -18,7 +18,7 @@ type DataStatus = {
   providers?: {
     fixtures_and_results?: { provider?: string; status?: string; coverage?: string; competitions_requested?: string[] };
     sisal_odds?: { provider?: string; status?: string; bookmakers_requested?: string[]; license_note?: string };
-    pre_match_dossier?: { provider?: string; status?: string; coverage_note?: string; quota_policy?: { estimated_provider_calls_per_dossier?: number; maximum_dossiers_per_process_day?: number; cache_ttl_seconds?: number; automatic_polling?: boolean } };
+    pre_match_dossier?: { provider?: string; status?: string; credential_configured?: boolean; coverage_note?: string; quota_policy?: { estimated_provider_calls_per_dossier?: number; maximum_dossiers_per_process_day?: number; cache_ttl_seconds?: number; automatic_polling?: boolean } };
   };
   stored_data?: {
     matches?: number;
@@ -41,6 +41,9 @@ const statusLabel = (status?: string) => ({
   configured_not_probed: 'Configurato · non verificato',
   configured_but_mode_disabled: 'Configurato · modalità disattivata',
   reachable: 'Raggiungibile · verificato',
+  invalid_credentials: 'Chiave rifiutata dal provider',
+  forbidden: 'Accesso negato · HTTP 403',
+  error: 'Verifica non riuscita',
 }[status ?? ''] ?? 'Non disponibile');
 
 const StatusRow = ({ label, value, detail }: { label: string; value: string; detail?: string }) => (
@@ -143,8 +146,8 @@ const Settings = () => {
     </div>
 
     {error && <p role="alert" className="rounded-xl border border-red-900 bg-red-950/30 p-3 text-sm text-red-300">{error}</p>}
-    <p className="text-xs text-slate-500">La verifica esegue al massimo una richiesta per provider configurato e impone 15 minuti di pausa tra le prove, per proteggere le quote API. Le quote vengono salvate solo se nuove o modificate.</p>
-    {probeResult && <section className="panel space-y-3"><h2 className="section-title">Esito ultima acquisizione</h2><div className="grid gap-3 sm:grid-cols-2">{(['fixtures_and_results', 'sisal_odds'] as const).map(key => { const item = probeResult[key] ?? {}; return <div key={key} className="rounded-lg border border-slate-800 p-3"><div className="text-sm font-semibold text-slate-200">{key === 'fixtures_and_results' ? 'Partite e risultati' : 'Quote Sisal (aggregatore)'}</div><div className={item.status === 'reachable' ? 'mt-1 text-sm text-emerald-300' : 'mt-1 text-sm text-amber-300'}>{item.status ?? '—'}</div><div className="mt-2 text-xs text-slate-400">{item.matches_received !== undefined ? item.matches_received + ' partite ricevute · ' + item.matches_persisted + ' salvate' : item.quotes_received !== undefined ? item.quotes_received + ' quote ricevute · ' + item.snapshots_saved + ' snapshot nuovi · ' + item.unchanged_or_invalid_skipped + ' invariati/non validi ignorati' : item.message ?? ''}</div>{item.http_status && <div className="mt-1 text-xs text-rose-300">HTTP {item.http_status}</div>}</div>; })}</div><p className="text-xs text-slate-500">Verifica eseguita: {probeResult.checked_at ? new Date(probeResult.checked_at).toLocaleString('it-IT') : '—'}. I provider possono rispondere correttamente anche con zero eventi disponibili nella data richiesta.</p></section>}
+    <p className="text-xs text-slate-500">La verifica esegue anche il controllo API-Football /status (senza consumo della quota fixture), oltre ai controlli calendario e quote. Impone 15 minuti di pausa tra le prove per proteggere le quote API. Le quote vengono salvate solo se nuove o modificate.</p>
+    {probeResult && <section className="panel space-y-3"><h2 className="section-title">Esito ultima acquisizione</h2><div className="grid gap-3 sm:grid-cols-2">{(['api_football', 'fixtures_and_results', 'sisal_odds'] as const).map(key => { const item = probeResult[key] ?? {}; return <div key={key} className="rounded-lg border border-slate-800 p-3"><div className="text-sm font-semibold text-slate-200">{key === 'api_football' ? 'API-Football · verifica chiave' : key === 'fixtures_and_results' ? 'Partite e risultati' : 'Quote Sisal (aggregatore)'}</div><div className={item.status === 'reachable' ? 'mt-1 text-sm text-emerald-300' : 'mt-1 text-sm text-amber-300'}>{item.status ?? '—'}</div><div className="mt-2 text-xs text-slate-400">{item.quota_consumed === 0 ? 'Controllo credenziali senza consumo quota fixture · ' + (item.message ?? '') : item.matches_received !== undefined ? item.matches_received + ' partite ricevute · ' + item.matches_persisted + ' salvate' : item.quotes_received !== undefined ? item.quotes_received + ' quote ricevute · ' + item.snapshots_saved + ' snapshot nuovi · ' + item.unchanged_or_invalid_skipped + ' invariati/non validi ignorati' : item.message ?? ''}</div>{item.http_status && <div className="mt-1 text-xs text-rose-300">HTTP {item.http_status}</div>}</div>; })}</div><p className="text-xs text-slate-500">Verifica eseguita: {probeResult.checked_at ? new Date(probeResult.checked_at).toLocaleString('it-IT') : '—'}. I provider possono rispondere correttamente anche con zero eventi disponibili nella data richiesta.</p></section>}
 
     <section className="panel space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="eyebrow">Optional intelligence layer</p><h2 className="section-title">AI Analyst · OpenRouter Free</h2><p className="mt-1 text-sm text-slate-400">Analizza testi, report e informazioni che inserisci tu. L'AI non recupera notizie in autonomia e non sostituisce le statistiche.</p></div><span className={aiStatus.enabled ? 'rounded-full border border-emerald-800 bg-emerald-950/30 px-3 py-1 text-xs text-emerald-300' : 'rounded-full border border-slate-700 px-3 py-1 text-xs text-slate-400'}>{aiStatus.enabled ? 'Provider configurato' : 'In attesa di API key'}</span></div>
