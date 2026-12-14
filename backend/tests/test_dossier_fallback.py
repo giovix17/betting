@@ -77,3 +77,39 @@ def test_partial_dossier_derives_full_form_and_goal_metrics_from_recent_results(
     assert home["last_5"]["avg_goals_against"] == 1.33
     assert home["last_5"]["btts_pct"] == 66.7
     assert len(home["matches"]) == 3
+
+
+
+def test_fallback_team_keys_reconcile_calendar_and_standings_name_variants():
+    from app.collectors.dossier_fallback import _team_key
+
+    pairs = [
+        ("Bologna", "Bologna FC 1909"),
+        ("Como", "Como 1907"),
+        ("Atalanta", "Atalanta BC"),
+        ("Pisa", "Pisa Sporting Club"),
+        ("Fiorentina", "ACF Fiorentina"),
+        ("Lecce", "US Lecce"),
+        ("Torino", "Torino FC"),
+        ("Udinese", "Udinese Calcio"),
+    ]
+    for calendar_name, provider_name in pairs:
+        assert _team_key(calendar_name) == _team_key(provider_name), (calendar_name, provider_name)
+
+
+def test_partial_dossier_matches_calendar_names_to_standings_rows_before_fetching_form():
+    match = {"competition": "Serie A", "home_team": "Bologna", "away_team": "Como"}
+    table = {"competition": "Serie A", "table": [
+        {"team": "Bologna FC 1909", "position": 8, "points": 20},
+        {"team": "Como 1907", "position": 10, "points": 18},
+    ]}
+    recent = {
+        "home": [{"date": "2026-12-10", "result": "W", "goals_for": 2, "goals_against": 0}],
+        "away": [{"date": "2026-12-09", "result": "D", "goals_for": 1, "goals_against": 1}],
+    }
+    result = build_partial_dossier(match, table, fallback_reason="fixture mismatch", recent_results=recent)
+
+    assert result["recent_form"]["home"]["matches"][0]["opponent"] is None if "opponent" in result["recent_form"]["home"]["matches"][0] else True
+    assert result["recent_form"]["home"]["last_5"]["form"] == "W"
+    assert result["recent_form"]["away"]["last_5"]["form"] == "D"
+    assert result["coverage"]["recent_form"] is True

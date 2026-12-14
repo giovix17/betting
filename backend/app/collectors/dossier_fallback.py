@@ -18,15 +18,28 @@ def _key(value: str | None) -> str:
 
 def _team_key(value: str | None) -> str:
     key = _key(value)
+    aliases = {
+        "internazionalemilano": "inter", "internazionale": "inter",
+        "intermilan": "inter", "acmilan": "milan", "asroma": "roma",
+        "juventusfc": "juventus", "parmacalcio1913": "parma",
+        "parmacalcio": "parma", "acffiorentina": "fiorentina",
+        "bolognafc1909": "bologna", "bolognacf1909": "bologna",
+        "como1907": "como", "comocalcio1907": "como",
+        "atalantabc": "atalanta", "pisasportingclub": "pisa",
+        "pisasc": "pisa", "hellasverona": "verona",
+        "hellasveronafc": "verona", "veronafc": "verona",
+        "torinofc": "torino", "genoacfc": "genoa",
+        "udinesecalcio": "udinese", "cagliaricalcio": "cagliari",
+        "sassuolocalcio": "sassuolo", "empolifc": "empoli",
+        "uslecce": "lecce", "acmonza": "monza", "monza1912": "monza",
+        "uscremonese": "cremonese",
+    }
+    if key in aliases:
+        return aliases[key]
     for prefix in ("footballclub", "fc", "ac", "as", "ssc", "afc", "us"):
         if key.startswith(prefix) and len(key) > len(prefix) + 3:
             key = key[len(prefix):]
             break
-    aliases = {
-        "internazionalemilano": "inter", "internazionale": "inter",
-        "acmilan": "milan", "asroma": "roma", "juventusfc": "juventus",
-        "parmacalcio1913": "parma", "acffiorentina": "fiorentina",
-    }
     return aliases.get(key, key)
 
 def competition_code(value: str | None) -> str | None:
