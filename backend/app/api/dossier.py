@@ -222,7 +222,7 @@ def get_pre_match_dossier(match_id: int, db: Session = Depends(get_db)):
     suspended, suspension_reason = ApiFootballProvider.suspension_state()
     if suspended:
         result = _fallback_dossier(match, suspension_reason or "Account API-Football sospeso")
-        _CACHE[match_id] = (now, result)
+        _store_dossier_cache(db, match, result)
         return {**result, "cache_hit": False}
 
     provider = ApiFootballProvider(settings.API_FOOTBALL_KEY)
