@@ -130,3 +130,8 @@ export const settleBetLedgerEntry = (betId: number, result: 'won' | 'lost' | 'vo
 export const getBetLedgerAnalytics = () => isDemoMode
   ? demoResponse({ bets_total: 0, bets_open: 0, bets_settled: 0, wins: 0, losses: 0, voids: 0, total_staked: 0, net_profit: 0, roi_percent: null, yield_percent: null, max_drawdown_currency: 0, clv_observations: 0, clv_coverage_percent: null, average_clv_percent: null })
   : api.get('/bets/analytics');
+
+
+export const getArchivedSisalEvents = (league?: string, limit = 100) => isDemoMode
+  ? demoResponse({ items: [], count: 0, events_available: 0, provider_calls: 0, warning: 'La preview non contiene eventi reali archiviati.' })
+  : api.get('/odds/archive-events', { params: { league: league || undefined, limit } });
