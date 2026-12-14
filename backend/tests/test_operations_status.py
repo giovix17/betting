@@ -210,7 +210,7 @@ def test_sisal_odds_probe_budget_stops_before_monthly_free_plan_ceiling():
     from sqlalchemy import create_engine
     from sqlalchemy.orm import Session
     from app.api.operations import _reserve_sisal_odds_probe_budget
-    from app.database.models import Base, ProviderMonthlyUsage
+    from app.database.models import Base, ProviderDailyUsage, ProviderMonthlyUsage
 
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
