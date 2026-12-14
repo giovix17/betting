@@ -11,7 +11,7 @@ type Quote = {
 type BoardResponse = { items?: Quote[]; returned?: number; fetched_at?: string; source?: string; mock?: boolean; license_notice?: string; rate_limit_remaining?: string | null };
 type MarketFilter = 'ALL' | '1X2' | 'TOTALS' | 'BTTS';
 type AnalysisProfile = 'ALL' | 'PRUDENT' | 'BALANCED' | 'INTERESTING' | 'HIGH' | 'EXTREME' | 'AVOID';
-type MarketRow = Quote & { fairProbability: number | null; fairOdds: number | null; bestOdds: number | null; bestBookmaker: string | null; bookmakerCount: number };
+type MarketRow = Quote & { fairProbability: number | null; fairOdds: number | null };
 type MovementItem = {
   bookmaker: string; market: string; line?: number | null; selection: string;
   observations: number; opening_odds: number; latest_odds: number;
@@ -153,19 +153,7 @@ const TodaysBestBets = () => {
     all.forEach(item => { const key = marketGroupKey(item); grouped.set(key, [...(grouped.get(key) || []), item]); });
     let result: MarketRow[] = all.map(item => {
       const probability = noVigProbability(grouped.get(marketGroupKey(item)) || [], item);
-      return { ...item, fairProbability: probability, fairOdds: probability !== null ? 1 / probability : null, bestOdds: null, bestBookmaker: null, bookmakerCount: 0 };
-    });
-    // Compare identical event, market, line and outcome across bookmakers.
-    const comparisons = new Map<string, MarketRow[]>();
-    result.forEach(item => {
-      const key = [item.event_id, marketType(item.market || ''), normalizedLine(item), normalizeSelection(item.selection)].join('|');
-      comparisons.set(key, [...(comparisons.get(key) || []), item]);
-    });
-    result = result.map(item => {
-      const key = [item.event_id, marketType(item.market || ''), normalizedLine(item), normalizeSelection(item.selection)].join('|');
-      const comparable = comparisons.get(key) || [];
-      const best = comparable.reduce<MarketRow | null>((current, candidate) => !current || (candidate.odds || 0) > (current.odds || 0) ? candidate : current, null);
-      return { ...item, bestOdds: best?.odds ?? null, bestBookmaker: best?.bookmaker ?? null, bookmakerCount: new Set(comparable.map(row => row.bookmaker)).size };
+      return { ...item, fairProbability: probability, fairOdds: probability !== null ? 1 / probability : null };
     });
     if (profile === 'PRUDENT') result = result.filter(item => (item.odds ?? 0) <= 1.60);
     if (profile === 'BALANCED') result = result.filter(item => (item.odds ?? 0) > 1.60 && (item.odds ?? 0) <= 2.50);
@@ -280,7 +268,7 @@ const TodaysBestBets = () => {
           </div>
           <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-2 lg:grid-cols-5">
             <div className="rounded-xl bg-slate-900 p-3"><p className="text-[10px] uppercase text-slate-500">Prob. no-vig</p><p className="mt-1 text-sm font-semibold text-slate-200">{fmtPct(item.fairProbability)}</p></div>
-            <div className="rounded-xl bg-slate-900 p-3"><p className="text-[10px] uppercase text-slate-500">Quota equa mercato</p><p className="mt-1 text-sm font-semibold text-slate-200">{item.fairOdds !== null ? item.fairOdds.toFixed(2) : '—'}</p></div><div className="rounded-xl bg-slate-900 p-3"><p className="text-[10px] uppercase text-slate-500">Quota Sisal osservata</p><p className="mt-1 text-sm font-semibold text-cyan-200">{item.bestOdds !== null ? item.bestOdds.toFixed(2) : '—'}</p><p className="text-[10px] text-slate-500">{item.bestBookmaker || '—'} · {item.bookmakerCount} {item.bookmakerCount === 1 ? 'operatore' : 'operatori'}</p></div>
+            <div className="rounded-xl bg-slate-900 p-3"><p className="text-[10px] uppercase text-slate-500">Riferimento no-vig Sisal</p><p className="mt-1 text-sm font-semibold text-slate-200">{item.fairOdds !== null ? item.fairOdds.toFixed(2) : '—'}</p></div><div className="rounded-xl bg-slate-900 p-3"><p className="text-[10px] uppercase text-slate-500">Quota Sisal osservata</p><p className="mt-1 text-sm font-semibold text-cyan-200">{fmtOdds(item.odds)}</p><p className="text-[10px] text-slate-500">Unico operatore · fonte aggregata</p></div>
             <div className="rounded-xl bg-slate-900 p-3"><p className="text-[10px] uppercase text-slate-500">Vantaggio modello</p><p className="mt-1 text-sm font-semibold text-amber-300">Non disponibile</p></div>
             <div className="rounded-xl bg-slate-900 p-3"><p className="text-[10px] uppercase text-slate-500">Affidabilità</p><p className="mt-1 text-sm font-semibold text-amber-300">Non validata</p></div>
           </div>
