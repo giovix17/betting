@@ -268,15 +268,16 @@ def _fallback_dossier(match: Match, reason: str) -> dict:
             result = build_partial_dossier(match_payload,
                 {"table": [], "competition": match.competition, "season": None},
                 fallback_reason=reason, recent_results={"home": [], "away": []})
-            result["source"] = "PitchAPI + ricerca editoriale (dossier parziale)"
+            result["source"] = "PitchAPI (dossier parziale)"
             result["fallback"]["provider"] = "PitchAPI"
             result["fallback"]["coverage"] = "lineups_and_recent_xg_when_covered"
             result["lineups"]["note"] = "Formazioni previste o confermate tramite PitchAPI, quando disponibili per la partita."
-            result["injuries"]["note"] = "PitchAPI non fornisce un feed infortuni verificato: controlla le notizie editoriali collegate."
+            result["injuries"]["note"] = "Non disponibile: PitchAPI non fornisce un feed infortuni verificato e nessuna fonte alternativa verificata è collegata."
             result["coverage"]["warnings"] = [
                 f"API-Football non disponibile: {reason}",
-                "FOOTBALL_DATA_API_KEY non configurata: classifica e forma risultati non disponibili."]
-            result["notice"] = "Dossier parziale: PitchAPI fornisce formazioni e xG recenti quando coperti; i dati mancanti non vengono stimati."
+                "FOOTBALL_DATA_API_KEY non configurata: classifica e forma risultati non disponibili.",
+                "Indisponibili non disponibili: nessun feed alternativo verificato è collegato."]
+            result["notice"] = "Dossier parziale: PitchAPI può fornire formazioni e xG descrittivi quando coperti. Non fornisce un feed infortuni né quote; i dati mancanti non vengono stimati. Verificare le condizioni di licenza prima di qualsiasi uso betting o redistribuzione."
             return result
         raise HTTPException(status_code=503, detail=f"API-Football non disponibile ({reason}). Configura FOOTBALL_DATA_API_KEY oppure PITCHAPI_API_KEY per il dossier alternativo gratuito.")
     code = competition_code(match.competition)
