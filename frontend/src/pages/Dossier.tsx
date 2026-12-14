@@ -354,6 +354,10 @@ const Dossier = () => {
         <p className="text-sm text-slate-300">Base informativa dal fallback gratuito: {selected?.home_team ?? "Casa"} ({fallbackHomeResults} risultati) · {selected?.away_team ?? "Trasferta"} ({fallbackAwayResults} risultati). {data.pitchapi?.active ? "PitchAPI integra statistiche stagionali, forma, precedenti, formazioni e xG quando coperti." : "L’arricchimento PitchAPI non è disponibile per questa richiesta."} Le informazioni mancanti non vengono stimate.</p>
         <details className="text-xs text-slate-500"><summary className="cursor-pointer">Motivo tecnico del fallback</summary><p className="mt-2">{data.fallback.reason ?? "Non comunicato"}</p></details>
       </section>}
+      {data.pitchapi?.active && <section className="rounded-xl border border-amber-900/60 bg-amber-950/20 p-3">
+        <strong className="text-sm text-amber-200">Dati PitchAPI · uso descrittivo</strong>
+        <p className="mt-1 text-xs leading-5 text-amber-100/80">La documentazione del provider non autorizza l'integrazione del feed in prodotti betting. Formazioni, risultati e xG qui mostrati restano dati descrittivi: non sono utilizzati per generare segnali automatici. Verifica i termini e le autorizzazioni prima di qualsiasi uso betting o redistribuzione.</p>
+      </section>}
       <section className="panel space-y-3">
         <div><h2 className="section-title">Riepilogo rapido</h2><p className="mt-1 text-xs leading-5 text-slate-500">Prima di leggere i dettagli: la disponibilità delle informazioni non equivale a una previsione. Dati assenti non significano assenza di problemi o rosa completa.</p></div>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
