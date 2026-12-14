@@ -282,6 +282,16 @@ def get_data_status(db: Session = Depends(get_db)):
         ProviderDailyUsage.usage_date == now.date().isoformat(),
     ).first()
     pitchapi_calls_today = int(pitchapi_usage.calls) if pitchapi_usage else 0
+    odds_daily_usage = db.query(ProviderDailyUsage).filter(
+        ProviderDailyUsage.provider == "odds_aggregator",
+        ProviderDailyUsage.usage_date == now.date().isoformat(),
+    ).first()
+    odds_monthly_usage = db.query(ProviderMonthlyUsage).filter(
+        ProviderMonthlyUsage.provider == "odds_aggregator",
+        ProviderMonthlyUsage.usage_month == now.strftime("%Y-%m"),
+    ).first()
+    odds_calls_today = int(odds_daily_usage.calls) if odds_daily_usage else 0
+    odds_calls_month = int(odds_monthly_usage.calls) if odds_monthly_usage else 0
     api_football_probe = (last_probe or {}).get("api_football", {})
     if api_football_probe.get("status") == "reachable":
         api_football_provider = "reachable"
@@ -361,6 +371,14 @@ def get_data_status(db: Session = Depends(get_db)):
                 "status": odds_provider,
                 "credential_configured": bool(settings.ODDS_API_KEY),
                 "bookmakers_requested": [v.strip() for v in settings.ODDS_API_BOOKMAKERS.split(",") if v.strip()],
+                "quota_policy": {
+                    "daily_call_limit": _ODDS_PROVIDER_DAILY_LIMIT,
+                    "daily_calls_reserved": odds_calls_today,
+                    "monthly_call_limit": _ODDS_PROVIDER_MONTHLY_LIMIT,
+                    "monthly_calls_reserved": odds_calls_month,
+                    "automatic_polling": False,
+                    "shared_across_board_and_probe": True,
+                },
                 "license_note": "Free-plan use is subject to provider terms and may be limited to internal personal analysis. Verify current terms before redistribution.",
             },
         },
