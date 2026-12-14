@@ -249,5 +249,5 @@ def test_data_status_exposes_pitchapi_configuration_and_daily_budget(monkeypatch
     assert provider["quota_policy"]["calls_reserved_today"] == 45
     assert provider["quota_policy"]["calls_reserved_per_dossier"] == 15
     assert provider["quota_policy"]["application_daily_call_budget"] == 3000
-    assert "not" in provider["licensing_note"].lower()
+    assert "non" in provider["licensing_note"].lower()
     engine.dispose()
