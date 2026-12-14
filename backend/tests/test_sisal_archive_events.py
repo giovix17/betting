@@ -7,7 +7,7 @@ from app.api.odds import get_archived_sisal_events
 from app.database.models import Base, OddsSnapshot
 
 
-def _snapshot(event_id, league, selection, kickoff, *, bookmaker="sisal", playable=True, stale=False):
+def _snapshot(event_id, league, selection, kickoff, *, bookmaker="sisal", bookmaker_country="IT", playable=True, stale=False):
     return OddsSnapshot(
         event_id=event_id,
         event=f"{event_id} home vs away",
@@ -16,6 +16,7 @@ def _snapshot(event_id, league, selection, kickoff, *, bookmaker="sisal", playab
         market="1x2",
         selection=selection,
         bookmaker=bookmaker,
+        bookmaker_country=bookmaker_country,
         playable_it=playable,
         is_stale=stale,
         odds=2.0,

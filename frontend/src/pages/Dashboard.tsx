@@ -8,7 +8,7 @@ type MatchItem = {
   away_score?: number | null; is_stale?: boolean; source?: string;
 };
 type MatchResponse = { items?: MatchItem[]; data_mode?: string; warning?: string; message?: string; source?: string; is_stale?: boolean };
-type DataStatus = { data_mode?: string; stored_data?: { matches?: number; odds_snapshots_total?: number }; capabilities?: { value_scanner_enabled?: boolean; note?: string }; warnings?: string[] };
+type DataStatus = { data_mode?: string; stored_data?: { matches?: number; odds_snapshots_total?: number; odds_snapshots_sisal_direct?: number }; capabilities?: { value_scanner_enabled?: boolean; note?: string }; warnings?: string[] };
 
 const validDate = (value?: string) => {
   if (!value) return null;
@@ -61,7 +61,7 @@ export default function Dashboard() {
       <div className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="rounded-2xl border border-white/10 bg-black/20 p-4"><p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Partite in calendario</p><p className="mt-2 text-3xl font-bold text-white">{calendar.items?.length ?? '—'}</p></div>
         <div className="rounded-2xl border border-white/10 bg-black/20 p-4"><p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Prossime da seguire</p><p className="mt-2 text-3xl font-bold text-white">{matches.length}</p></div>
-        <div className="rounded-2xl border border-white/10 bg-black/20 p-4"><p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Archivio quote</p><p className="mt-2 text-3xl font-bold text-white">{status.stored_data?.odds_snapshots_total ?? '—'}</p></div>
+        <div className="rounded-2xl border border-white/10 bg-black/20 p-4"><p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Quote Sisal dirette archiviate</p><p className="mt-2 text-3xl font-bold text-white">{status.stored_data?.odds_snapshots_sisal_direct ?? '—'}</p></div>
         <div className="rounded-2xl border border-white/10 bg-black/20 p-4"><p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Stato calendario</p><p className="mt-2 text-sm font-bold text-cyan-200">{dataMode}</p></div>
       </div>
     </section>

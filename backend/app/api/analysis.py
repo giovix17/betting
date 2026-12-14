@@ -1,3 +1,4 @@
+import math
 import json
 import re
 import unicodedata
@@ -15,32 +16,100 @@ from app.models.dixon_coles import predict_match_probabilities
 router = APIRouter()
 
 
+def _parse_utc_timestamp(value):
+    if not value:
+        return None
+    try:
+        parsed = value if isinstance(value, datetime) else datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc)
+    except (TypeError, ValueError):
+        return None
+
+
 def _complete_sisal_market_count(rows) -> int:
-    """Count complete, time-coherent Sisal 1X2 markets using latest price per outcome."""
+    """Count complete 1X2 triples only when scope, period and source timestamps agree."""
     grouped = {}
     for row in rows:
+        if not str(getattr(row, "event_id", "") or "").strip():
+            continue
+        if getattr(row, "scope", "match") not in {None, "match"} or getattr(row, "period", "full_time") not in {None, "full_time"}:
+            continue
+        if str(getattr(row, "bookmaker", "sisal") or "").lower() != "sisal":
+            continue
+        if getattr(row, "playable_it", True) is not True or getattr(row, "is_stale", False):
+            continue
+        country = str(getattr(row, "bookmaker_country", "IT") or "").upper()
+        if country not in {"IT", "ITALY"} or getattr(row, "derived_from", None) is not None:
+            continue
+        try:
+            price = float(row.odds)
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(price) or price <= 1 or row.line is not None:
+            continue
         outcome = str(row.selection or "").strip().upper()
         outcome = {"1": "HOME", "X": "DRAW", "2": "AWAY"}.get(outcome, outcome)
         if outcome not in {"HOME", "DRAW", "AWAY"}:
             continue
-        key = (row.event_id, row.market, row.line)
+        market = str(row.market or "").strip().lower()
+        if market not in {"1x2", "h2h", "match_winner"}:
+            continue
+        key = (row.event_id, market, row.line, getattr(row, "bookmaker", "sisal"), getattr(row, "scope", "match") or "match", getattr(row, "period", "full_time") or "full_time")
         outcomes = grouped.setdefault(key, {})
+        observed_at = _parse_utc_timestamp(row.last_update)
+        if observed_at is None:
+            continue
         previous = outcomes.get(outcome)
-        if previous is None or (row.fetched_at or datetime.min) > (previous.fetched_at or datetime.min):
-            outcomes[outcome] = row
+        if previous is None or observed_at > previous[0]:
+            outcomes[outcome] = (observed_at, row)
+
     complete = 0
     for outcomes in grouped.values():
         if set(outcomes) != {"HOME", "DRAW", "AWAY"}:
             continue
-        observed = [
-            row.fetched_at.replace(tzinfo=None) if row.fetched_at and row.fetched_at.tzinfo else row.fetched_at
-            for row in outcomes.values()
-        ]
-        if any(value is None for value in observed):
-            continue
+        observed = [value[0] for value in outcomes.values()]
         if (max(observed) - min(observed)).total_seconds() <= 300:
             complete += 1
     return complete
+
+def _canonical_competition(value: str | None) -> str | None:
+    normalized = unicodedata.normalize("NFKD", str(value or ""))
+    normalized = "".join(ch for ch in normalized if not unicodedata.combining(ch)).lower()
+    key = re.sub(r"[^a-z0-9]", "", normalized)
+    aliases = {
+        "sa": "SA", "seriea": "SA", "italyseriea": "SA", "italianseriea": "SA", "ita1": "SA",
+        "pl": "PL", "premierleague": "PL", "englandpremierleague": "PL", "epl": "PL",
+        "bl1": "BL1", "bundesliga": "BL1", "germanybundesliga": "BL1",
+        "pd": "PD", "laliga": "PD", "spainlaliga": "PD", "primeradivision": "PD",
+        "fl1": "FL1", "ligue1": "FL1", "franceligue1": "FL1",
+    }
+    return aliases.get(key)
+
+
+def _quote_matches_fixture(row, fixtures: list[Match], now=None) -> bool:
+    """Require the quote event to match a stored fixture by ordered teams, league and kickoff."""
+    home = _team_key(getattr(row, "home_team", None) or "")
+    away = _team_key(getattr(row, "away_team", None) or "")
+    competition = _canonical_competition(getattr(row, "league", None))
+    kickoff = _parse_utc_timestamp(getattr(row, "commence_time", None))
+    now_utc = _parse_utc_timestamp(now or datetime.now(timezone.utc))
+    if not home or not away or not competition or kickoff is None or now_utc is None or kickoff <= now_utc:
+        return False
+    matches = []
+    for fixture in fixtures:
+        if _canonical_competition(fixture.competition) != competition:
+            continue
+        if _team_key(fixture.home_team or "") != home or _team_key(fixture.away_team or "") != away:
+            continue
+        fixture_kickoff = _parse_utc_timestamp(fixture.kickoff or fixture.date)
+        if fixture_kickoff is None or fixture_kickoff <= now_utc:
+            continue
+        if abs((fixture_kickoff - kickoff).total_seconds()) <= 900:
+            matches.append(fixture)
+    # Duplicate fixture rows are ambiguous; fail closed rather than choosing one.
+    return len(matches) == 1
 
 
 def _walk_forward_calibration_passes(validation: dict) -> bool:
@@ -74,30 +143,65 @@ def value_scanner(db: Session = Depends(get_db)):
         .filter(
             OddsSnapshot.fetched_at >= odds_cutoff,
             OddsSnapshot.market.in_(["1x2", "h2h", "match_winner"]),
+            OddsSnapshot.scope == "match",
+            OddsSnapshot.period == "full_time",
             OddsSnapshot.bookmaker == "sisal",
+            OddsSnapshot.derived_from.is_(None),
+            OddsSnapshot.bookmaker_country.in_(["IT", "ITALY"]),
             OddsSnapshot.playable_it.is_(True),
             OddsSnapshot.odds > 1,
         )
         .all()
     )
+    now_utc = datetime.now(timezone.utc)
     fresh_rows = [
         row for row in fresh_rows
-        if _is_top_five_league(row.league) and _snapshot_is_current(row)
+        if _is_top_five_league(row.league)
+        and _snapshot_is_current(row)
+        and _parse_utc_timestamp(row.commence_time) is not None
+        and _parse_utc_timestamp(row.commence_time) > now_utc
     ]
     # Sisal is the only supported bookmaker by design. Count complete 1X2
     # markets (one unique HOME/DRAW/AWAY triple), not isolated quote rows.
     fresh_quotes = len(fresh_rows)
     complete_sisal_markets = _complete_sisal_market_count(fresh_rows)
-    model_run = (
-        db.query(HistoricalModelRun)
-        .order_by(HistoricalModelRun.trained_at.desc(), HistoricalModelRun.id.desc())
-        .first()
-    )
     latest_backtest = (
         db.query(HistoricalBacktestRun)
         .order_by(HistoricalBacktestRun.created_at.desc(), HistoricalBacktestRun.id.desc())
         .first()
     )
+    model_query = db.query(HistoricalModelRun)
+    if latest_backtest is not None:
+        model_query = model_query.filter(
+            HistoricalModelRun.competition == latest_backtest.competition,
+            HistoricalModelRun.season == latest_backtest.season,
+        )
+    else:
+        model_query = model_query.filter(HistoricalModelRun.id == -1)
+    model_run = model_query.order_by(
+        HistoricalModelRun.trained_at.desc(), HistoricalModelRun.id.desc()
+    ).first()
+    try:
+        fitted_model = json.loads(model_run.model_json) if model_run else {}
+    except (TypeError, ValueError):
+        fitted_model = {}
+    model_converged = fitted_model.get("converged") is True
+    model_competition = _canonical_competition(model_run.competition) if model_run else None
+    model_competition_rows = [
+        row for row in fresh_rows
+        if model_competition is not None and _canonical_competition(row.league) == model_competition
+    ]
+    complete_markets_for_model = _complete_sisal_market_count(model_competition_rows)
+    fixture_window_start = now
+    fixture_window_end = now + timedelta(days=30)
+    fixtures = db.query(Match).filter(
+        Match.kickoff > fixture_window_start,
+        Match.kickoff <= fixture_window_end,
+    ).all()
+    fixture_matched_model_rows = [
+        row for row in model_competition_rows if _quote_matches_fixture(row, fixtures, now_utc)
+    ]
+    fixture_matched_markets_for_model = _complete_sisal_market_count(fixture_matched_model_rows)
 
     checks = [
         {
@@ -111,20 +215,28 @@ def value_scanner(db: Session = Depends(get_db)):
         {
             "id": "fresh_odds",
             "label": "Quote 1X2 fresche",
-            "status": "pass" if complete_sisal_markets >= 10 else "fail",
-            "observed": complete_sisal_markets,
+            "status": "pass" if complete_markets_for_model >= 10 else "fail",
+            "observed": complete_markets_for_model,
             "required": 10,
             "bookmaker": "sisal",
-            "detail": "Mercati 1X2 Sisal completi, con tre esiti univoci e quote fresche." if complete_sisal_markets >= 10 else "Servono almeno 10 mercati 1X2 Sisal completi (HOME, DRAW, AWAY), freschi e senza esiti duplicati. Non è richiesto alcun secondo bookmaker.",
+            "detail": "Mercati 1X2 Sisal completi e coerenti per lo stesso campionato del modello." if complete_markets_for_model >= 10 else "Servono almeno 10 mercati 1X2 Sisal completi, freschi e temporalmente coerenti nello stesso campionato del modello. Quote di campionati diversi non vengono sommate.",
+        },
+        {
+            "id": "fixture_identity",
+            "label": "Corrispondenza quote-partite verificata",
+            "status": "pass" if fixture_matched_markets_for_model >= 10 else "fail",
+            "observed": fixture_matched_markets_for_model,
+            "required": 10,
+            "detail": "Almeno 10 mercati completi associati a fixture con squadre, competizione e orario verificati." if fixture_matched_markets_for_model >= 10 else "Le quote non vengono associate a una partita solo dal nome evento: servono almeno 10 mercati completi con squadre, competizione e calcio d'inizio coerenti entro 15 minuti.",
         },
         {
             "id": "model",
             "label": "Modello statistico addestrato",
-            "status": "pass" if model_run and model_run.matches_used >= 500 else "fail",
+            "status": "pass" if model_run and model_run.matches_used >= 500 and model_run.model_status == "research_only_walk_forward_evaluated" and model_converged else "fail",
             "observed": model_run.matches_used if model_run else 0,
             "required": 500,
             "model_status": model_run.model_status if model_run else None,
-            "detail": "Modello disponibile per analisi." if model_run and model_run.matches_used >= 500 else "Nessun modello con almeno 500 partite di training è disponibile.",
+            "detail": "Modello convergente e associato alla stessa validazione cronologica." if model_run and model_run.matches_used >= 500 and model_run.model_status == "research_only_walk_forward_evaluated" and model_converged else "Manca un modello convergente, validato e associato alla stessa competizione/stagione dell'ultimo backtest.",
         },
         {
             "id": "chronological_validation",
@@ -184,6 +296,10 @@ def value_scanner(db: Session = Depends(get_db)):
             "fresh_1x2_quotes_15m": fresh_quotes,
             "fresh_sisal_quotes_15m": fresh_quotes,
             "complete_sisal_1x2_markets_15m": complete_sisal_markets,
+            "complete_sisal_1x2_markets_for_model_15m": complete_markets_for_model,
+            "fixture_matched_sisal_1x2_markets_for_model_15m": fixture_matched_markets_for_model,
+            "model_competition": model_competition or (model_run.competition if model_run else None),
+            "model_converged": model_converged,
             "fresh_bookmakers_15m": 1 if fresh_quotes else 0,
             "latest_model_run_id": model_run.id if model_run else None,
             "latest_backtest_id": latest_backtest.id if latest_backtest else None,

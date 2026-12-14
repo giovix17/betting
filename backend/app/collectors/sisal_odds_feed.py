@@ -17,7 +17,7 @@ def _canonical_market(value: str | None) -> str:
     key = "".join(ch for ch in raw if ch.isalnum())
     if key in {"1x2", "h2h", "matchwinner", "winner", "matchresult", "fulltimeresult"}:
         return "1x2"
-    if key in {"totals", "total", "overunder", "totalgoals", "goals", "goalsou"}:
+    if key in {"ou", "totals", "total", "overunder", "totalgoals", "goals", "goalsou"}:
         return "totals"
     if key in {"btts", "bothteamstoscore", "bothteamscore", "goalnogoal"}:
         return "btts"
@@ -45,6 +45,18 @@ def _canonical_outcome(value: str | None, market: str, fallback_line=None) -> tu
             parsed = _safe_line(line.replace(",", ".") if line else fallback_line)
             return side, parsed
     return compact or None, _safe_line(fallback_line)
+
+
+def _provider_timestamp(value):
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc)
+    except (TypeError, ValueError):
+        return None
 
 
 def _safe_line(value):
@@ -109,6 +121,7 @@ class SisalOddsFeed:
             "playable_it": "true",
             "state": "prematch",
             "content": "match",
+            "country": "IT",
             "limit": limit,
         }
         if league:
@@ -125,13 +138,38 @@ class SisalOddsFeed:
         if payload.get("mock") is True or response.headers.get("X-Odss-Mock") == "1":
             raise ValueError("Synthetic odds response rejected by the live adapter")
 
-        fetched_at = datetime.now(timezone.utc).isoformat()
+        served_state = str(payload.get("state") or "").strip().lower()
+        if served_state and served_state != "prematch":
+            raise ValueError(f"Unexpected odds feed state: {served_state}; prematch required")
+        partial_sources = [
+            str(value).strip().lower()
+            for value in (payload.get("partial_sources") or [])
+            if str(value).strip()
+        ]
+        feed_complete_for_italy = not any(value != "foreign" for value in partial_sources)
+        fetched_at_dt = datetime.now(timezone.utc)
+        fetched_at = fetched_at_dt.isoformat()
+        generated_at = _provider_timestamp(payload.get("generated_at"))
+        # A served snapshot can outlive a kickoff. Exclude events that had
+        # already started when the provider generated the snapshot OR when
+        # this application received it.
+        pre_match_reference_at = max(
+            generated_at or fetched_at_dt,
+            fetched_at_dt,
+        )
         normalized = []
         deduplicated = {}
         requested_books = {value.strip().lower() for value in self.bookmakers.split(",") if value.strip()}
 
         for row in payload.get("odds", []):
-            if not row.get("event_id") or not _is_top_five_league(row.get("league")):
+            kickoff = _provider_timestamp(row.get("commence_time"))
+            if (
+                not row.get("event_id")
+                or not _is_top_five_league(row.get("league"))
+                or kickoff is None
+                or kickoff <= pre_match_reference_at
+                or str(row.get("state") or "prematch").strip().lower() != "prematch"
+            ):
                 continue
             for book in row.get("bookmakers", []):
                 book_key = str(book.get("key", "")).strip().lower()
@@ -139,9 +177,25 @@ class SisalOddsFeed:
                     continue
                 playable_it = _as_bool(book.get("playable_it"))
                 country = str(book.get("country") or "").strip().upper()
-                if not playable_it or (country and country not in {"IT", "ITALY"}):
+                if not playable_it or country not in {"IT", "ITALY"}:
                     continue
-                suspended = {str(value).upper() for value in book.get("suspended", [])}
+                # A derived quote is copied from another bookmaker, not a direct
+                # Sisal observation. Never label it as a Sisal price.
+                if book.get("derived_from"):
+                    continue
+                suspended_value = book.get("suspended")
+                suspension_known = isinstance(suspended_value, list) or isinstance(suspended_value, str)
+                suspended_raw = suspended_value or []
+                if isinstance(suspended_raw, str):
+                    suspended_raw = [suspended_raw]
+                suspended_tokens = set()
+                for suspended_value in suspended_raw:
+                    suspended_selection, suspended_line = _canonical_outcome(
+                        str(suspended_value), _canonical_market(row.get("market")), row.get("line")
+                    )
+                    if suspended_selection:
+                        suspended_tokens.add((suspended_selection, suspended_line))
+                suspended_labels = {str(value).strip().upper() for value in suspended_raw}
                 last_update = book.get("last_update")
                 age_seconds = None
                 if last_update:
@@ -162,7 +216,12 @@ class SisalOddsFeed:
                     except (TypeError, ValueError):
                         continue
                     canonical_outcome, canonical_line = _canonical_outcome(outcome, canonical_market, row.get("line"))
-                    if str(outcome).upper() in suspended or not canonical_outcome or not math.isfinite(price) or price <= 1:
+                    is_suspended = (
+                        str(outcome).strip().upper() in suspended_labels
+                        or (canonical_outcome, canonical_line) in suspended_tokens
+                        or (canonical_outcome, None) in suspended_tokens
+                    )
+                    if is_suspended or not canonical_outcome or not math.isfinite(price) or price <= 1:
                         continue
                     item = {
                         "event_id": row.get("event_id"),
@@ -183,15 +242,23 @@ class SisalOddsFeed:
                         "bookmaker_country": book.get("country"),
                         "is_exchange": _as_bool(book.get("is_exchange", False)),
                         "derived_from": book.get("derived_from"),
+                        "suspension_known": suspension_known,
                         "last_update": last_update,
                         "age_seconds": age_seconds,
                         "is_stale": is_stale,
                         "playable_it": playable_it,
                         "source": "odss-api.com",
                     }
-                    identity = (item["event_id"], item["bookmaker"], item["market"], item["line"], item["selection"])
+                    identity = (
+                        item["event_id"], item["bookmaker"], item["market"], item["line"],
+                        item["selection"], item.get("scope", "match"), item.get("period", "full_time"),
+                    )
                     previous = deduplicated.get(identity)
-                    if previous is None or (item.get("last_update") or "") >= (previous.get("last_update") or ""):
+                    current_time = _provider_timestamp(item.get("last_update"))
+                    previous_time = _provider_timestamp(previous.get("last_update")) if previous else None
+                    if previous is None or (
+                        current_time is not None and (previous_time is None or current_time >= previous_time)
+                    ):
                         deduplicated[identity] = item
 
         normalized = list(deduplicated.values())
@@ -200,6 +267,11 @@ class SisalOddsFeed:
             "source": "odss-api.com",
             "bookmaker_filter": self.bookmakers,
             "fetched_at": fetched_at,
+            "generated_at": generated_at.isoformat() if generated_at else None,
+            "pre_match_reference_at": pre_match_reference_at.isoformat(),
+            "state": served_state or "prematch",
+            "partial_sources": partial_sources,
+            "feed_complete_for_italy": feed_complete_for_italy,
             "count": payload.get("count", len(normalized)),
             "returned": len(normalized),
             "offset": payload.get("offset", 0),

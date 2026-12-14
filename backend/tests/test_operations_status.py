@@ -59,7 +59,7 @@ def test_data_status_reports_dossier_provider_configuration_and_budget(monkeypat
     assert dossier["provider"] == "API-Football v3"
     assert dossier["status"] == "configured_not_probed"
     assert dossier["quota_policy"]["estimated_provider_calls_per_dossier"] == 9
-    assert dossier["quota_policy"]["maximum_dossiers_per_process_day"] == 7
+    assert dossier["quota_policy"]["maximum_dossiers_per_day"] == 7
     assert dossier["quota_policy"]["automatic_polling"] is False
     assert result["capabilities"]["value_scanner_enabled"] is False
     engine.dispose()
@@ -225,4 +225,49 @@ def test_sisal_odds_probe_budget_stops_before_monthly_free_plan_ceiling():
         assert db.query(ProviderMonthlyUsage).filter_by(provider="odds_aggregator").one().calls == 450
         assert db.query(ProviderDailyUsage).filter_by(provider="odds_aggregator").count() == 0
 
+    engine.dispose()
+
+
+def test_data_status_exposes_pitchapi_configuration_and_daily_budget(monkeypatch):
+    from datetime import datetime
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.database.models import Base, ProviderDailyUsage, ProviderMonthlyUsage, OddsSnapshot
+
+    monkeypatch.setattr(operations.settings, "PITCHAPI_API_KEY", "configured-pitchapi-key")
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    usage_date = datetime.utcnow().date().isoformat()
+    with Session(engine) as db:
+        db.add_all([
+            ProviderDailyUsage(provider="pitchapi", usage_date=usage_date, calls=45),
+            ProviderDailyUsage(provider="odds_aggregator", usage_date=usage_date, calls=7),
+            ProviderMonthlyUsage(provider="odds_aggregator", usage_month=datetime.utcnow().strftime("%Y-%m"), calls=123),
+            OddsSnapshot(event_id="direct", event="Roma - Lazio", market="1x2", selection="HOME",
+                         bookmaker="sisal", bookmaker_country="IT", playable_it=True, odds=2.0, source="test", fetched_at=datetime.utcnow()),
+            OddsSnapshot(event_id="copied", event="Inter - Milan", market="1x2", selection="HOME",
+                         bookmaker="sisal", bookmaker_country="IT", odds=2.0, source="test", fetched_at=datetime.utcnow(),
+                         derived_from="pokerstars"),
+            OddsSnapshot(event_id="unknown-country", event="Milan - Napoli", market="1x2", selection="HOME",
+                         bookmaker="sisal", playable_it=True, odds=2.0, source="test", fetched_at=datetime.utcnow()),
+        ])
+        db.commit()
+        result = operations.get_data_status(db)
+
+    provider = result["providers"]["pitchapi"]
+    assert provider["status"] == "configured_not_probed"
+    assert provider["credential_configured"] is True
+    assert provider["quota_policy"]["calls_reserved_today"] == 45
+    assert provider["quota_policy"]["calls_reserved_per_dossier"] == 15
+    assert provider["quota_policy"]["application_daily_call_budget"] == 3000
+    assert "non" in provider["licensing_note"].lower()
+    odds_quota = result["providers"]["sisal_odds"]["quota_policy"]
+    assert odds_quota["daily_calls_reserved"] == 7
+    assert odds_quota["monthly_calls_reserved"] == 123
+    assert odds_quota["shared_across_board_and_probe"] is True
+    assert result["stored_data"]["odds_snapshots_sisal_direct"] == 1
+    assert result["stored_data"]["odds_snapshots_sisal_derived"] == 1
+    assert result["stored_data"]["odds_snapshots_sisal_unknown_country"] == 1
+    assert any("copiati da altri bookmaker" in warning for warning in result["warnings"])
+    assert any("paese di licenza IT verificato" in warning for warning in result["warnings"])
     engine.dispose()

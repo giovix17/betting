@@ -1,9 +1,13 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
 
 from app.collectors.sisal_odds_feed import SisalOddsFeed
+
+
+def _future_kickoff():
+    return (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
 
 
 def test_sisal_feed_normalizes_only_requested_bookmaker_and_playable_prices(monkeypatch):
@@ -18,7 +22,7 @@ def test_sisal_feed_normalizes_only_requested_bookmaker_and_playable_prices(monk
             "event": "Roma - Lazio",
             "home_team": "Roma",
             "away_team": "Lazio",
-            "commence_time": "2026-12-12T19:45:00Z",
+            "commence_time": _future_kickoff(),
             "league": "Serie A",
             "market": "1x2",
             "bookmakers": [
@@ -27,7 +31,6 @@ def test_sisal_feed_normalizes_only_requested_bookmaker_and_playable_prices(monk
                     "family": "flutter",
                     "country": "IT",
                     "is_exchange": False,
-                    "derived_from": "pokerstars",
                     "playable_it": True,
                     "outcomes": {"HOME": 2.1, "DRAW": 3.2, "AWAY": 3.4},
                     "suspended": ["AWAY"],
@@ -62,7 +65,7 @@ def test_sisal_feed_normalizes_only_requested_bookmaker_and_playable_prices(monk
     assert all(item["bookmaker"] == "sisal" for item in result["items"])
     assert all(item["is_stale"] is False for item in result["items"])
     assert all(item["bookmaker_country"] == "IT" for item in result["items"])
-    assert all(item["derived_from"] == "pokerstars" for item in result["items"])
+    assert all(item["derived_from"] is None for item in result["items"])
     assert result["rate_limit_remaining"] == "42"
 
 
@@ -160,12 +163,14 @@ def test_sisal_feed_canonicalizes_total_outcomes_and_deduplicates(monkeypatch):
     now = datetime.now(timezone.utc).isoformat()
     payload = {"odds": [{
         "event_id": "event-total",
+        "commence_time": _future_kickoff(),
         "event": "Roma - Lazio",
         "league": "Serie A",
-        "market": "over_under",
+        "market": "ou",
         "bookmakers": [{
             "key": "sisal",
             "playable_it": True,
+            "country": "IT",
             "outcomes": {"Over 2.5": 1.85, "UNDER 2,5": 1.95, "OVER 2.5": 1.85},
             "last_update": now,
         }],
@@ -187,12 +192,14 @@ def test_sisal_feed_canonicalizes_1x2_aliases(monkeypatch):
     now = datetime.now(timezone.utc).isoformat()
     payload = {"odds": [{
         "event_id": "event-1x2",
+        "commence_time": _future_kickoff(),
         "event": "Inter - Milan",
         "league": "Serie A",
         "market": "match_winner",
         "bookmakers": [{
             "key": "sisal",
             "playable_it": True,
+            "country": "IT",
             "outcomes": {"1": 2.0, "X": 3.2, "2": 3.8},
             "last_update": now,
         }],
@@ -213,11 +220,11 @@ def test_sisal_feed_marks_future_timestamp_stale_and_skips_missing_event_id(monk
 
     future = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
     payload = {"odds": [
-        {"event_id": "future-event", "event": "Roma - Lazio", "league": "Serie A", "market": "1x2",
-         "bookmakers": [{"key": "sisal", "playable_it": True, "last_update": future,
+        {"event_id": "future-event", "event": "Roma - Lazio", "commence_time": _future_kickoff(), "league": "Serie A", "market": "1x2",
+         "bookmakers": [{"key": "sisal", "playable_it": True, "country": "IT", "last_update": future,
                          "outcomes": {"HOME": 2.0}}]},
         {"event": "No event id", "league": "Serie A", "market": "1x2",
-         "bookmakers": [{"key": "sisal", "playable_it": True, "last_update": future,
+         "bookmakers": [{"key": "sisal", "playable_it": True, "country": "IT", "last_update": future,
                          "outcomes": {"HOME": 2.0}}]},
     ]}
 
@@ -247,6 +254,7 @@ def test_sisal_feed_rejects_quotes_not_explicitly_playable_in_italy(monkeypatch)
     now = datetime.now(timezone.utc).isoformat()
     payload = {"odds": [{
         "event_id": "event-not-playable",
+        "commence_time": _future_kickoff(),
         "event": "Roma - Lazio",
         "league": "Serie A",
         "market": "1x2",
@@ -272,12 +280,12 @@ def test_sisal_feed_excludes_competitions_outside_top_five(monkeypatch):
     now = datetime.now(timezone.utc).isoformat()
     payload = {"odds": [
         {
-            "event_id": "serie-a-event", "event": "Roma - Lazio", "league": "Serie A", "market": "1x2",
+            "event_id": "serie-a-event", "event": "Roma - Lazio", "commence_time": _future_kickoff(), "league": "Serie A", "market": "1x2",
             "bookmakers": [{"key": "sisal", "playable_it": True, "country": "IT", "last_update": now,
                             "outcomes": {"HOME": 2.0}}],
         },
         {
-            "event_id": "champions-league-event", "event": "Inter - Bayern", "league": "UEFA Champions League", "market": "1x2",
+            "event_id": "champions-league-event", "event": "Inter - Bayern", "commence_time": _future_kickoff(), "league": "UEFA Champions League", "market": "1x2",
             "bookmakers": [{"key": "sisal", "playable_it": True, "country": "IT", "last_update": now,
                             "outcomes": {"HOME": 2.0}}],
         },
@@ -291,3 +299,209 @@ def test_sisal_feed_excludes_competitions_outside_top_five(monkeypatch):
 
     assert len(result["items"]) == 1
     assert result["items"][0]["event_id"] == "serie-a-event"
+
+
+def test_sisal_feed_excludes_canonical_suspended_totals_outcome(monkeypatch):
+    now = datetime.now(timezone.utc).isoformat()
+    payload = {"odds": [{
+        "event_id": "suspended-total",
+        "commence_time": _future_kickoff(),
+        "event": "Roma - Lazio",
+        "league": "Serie A",
+        "market": "totals",
+        "bookmakers": [{
+            "key": "sisal", "playable_it": True, "country": "IT",
+            "last_update": now, "suspended": ["OVER"],
+            "outcomes": {"Over 2.5": 1.85, "Under 2.5": 1.95},
+        }],
+    }]}
+
+    def fake_get(url, params, headers, timeout):
+        return httpx.Response(200, json=payload, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr("app.collectors.sisal_odds_feed.httpx.get", fake_get)
+    result = SisalOddsFeed(api_key="test-key").get_odds(markets="totals", limit=10)
+
+    assert len(result["items"]) == 1
+    assert result["items"][0]["selection"] == "UNDER"
+    assert result["items"][0]["suspension_known"] is True
+
+
+def test_sisal_feed_deduplicates_by_real_utc_time_and_keeps_periods_separate(monkeypatch):
+    payload = {"odds": [
+        {
+            "event_id": "same-event", "event": "Roma - Lazio", "commence_time": _future_kickoff(), "league": "Serie A",
+            "market": "1x2", "scope": "match", "period": "full_time",
+            "bookmakers": [{"key": "sisal", "playable_it": True, "country": "IT",
+                "last_update": "2026-12-14T13:00:00+01:00", "outcomes": {"HOME": 2.0}}],
+        },
+        {
+            "event_id": "same-event", "event": "Roma - Lazio", "commence_time": _future_kickoff(), "league": "Serie A",
+            "market": "1x2", "scope": "match", "period": "full_time",
+            "bookmakers": [{"key": "sisal", "playable_it": True, "country": "IT",
+                "last_update": "2026-12-14T12:30:00Z", "outcomes": {"HOME": 2.2}}],
+        },
+        {
+            "event_id": "same-event", "event": "Roma - Lazio", "commence_time": _future_kickoff(), "league": "Serie A",
+            "market": "1x2", "scope": "match", "period": "first_half",
+            "bookmakers": [{"key": "sisal", "playable_it": True, "country": "IT",
+                "last_update": "2026-12-14T12:30:00Z", "outcomes": {"HOME": 1.9}}],
+        },
+    ]}
+
+    def fake_get(url, params, headers, timeout):
+        return httpx.Response(200, json=payload, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr("app.collectors.sisal_odds_feed.httpx.get", fake_get)
+    result = SisalOddsFeed(api_key="test-key").get_odds(markets="1x2", limit=10)
+
+    assert len(result["items"]) == 2
+    full_time = next(item for item in result["items"] if item["period"] == "full_time")
+    first_half = next(item for item in result["items"] if item["period"] == "first_half")
+    assert full_time["odds"] == 2.2
+    assert first_half["odds"] == 1.9
+
+
+def test_snapshot_identity_separates_scope_and_period():
+    from app.api.odds import _snapshot_key
+
+    full_time = _snapshot_key("e1", "sisal", "1x2", "HOME", None, "match", "full_time")
+    first_half = _snapshot_key("e1", "sisal", "1x2", "HOME", None, "match", "first_half")
+    team_total = _snapshot_key("e1", "sisal", "totals", "OVER", 1.5, "team", "full_time")
+
+    assert full_time != first_half
+    assert full_time != team_total
+
+
+def test_sisal_feed_excludes_prices_copied_from_another_bookmaker(monkeypatch):
+    now = datetime.now(timezone.utc).isoformat()
+    payload = {"odds": [{
+        "event_id": "copied-sisal",
+        "commence_time": _future_kickoff(),
+        "event": "Roma - Lazio",
+        "league": "Serie A",
+        "market": "1x2",
+        "bookmakers": [{
+            "key": "sisal", "playable_it": True, "country": "IT",
+            "derived_from": "pokerstars", "last_update": now,
+            "outcomes": {"HOME": 2.0, "DRAW": 3.2, "AWAY": 4.0},
+        }],
+    }]}
+
+    def fake_get(url, params, headers, timeout):
+        return httpx.Response(200, json=payload, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr("app.collectors.sisal_odds_feed.httpx.get", fake_get)
+    result = SisalOddsFeed(api_key="test-key").get_odds(markets="1x2", limit=10)
+
+    assert result["items"] == []
+
+
+def test_sisal_feed_requires_explicit_italian_bookmaker_country(monkeypatch):
+    now = datetime.now(timezone.utc).isoformat()
+    payload = {"odds": [{
+        "event_id": "country-unknown",
+        "commence_time": _future_kickoff(),
+        "event": "Roma - Lazio",
+        "league": "Serie A",
+        "market": "1x2",
+        "bookmakers": [{
+            "key": "sisal", "playable_it": True,
+            "last_update": now, "outcomes": {"HOME": 2.0},
+        }],
+    }]}
+
+    def fake_get(url, params, headers, timeout):
+        return httpx.Response(200, json=payload, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr("app.collectors.sisal_odds_feed.httpx.get", fake_get)
+    result = SisalOddsFeed(api_key="test-key").get_odds(markets="1x2", limit=10)
+
+    assert result["items"] == []
+
+
+def test_sisal_feed_uses_provider_generated_at_to_reject_started_prematch_rows(monkeypatch):
+    now = datetime.now(timezone.utc)
+    payload = {
+        "generated_at": (now + timedelta(minutes=5)).isoformat(),
+        "odds": [{
+            "event_id": "already-started-in-provider-snapshot",
+            "event": "Roma - Lazio",
+            "commence_time": (now + timedelta(minutes=2)).isoformat(),
+            "league": "Serie A",
+            "market": "1x2",
+            "bookmakers": [{
+                "key": "sisal", "playable_it": True, "country": "IT",
+                "last_update": now.isoformat(), "outcomes": {"HOME": 2.0},
+            }],
+        }],
+    }
+
+    def fake_get(url, params, headers, timeout):
+        return httpx.Response(200, json=payload, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr("app.collectors.sisal_odds_feed.httpx.get", fake_get)
+    result = SisalOddsFeed(api_key="test-key").get_odds(markets="1x2", limit=10)
+
+    assert result["items"] == []
+    assert result["generated_at"] == payload["generated_at"]
+
+
+def test_sisal_feed_reports_partial_italian_lane_separately_from_foreign_lane(monkeypatch):
+    payload = {
+        "state": "prematch",
+        "partial_sources": ["italy"],
+        "odds": [{
+            "event_id": "partial-italy",
+            "event": "Roma - Lazio",
+            "commence_time": _future_kickoff(),
+            "league": "Serie A",
+            "market": "1x2",
+            "state": "prematch",
+            "bookmakers": [{
+                "key": "sisal", "playable_it": True, "country": "IT",
+                "last_update": datetime.now(timezone.utc).isoformat(),
+                "outcomes": {"HOME": 2.0},
+            }],
+        }],
+    }
+
+    def fake_get(url, params, headers, timeout):
+        assert params["country"] == "IT"
+        return httpx.Response(200, json=payload, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr("app.collectors.sisal_odds_feed.httpx.get", fake_get)
+    result = SisalOddsFeed(api_key="test-key").get_odds(markets="1x2", limit=10)
+
+    assert result["feed_complete_for_italy"] is False
+    assert result["partial_sources"] == ["italy"]
+    assert len(result["items"]) == 1
+
+
+def test_sisal_feed_rejects_non_prematch_response_state(monkeypatch):
+    payload = {"state": "live", "odds": []}
+
+    def fake_get(url, params, headers, timeout):
+        return httpx.Response(200, json=payload, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr("app.collectors.sisal_odds_feed.httpx.get", fake_get)
+    with pytest.raises(ValueError, match="prematch required"):
+        SisalOddsFeed(api_key="test-key").get_odds(markets="1x2", limit=10)
+
+
+def test_fresh_quote_after_partial_feed_creates_new_observation():
+    from types import SimpleNamespace
+    from app.api.odds import _observation_changed
+
+    previous = SimpleNamespace(
+        odds=2.0, last_update="2026-12-14T12:00:00Z",
+        bookmaker_country="IT", is_exchange=False, derived_from=None,
+        playable_it=True, is_stale=True, scope="match", period="full_time",
+    )
+    incoming = {
+        "odds": 2.0, "last_update": "2026-12-14T12:00:00Z",
+        "bookmaker_country": "IT", "is_exchange": False, "derived_from": None,
+        "playable_it": True, "is_stale": False, "scope": "match", "period": "full_time",
+    }
+
+    assert _observation_changed(previous, incoming) is True

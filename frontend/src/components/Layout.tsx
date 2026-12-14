@@ -8,13 +8,13 @@ const primaryNav = [
   { to: '/matches', label: 'Partite', icon: '⚽' },
   { to: '/dossier', label: 'Analisi', icon: '▤' },
   { to: '/quotes', label: 'Quote', icon: '↗' },
-  { to: '/bet-ledger', label: 'Le mie giocate', icon: '◷' },
 ];
 const researchNav = [
-  { to: '/historical', label: 'Storico e modelli', description: 'Archivio risultati e validazione statistica' },
+  { to: '/historical', label: 'Storico e modelli', description: 'Risultati, backtest e calibrazione' },
+  { to: '/bet-ledger', label: 'Le mie giocate', description: 'Registro e rendimento personale' },
   { to: '/tickets', label: 'Calcolatore', description: 'Calcolo matematico delle quote' },
-  { to: '/value-scanner', label: 'Scanner sperimentale', description: 'Disattivato finché i controlli non sono superati' },
-  { to: '/settings', label: 'Fonti e amministrazione', description: 'Acquisizioni manuali, provider e quote API' },
+  { to: '/value-scanner', label: 'Scanner sperimentale', description: 'Non genera segnali finché i modelli non sono validati' },
+  { to: '/settings', label: 'Fonti e impostazioni', description: 'Provider, copertura e limiti API' },
 ];
 const Layout = ({ children, onLogout }: LayoutProps) => {
   const location = useLocation();
@@ -38,7 +38,7 @@ const Layout = ({ children, onLogout }: LayoutProps) => {
           return <Link key={item.to} to={item.to} aria-current={active ? 'page' : undefined} className={`flex shrink-0 items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-medium transition ${active ? 'bg-cyan-400 text-slate-950 shadow-lg shadow-cyan-950/30' : 'text-slate-400 hover:bg-slate-800/80 hover:text-white'}`}><span aria-hidden="true">{item.icon}</span>{item.label}</Link>;
         })}
         <details ref={researchMenu} className="relative ml-auto shrink-0">
-          <summary className={`cursor-pointer list-none rounded-xl px-3.5 py-2.5 text-sm font-medium transition hover:bg-slate-800 hover:text-white ${researchActive ? 'bg-slate-800 text-white' : 'text-slate-400'}`}>Ricerca e gestione <span aria-hidden="true">⌄</span></summary>
+          <summary className={`cursor-pointer list-none rounded-xl px-3.5 py-2.5 text-sm font-medium transition hover:bg-slate-800 hover:text-white ${researchActive ? 'bg-slate-800 text-white' : 'text-slate-400'}`}>Altro <span aria-hidden="true">⌄</span></summary>
           <div className="absolute right-0 top-full z-40 mt-2 w-72 rounded-2xl border border-slate-700 bg-[#111a2b] p-2 shadow-2xl">
             {researchNav.map(item => <Link key={item.to} to={item.to} onClick={() => { if (researchMenu.current) researchMenu.current.open = false; }} className={`block rounded-xl px-3 py-2.5 transition hover:bg-slate-800 ${location.pathname.startsWith(item.to) ? 'bg-cyan-400/10 text-cyan-200' : 'text-slate-200'}`}><span className="block text-sm font-medium">{item.label}</span><span className="mt-0.5 block text-[11px] text-slate-500">{item.description}</span></Link>)}
           </div>

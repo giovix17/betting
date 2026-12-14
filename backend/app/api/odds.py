@@ -105,8 +105,8 @@ def _store_odds_response(key: tuple, payload: dict, now: float | None = None) ->
             _ODDS_RESPONSE_CACHE.popitem(last=False)
 
 
-def _snapshot_key(event_id: str, bookmaker: str, market: str, selection: str, line: float | None):
-    return (event_id, bookmaker, market, selection, line)
+def _snapshot_key(event_id: str, bookmaker: str, market: str, selection: str, line: float | None, scope: str = "match", period: str = "full_time"):
+    return (event_id, bookmaker, market, selection, line, scope or "match", period or "full_time")
 
 
 def _observation_changed(previous: OddsSnapshot | None, item: dict) -> bool:
@@ -120,12 +120,18 @@ def _observation_changed(previous: OddsSnapshot | None, item: dict) -> bool:
         bool(previous.is_exchange),
         previous.derived_from,
         bool(previous.playable_it),
+        bool(getattr(previous, "is_stale", False)),
+        getattr(previous, "scope", "match") or "match",
+        getattr(previous, "period", "full_time") or "full_time",
     ) != (
         item.get("last_update"),
         item.get("bookmaker_country"),
         bool(item.get("is_exchange", False)),
         item.get("derived_from"),
         bool(item.get("playable_it", False)),
+        bool(item.get("is_stale", False)),
+        item.get("scope", "match") or "match",
+        item.get("period", "full_time") or "full_time",
     )
 
 
@@ -193,20 +199,24 @@ def _build_market_analytics(rows):
             selection is None
             or market not in {"1x2", "h2h", "match_winner"}
             or str(row.bookmaker or "").lower() != "sisal"
+            or getattr(row, "scope", "match") not in {None, "match"}
+            or getattr(row, "period", "full_time") not in {None, "full_time"}
             or row.playable_it is not True
+            or getattr(row, "derived_from", None) is not None
+            or str(getattr(row, "bookmaker_country", "IT") or "").upper() not in {"IT", "ITALY"}
             or not _snapshot_is_current(row)
         ):
             continue
-        key = (row.event_id, row.league, row.market, row.line, row.bookmaker, selection)
+        key = (row.event_id, row.league, row.market, row.line, row.bookmaker, getattr(row, "scope", "match") or "match", getattr(row, "period", "full_time") or "full_time", selection)
         latest_by_key.setdefault(key, row)
 
     books_by_market = defaultdict(list)
     for key, row in latest_by_key.items():
-        event_id, league, market, line, bookmaker, selection = key
-        books_by_market[(event_id, row.event, league, market, line)].append((bookmaker, selection, row))
+        event_id, league, market, line, bookmaker, scope, period, selection = key
+        books_by_market[(event_id, row.event, league, market, line, scope, period)].append((bookmaker, selection, row))
 
     market_results = []
-    for (event_id, event, league, market, line), quotes in books_by_market.items():
+    for (event_id, event, league, market, line, scope, period), quotes in books_by_market.items():
         by_book = defaultdict(dict)
         for bookmaker, selection, row in quotes:
             by_book[bookmaker][selection] = row
@@ -255,6 +265,8 @@ def _build_market_analytics(rows):
             "league": league,
             "market": market,
             "line": line,
+            "scope": scope,
+            "period": period,
             "complete_bookmakers": len(complete_books),
             "average_overround": round(sum(margins) / len(margins), 6),
             "minimum_overround": round(min(margins), 6),
@@ -275,7 +287,7 @@ def get_odds_analytics_overview(
     since = datetime.utcnow() - timedelta(hours=hours)
     rows = (
         db.query(OddsSnapshot)
-        .filter(OddsSnapshot.fetched_at >= since, OddsSnapshot.bookmaker == "sisal")
+        .filter(OddsSnapshot.fetched_at >= since, OddsSnapshot.bookmaker == "sisal", OddsSnapshot.derived_from.is_(None), OddsSnapshot.bookmaker_country.in_(["IT", "ITALY"]))
         .order_by(OddsSnapshot.fetched_at.desc())
         .limit(10000)
         .all()
@@ -313,6 +325,8 @@ def get_archived_sisal_events(
     now = datetime.utcnow()
     query = db.query(OddsSnapshot).filter(
         OddsSnapshot.bookmaker == "sisal",
+        OddsSnapshot.derived_from.is_(None),
+        OddsSnapshot.bookmaker_country.in_(["IT", "ITALY"]),
         OddsSnapshot.playable_it.is_(True),
         OddsSnapshot.is_stale.is_(False),
         OddsSnapshot.commence_time.is_not(None),
@@ -326,7 +340,7 @@ def get_archived_sisal_events(
     for row in rows:
         if not _is_top_five_league(row.league):
             continue
-        key = (row.event_id, row.market, row.selection, row.line)
+        key = (row.event_id, row.market, row.selection, row.line, getattr(row, "scope", "match"), getattr(row, "period", "full_time"))
         latest.setdefault(key, row)
 
     grouped = {}
@@ -342,6 +356,8 @@ def get_archived_sisal_events(
             "market": row.market,
             "selection": row.selection,
             "line": row.line,
+            "scope": row.scope,
+            "period": row.period,
             "odds": float(row.odds),
             "observed_at": row.fetched_at.isoformat() if row.fetched_at else None,
             "source": row.source,
@@ -363,7 +379,7 @@ def get_sisal_archive_coverage(db: Session = Depends(get_db)):
     """Report only observed Sisal quote history; never infer opening/closing prices."""
     rows = (
         db.query(OddsSnapshot)
-        .filter(OddsSnapshot.bookmaker == "sisal")
+        .filter(OddsSnapshot.bookmaker == "sisal", OddsSnapshot.derived_from.is_(None), OddsSnapshot.bookmaker_country.in_(["IT", "ITALY"]))
         .order_by(OddsSnapshot.fetched_at.asc())
         .limit(50000)
         .all()
@@ -373,7 +389,7 @@ def get_sisal_archive_coverage(db: Session = Depends(get_db)):
     by_series = defaultdict(list)
     for row in rows:
         by_league[str(row.league or "unknown")].append(row)
-        by_series[(str(row.league or "unknown"), row.event_id, row.market, row.selection)].append(row)
+        by_series[(str(row.league or "unknown"), row.event_id, row.market, row.selection, row.line, row.scope, row.period)].append(row)
 
     leagues = []
     for league, observations in sorted(by_league.items()):
@@ -420,6 +436,12 @@ def get_sisal_odds_board(
     if cached_response is not None:
         return cached_response
 
+    # Reserve the same persistent daily/monthly quota used by the manual probe.
+    # This route is the main consumer path: protecting only /operations/probe left
+    # repeated board refreshes able to exceed the free provider allowance.
+    from app.api.operations import _reserve_sisal_odds_probe_budget
+    quota = _reserve_sisal_odds_probe_budget(db)
+
     provider = SisalOddsFeed(
         api_key=settings.ODDS_API_KEY,
         bookmakers=settings.ODDS_API_BOOKMAKERS,
@@ -442,72 +464,92 @@ def get_sisal_odds_board(
     fetched_at = datetime.utcnow()
     items = result["items"]
     result["items"] = items = _refresh_quote_freshness(result).get("items", items)
-    event_ids = {str(item.get("event_id")) for item in items if item.get("event_id")}
-    latest_by_key = {}
-    if event_ids:
-        existing = (
-            db.query(OddsSnapshot)
-            .filter(OddsSnapshot.event_id.in_(event_ids))
-            .order_by(OddsSnapshot.fetched_at.desc())
-            .limit(25000)
-            .all()
-        )
-        for row in existing:
-            key = _snapshot_key(row.event_id, row.bookmaker, row.market, row.selection, row.line)
-            latest_by_key.setdefault(key, row)
+    if result.get("feed_complete_for_italy", True):
+        event_ids = {str(item.get("event_id")) for item in items if item.get("event_id")}
+        latest_by_key = {}
+        if event_ids:
+            existing = (
+                db.query(OddsSnapshot)
+                .filter(OddsSnapshot.event_id.in_(event_ids))
+                .order_by(OddsSnapshot.fetched_at.desc())
+                .limit(25000)
+                .all()
+            )
+            for row in existing:
+                key = _snapshot_key(row.event_id, row.bookmaker, row.market, row.selection, row.line, row.scope, row.period)
+                latest_by_key.setdefault(key, row)
 
-    snapshots = []
-    seen_in_response = set()
-    unchanged = 0
-    for item in items:
-        event_id = item.get("event_id")
-        if not event_id:
-            unchanged += 1
-            continue
-        key = _snapshot_key(
-            str(event_id), item["bookmaker"], item["market"], item["selection"], item.get("line")
+        snapshots = []
+        seen_in_response = set()
+        unchanged = 0
+        for item in items:
+            event_id = item.get("event_id")
+            if not event_id:
+                unchanged += 1
+                continue
+            key = _snapshot_key(
+                str(event_id), item["bookmaker"], item["market"], item["selection"], item.get("line"),
+                item.get("scope", "match"), item.get("period", "full_time")
+            )
+            if key in seen_in_response:
+                continue
+            seen_in_response.add(key)
+            previous = latest_by_key.get(key)
+            if not _observation_changed(previous, item):
+                unchanged += 1
+                continue
+            kickoff = None
+            if item.get("commence_time"):
+                try:
+                    kickoff = datetime.fromisoformat(item["commence_time"].replace("Z", "+00:00")).replace(tzinfo=None)
+                except ValueError:
+                    kickoff = None
+            snapshots.append(OddsSnapshot(
+                event_id=str(event_id),
+                event=item["event"] or "Unknown event",
+                league=item.get("league"),
+                commence_time=kickoff,
+                market=item["market"],
+                line=item.get("line"),
+                scope=item.get("scope", "match"),
+                period=item.get("period", "full_time"),
+                selection=item["selection"],
+                bookmaker=item["bookmaker"],
+                bookmaker_family=item.get("bookmaker_family"),
+                bookmaker_country=item.get("bookmaker_country"),
+                is_exchange=bool(item.get("is_exchange", False)),
+                derived_from=item.get("derived_from"),
+                playable_it=bool(item.get("playable_it", False)),
+                odds=item["odds"],
+                last_update=item.get("last_update"),
+                age_seconds=item.get("age_seconds"),
+                is_stale=item.get("is_stale", True),
+                source=item["source"],
+                fetched_at=fetched_at,
+            ))
+        if snapshots:
+            db.add_all(snapshots)
+            db.commit()
+
+        result["stale_snapshots_marked"] = 0
+    else:
+        snapshots = []
+        unchanged = 0
+        result["stale_snapshots_marked"] = (
+            db.query(OddsSnapshot)
+            .filter(
+                OddsSnapshot.bookmaker == "sisal",
+                OddsSnapshot.bookmaker_country.in_(["IT", "ITALY"]),
+                OddsSnapshot.derived_from.is_(None),
+                OddsSnapshot.is_stale.is_(False),
+            )
+            .update({OddsSnapshot.is_stale: True}, synchronize_session=False)
         )
-        if key in seen_in_response:
-            continue
-        seen_in_response.add(key)
-        previous = latest_by_key.get(key)
-        if not _observation_changed(previous, item):
-            unchanged += 1
-            continue
-        kickoff = None
-        if item.get("commence_time"):
-            try:
-                kickoff = datetime.fromisoformat(item["commence_time"].replace("Z", "+00:00")).replace(tzinfo=None)
-            except ValueError:
-                kickoff = None
-        snapshots.append(OddsSnapshot(
-            event_id=str(event_id),
-            event=item["event"] or "Unknown event",
-            league=item.get("league"),
-            commence_time=kickoff,
-            market=item["market"],
-            line=item.get("line"),
-            scope=item.get("scope", "match"),
-            period=item.get("period", "full_time"),
-            selection=item["selection"],
-            bookmaker=item["bookmaker"],
-            bookmaker_family=item.get("bookmaker_family"),
-            bookmaker_country=item.get("bookmaker_country"),
-            is_exchange=bool(item.get("is_exchange", False)),
-            derived_from=item.get("derived_from"),
-            playable_it=bool(item.get("playable_it", False)),
-            odds=item["odds"],
-            last_update=item.get("last_update"),
-            age_seconds=item.get("age_seconds"),
-            is_stale=item.get("is_stale", True),
-            source=item["source"],
-            fetched_at=fetched_at,
-        ))
-    if snapshots:
-        db.add_all(snapshots)
         db.commit()
+        result["feed_warning"] = "Il provider ha restituito un feed Italia parziale: le osservazioni precedenti sono marcate stale e la risposta parziale non viene archiviata."
     result["snapshots_saved"] = len(snapshots)
     result["snapshots_skipped_unchanged"] = unchanged
+    result["provider_quota"] = quota
     result["cache_hit"] = False
     result["cache_age_seconds"] = 0
     result["cache_ttl_seconds"] = settings.ODDS_TTL
@@ -520,18 +562,23 @@ def get_odds_history(
     event_id: str,
     market: str | None = Query(default=None, max_length=80),
     selection: str | None = Query(default=None, max_length=80),
+    scope: str = Query(default="match", max_length=40),
+    period: str = Query(default="full_time", max_length=40),
     limit: int = Query(default=200, ge=1, le=1000),
     db: Session = Depends(get_db),
 ):
     query = db.query(OddsSnapshot).filter(
         OddsSnapshot.event_id == event_id,
         OddsSnapshot.bookmaker == "sisal",
+        OddsSnapshot.derived_from.is_(None),
+        OddsSnapshot.bookmaker_country.in_(["IT", "ITALY"]),
         OddsSnapshot.playable_it.is_(True),
     )
     if market:
         query = query.filter(OddsSnapshot.market == market)
     if selection:
         query = query.filter(OddsSnapshot.selection == selection.upper())
+    query = query.filter(OddsSnapshot.scope == scope, OddsSnapshot.period == period)
     rows = query.order_by(OddsSnapshot.fetched_at.desc()).limit(limit).all()
     rows = [row for row in rows if _is_top_five_league(row.league)]
     return {
@@ -542,6 +589,8 @@ def get_odds_history(
                 "event": row.event,
                 "market": row.market,
                 "line": row.line,
+                "scope": row.scope,
+                "period": row.period,
                 "selection": row.selection,
                 "bookmaker": row.bookmaker,
                 "bookmaker_family": row.bookmaker_family,
@@ -566,6 +615,8 @@ def get_market_movement(
     event_id: str,
     market: str | None = Query(default=None, max_length=80),
     selection: str | None = Query(default=None, max_length=80),
+    scope: str = Query(default="match", max_length=40),
+    period: str = Query(default="full_time", max_length=40),
     bookmaker: str | None = Query(default=None, max_length=80),
     limit: int = Query(default=500, ge=1, le=5000),
     db: Session = Depends(get_db),
@@ -576,21 +627,23 @@ def get_market_movement(
     query = db.query(OddsSnapshot).filter(
         OddsSnapshot.event_id == event_id,
         OddsSnapshot.bookmaker == "sisal",
+        OddsSnapshot.derived_from.is_(None),
         OddsSnapshot.playable_it.is_(True),
     )
     if market:
         query = query.filter(OddsSnapshot.market == market)
     if selection:
         query = query.filter(OddsSnapshot.selection == selection.upper())
+    query = query.filter(OddsSnapshot.scope == scope, OddsSnapshot.period == period)
     rows = query.order_by(OddsSnapshot.fetched_at.desc()).limit(limit).all()
     rows = [row for row in rows if _is_top_five_league(row.league)]
     grouped = defaultdict(list)
     for row in rows:
-        key = (row.bookmaker, row.market, row.line, row.selection)
+        key = (row.bookmaker, row.market, row.line, row.selection, row.scope, row.period)
         grouped[key].append(row)
 
     movements = []
-    for (book, market_name, line, outcome), observations in grouped.items():
+    for (book, market_name, line, outcome, scope_name, period_name), observations in grouped.items():
         latest = max(observations, key=lambda row: row.fetched_at)
         summary = _summarize_market_movement(observations)
         summary["latest_is_stale"] = not _snapshot_is_current(latest)
@@ -599,6 +652,8 @@ def get_market_movement(
             "market": market_name,
             "line": line,
             "selection": outcome,
+            "scope": scope_name,
+            "period": period_name,
             **summary,
         })
     movements.sort(key=lambda item: (item["market"], item["selection"], item["bookmaker"]))
@@ -618,7 +673,11 @@ def get_sisal_pre_match_depth(db: Session = Depends(get_db)):
         db.query(OddsSnapshot)
         .filter(
             OddsSnapshot.bookmaker == "sisal",
+            OddsSnapshot.derived_from.is_(None),
+            OddsSnapshot.bookmaker_country.in_(["IT", "ITALY"]),
             OddsSnapshot.playable_it.is_(True),
+            OddsSnapshot.scope == "match",
+            OddsSnapshot.period == "full_time",
             OddsSnapshot.commence_time.is_not(None),
         )
         .order_by(OddsSnapshot.fetched_at.desc())

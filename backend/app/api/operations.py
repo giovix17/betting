@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
@@ -130,7 +130,7 @@ def _save_odds_observations(db: Session, items: list[dict], fetched_at: datetime
         )
         for row in existing:
             latest_by_key.setdefault(
-                _snapshot_key(row.event_id, row.bookmaker, row.market, row.selection, row.line),
+                _snapshot_key(row.event_id, row.bookmaker, row.market, row.selection, row.line, row.scope, row.period),
                 row,
             )
 
@@ -143,7 +143,8 @@ def _save_odds_observations(db: Session, items: list[dict], fetched_at: datetime
             skipped += 1
             continue
         key = _snapshot_key(
-            str(event_id), item["bookmaker"], item["market"], item["selection"], item.get("line")
+            str(event_id), item["bookmaker"], item["market"], item["selection"], item.get("line"),
+            item.get("scope", "match"), item.get("period", "full_time")
         )
         if key in seen:
             continue
@@ -248,6 +249,28 @@ def get_data_status(db: Session = Depends(get_db)):
         .scalar()
         or 0
     )
+    odds_sisal_derived = (
+        db.query(func.count(OddsSnapshot.id))
+        .filter(OddsSnapshot.bookmaker == "sisal", OddsSnapshot.derived_from.is_not(None))
+        .scalar()
+        or 0
+    )
+    odds_sisal_direct = (
+        db.query(func.count(OddsSnapshot.id))
+        .filter(OddsSnapshot.bookmaker == "sisal", OddsSnapshot.derived_from.is_(None),
+                OddsSnapshot.bookmaker_country.in_(["IT", "ITALY"]), OddsSnapshot.playable_it.is_(True))
+        .scalar()
+        or 0
+    )
+    odds_sisal_unknown_country = (
+        db.query(func.count(OddsSnapshot.id))
+        .filter(OddsSnapshot.bookmaker == "sisal", OddsSnapshot.derived_from.is_(None),
+                OddsSnapshot.playable_it.is_(True),
+                or_(OddsSnapshot.bookmaker_country.is_(None),
+                    OddsSnapshot.bookmaker_country.notin_(["IT", "ITALY"])))
+        .scalar()
+        or 0
+    )
     duplicate_match_groups = (
         db.query(Match.competition, Match.kickoff, Match.home_team, Match.away_team, func.count(Match.id))
         .group_by(Match.competition, Match.kickoff, Match.home_team, Match.away_team)
@@ -275,6 +298,27 @@ def get_data_status(db: Session = Depends(get_db)):
     odds_provider = _provider_state(True, bool(settings.ODDS_API_KEY))
     last_probe = _LAST_PROBE_SUMMARY
     api_football_provider = _provider_state(True, bool(settings.API_FOOTBALL_KEY))
+    pitchapi_provider = _provider_state(True, bool(settings.PITCHAPI_API_KEY))
+    pitchapi_usage = db.query(ProviderDailyUsage).filter(
+        ProviderDailyUsage.provider == "pitchapi",
+        ProviderDailyUsage.usage_date == now.date().isoformat(),
+    ).first()
+    pitchapi_calls_today = int(pitchapi_usage.calls) if pitchapi_usage else 0
+    api_football_usage = db.query(ProviderDailyUsage).filter(
+        ProviderDailyUsage.provider == "api_football",
+        ProviderDailyUsage.usage_date == now.date().isoformat(),
+    ).first()
+    api_football_calls_today = int(api_football_usage.calls) if api_football_usage else 0
+    odds_daily_usage = db.query(ProviderDailyUsage).filter(
+        ProviderDailyUsage.provider == "odds_aggregator",
+        ProviderDailyUsage.usage_date == now.date().isoformat(),
+    ).first()
+    odds_monthly_usage = db.query(ProviderMonthlyUsage).filter(
+        ProviderMonthlyUsage.provider == "odds_aggregator",
+        ProviderMonthlyUsage.usage_month == now.strftime("%Y-%m"),
+    ).first()
+    odds_calls_today = int(odds_daily_usage.calls) if odds_daily_usage else 0
+    odds_calls_month = int(odds_monthly_usage.calls) if odds_monthly_usage else 0
     api_football_probe = (last_probe or {}).get("api_football", {})
     if api_football_probe.get("status") == "reachable":
         api_football_provider = "reachable"
@@ -291,7 +335,9 @@ def get_data_status(db: Session = Depends(get_db)):
     if odds_provider == "missing_credentials":
         warnings.append("ODDS_API_KEY is missing; the configured odds aggregator cannot be queried.")
     if api_football_provider == "missing_credentials":
-        warnings.append("API_FOOTBALL_KEY is missing; the pre-match dossier cannot retrieve enriched fixture data.")
+        warnings.append("API-Football non configurato: statistiche, precedenti e indisponibili di questa fonte non sono disponibili; PitchAPI può coprire alcune altre sezioni.")
+    if not settings.PITCHAPI_API_KEY:
+        warnings.append("PITCHAPI_API_KEY non configurata: formazioni e xG tramite PitchAPI non sono disponibili.")
     if api_football_probe.get("status") == "error":
         warnings.append("API-Football preflight failed: " + str(api_football_probe.get("message") or "provider non verificato"))
     if duplicate_match_rows:
@@ -302,6 +348,10 @@ def get_data_status(db: Session = Depends(get_db)):
         warnings.append(f"{odds_not_playable_it} osservazioni archiviate non risultano esplicitamente giocabili in Italia e sono escluse dai confronti.")
     if odds_total and odds_sisal < odds_total:
         warnings.append("L'archivio contiene osservazioni di operatori diversi da Sisal: non vengono usate nella vista consumer limitata a Sisal.")
+    if odds_sisal_derived:
+        warnings.append(f"{odds_sisal_derived} snapshot etichettati Sisal risultano copiati da altri bookmaker: sono esclusi da prezzi diretti, storico, no-vig e scanner.")
+    if odds_sisal_unknown_country:
+        warnings.append(f"{odds_sisal_unknown_country} snapshot Sisal non hanno un paese di licenza IT verificato e sono esclusi dalle analisi.")
     if odds_total == 0:
         warnings.append("No odds snapshots have been persisted yet.")
     elif odds_recent == 0:
@@ -327,17 +377,41 @@ def get_data_status(db: Session = Depends(get_db)):
                 "last_preflight": api_football_probe or None,
                 "quota_policy": {
                     "estimated_provider_calls_per_dossier": 9,
-                    "maximum_dossiers_per_process_day": 7,
+                    "daily_call_limit": 70,
+                    "daily_calls_reserved": api_football_calls_today,
+                    "maximum_dossiers_per_day": 7,
                     "cache_ttl_seconds": 21600,
                     "automatic_polling": False,
                 },
-                "coverage_note": "Fixture matching, lineups, injuries, head-to-head, standings and team statistics when supplied by the free-plan coverage; xG is not included in this dossier.",
+                "coverage_note": "Statistiche, precedenti e indisponibili quando restituiti dal piano. Le formazioni e gli xG possono arrivare separatamente da PitchAPI.",
+            },
+            "pitchapi": {
+                "provider": "PitchAPI · free tier",
+                "status": pitchapi_provider,
+                "credential_configured": bool(settings.PITCHAPI_API_KEY),
+                "coverage": "Formazioni previste/confermate, xG da tiri e risultati della competizione quando coperti; non fornisce quote né un feed infortuni verificato.",
+                "quota_policy": {
+                    "application_daily_call_budget": 3000,
+                    "calls_reserved_per_dossier": 15,
+                    "calls_reserved_today": pitchapi_calls_today,
+                    "maximum_dossiers_by_application_budget": 200,
+                    "automatic_polling": False,
+                },
+                "licensing_note": "PitchAPI dichiara di non offrire un feed con licenza betting. I suoi termini consentono un ampio uso degli output API, ma non concedono diritti esclusivi sui dati di terze parti: verificare i diritti applicabili prima di integrazione commerciale o redistribuzione.",
             },
             "sisal_odds": {
                 "provider": "odss-api.com (independent aggregator; not an official Sisal API)",
                 "status": odds_provider,
                 "credential_configured": bool(settings.ODDS_API_KEY),
                 "bookmakers_requested": [v.strip() for v in settings.ODDS_API_BOOKMAKERS.split(",") if v.strip()],
+                "quota_policy": {
+                    "daily_call_limit": _ODDS_PROVIDER_DAILY_LIMIT,
+                    "daily_calls_reserved": odds_calls_today,
+                    "monthly_call_limit": _ODDS_PROVIDER_MONTHLY_LIMIT,
+                    "monthly_calls_reserved": odds_calls_month,
+                    "automatic_polling": False,
+                    "shared_across_board_and_probe": True,
+                },
                 "license_note": "Free-plan use is subject to provider terms and may be limited to internal personal analysis. Verify current terms before redistribution.",
             },
         },
@@ -350,6 +424,9 @@ def get_data_status(db: Session = Depends(get_db)):
             "odds_snapshots_unknown_age": odds_unknown_age,
             "odds_snapshots_not_playable_it": odds_not_playable_it,
             "odds_snapshots_sisal": odds_sisal,
+            "odds_snapshots_sisal_direct": odds_sisal_direct,
+            "odds_snapshots_sisal_derived": odds_sisal_derived,
+            "odds_snapshots_sisal_unknown_country": odds_sisal_unknown_country,
             "odds_stale_ratio_pct": stale_ratio_pct,
             "duplicate_match_groups": len(duplicate_match_groups),
             "duplicate_match_rows": duplicate_match_rows,

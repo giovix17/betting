@@ -6,9 +6,9 @@ type Quote = {
   commence_time?: string; league?: string; market?: string; line?: number | null;
   selection?: string; odds?: number; bookmaker?: string; last_update?: string;
   age_seconds?: number | null; is_stale?: boolean; playable_it?: boolean;
-  source?: string; fetched_at?: string; bookmaker_country?: string; scope?: string; period?: string;
+  source?: string; fetched_at?: string; bookmaker_country?: string; derived_from?: string | null; suspension_known?: boolean; scope?: string; period?: string;
 };
-type BoardResponse = { items?: Quote[]; returned?: number; fetched_at?: string; source?: string; mock?: boolean; license_notice?: string; rate_limit_remaining?: string | null };
+type BoardResponse = { items?: Quote[]; returned?: number; fetched_at?: string; generated_at?: string | null; source?: string; mock?: boolean; license_notice?: string; rate_limit_remaining?: string | null; feed_complete_for_italy?: boolean; partial_sources?: string[]; feed_warning?: string };
 type MarketFilter = 'ALL' | '1X2' | 'TOTALS' | 'BTTS';
 type AnalysisProfile = 'ALL' | 'PRUDENT' | 'BALANCED' | 'INTERESTING' | 'HIGH' | 'EXTREME' | 'AVOID';
 type MarketRow = Quote & { fairProbability: number | null; fairOdds: number | null };
@@ -36,7 +36,7 @@ const isTopFiveLeague = (value?: string) => {
 const marketType = (value: string) => {
   const v = (value || '').toLowerCase().replace(/[\s_-]+/g, '');
   if (['1x2','h2h','matchwinner','winner'].includes(v)) return '1X2';
-  if (v.includes('total') || v.includes('over') || v.includes('under')) return 'TOTALS';
+  if (['ou','totals','total','overunder'].includes(v) || v.includes('over') || v.includes('under')) return 'TOTALS';
   if (v.includes('btts') || v.includes('bothteams') || v.includes('goalno')) return 'BTTS';
   return 'OTHER';
 };
@@ -142,7 +142,7 @@ const TodaysBestBets = () => {
   const refresh = useCallback(async () => {
     setLoading(true); setError('');
     try {
-      const response = await getSisalOddsBoard(undefined, '1x2,totals,btts', 5000);
+      const response = await getSisalOddsBoard(undefined, '1x2,ou,btts', 5000);
       const data = response.data as BoardResponse;
       setBoard(data);
       setLastRefresh(new Date().toLocaleTimeString('it-IT'));
@@ -159,7 +159,7 @@ const TodaysBestBets = () => {
     // Strict identity: records without provider event ID or kickoff are excluded.
     // Age is advanced locally from fetched_at, so a tab left open cannot keep displaying stale prices as fresh.
     const all = (board?.items || []).filter(item =>
-      Boolean(item.event_id?.trim()) && validTimestamp(item.commence_time) && item.bookmaker?.toLowerCase() === 'sisal' &&
+      board?.feed_complete_for_italy !== false && Boolean(item.event_id?.trim()) && validTimestamp(item.commence_time) && Date.parse(item.commence_time ?? '') > clockNow && item.bookmaker?.toLowerCase() === 'sisal' && !item.derived_from &&
       isTopFiveLeague(item.league) && item.playable_it === true && item.is_stale === false &&
       Boolean(item.bookmaker_country && ['IT', 'ITALY'].includes(item.bookmaker_country.toUpperCase())) &&
       (!item.scope || item.scope === 'match') && (!item.period || item.period === 'full_time') &&
@@ -229,7 +229,7 @@ const TodaysBestBets = () => {
   const invalidRange = (minValue !== null && (!Number.isFinite(minValue) || minValue < 1.01))
     || (maxValue !== null && (!Number.isFinite(maxValue) || maxValue < 1.01))
     || (minValue !== null && maxValue !== null && minValue > maxValue);
-  const rejectedRecords = (board?.items || []).filter(item => !item.event_id?.trim() || !validTimestamp(item.commence_time) || item.bookmaker?.toLowerCase() !== 'sisal' || !isTopFiveLeague(item.league) || item.is_stale !== false || item.age_seconds === null || item.age_seconds === undefined || !Number.isFinite(Number(item.age_seconds)) || Number(item.age_seconds) < 0 || Number(item.age_seconds) > 900 || item.playable_it !== true || (!item.bookmaker_country || !['IT', 'ITALY'].includes(item.bookmaker_country.toUpperCase()))).length;
+  const rejectedRecords = (board?.items || []).filter(item => board?.feed_complete_for_italy === false || !item.event_id?.trim() || !validTimestamp(item.commence_time) || Date.parse(item.commence_time ?? '') <= clockNow || item.bookmaker?.toLowerCase() !== 'sisal' || Boolean(item.derived_from) || !isTopFiveLeague(item.league) || item.is_stale !== false || item.age_seconds === null || item.age_seconds === undefined || !Number.isFinite(Number(item.age_seconds)) || Number(item.age_seconds) < 0 || Number(item.age_seconds) + boardAgeSeconds > 900 || !boardFresh || item.playable_it !== true || (!item.bookmaker_country || !['IT', 'ITALY'].includes(item.bookmaker_country.toUpperCase()))).length;
   const events = new Set(rows.map(item => eventKey(item))).size;
   const completeMarkets = new Set(rows.filter(item => item.fairProbability !== null).map(item => marketGroupKey(item))).size;
   const fmtPct = (value: number | null) => value === null ? 'Non calcolabile' : `${(value * 100).toFixed(1)}%`;
@@ -254,6 +254,7 @@ const TodaysBestBets = () => {
     {isDemoMode && <div className="notice-warning">Preview demo: la sezione non interroga il provider e non mostra quote sintetiche come opportunità reali.</div>}
     {error && <div role="alert" className="notice-warning">{error} {board?.items?.length ? 'Le osservazioni precedenti restano consultabili solo finché non superano la soglia di freschezza.' : ''}</div>}
     {board && !boardFresh && <div role="status" className="notice-warning">Il feed visualizzato ha superato i 15 minuti o non dispone di un timestamp affidabile. Le quote non vengono più mostrate come attuali: aggiorna il feed per ottenere nuove osservazioni.</div>}
+    {board?.feed_complete_for_italy === false && <div role="alert" className="notice-warning">Feed italiano incompleto: {board.feed_warning ?? 'il provider segnala una risposta parziale'} ({(board.partial_sources ?? []).join(', ') || 'sorgente non specificata'}). Le quote di questa risposta non vengono mostrate come confrontabili né archiviate; le osservazioni precedenti sono state marcate obsolete.</div>}
     <section className="rounded-2xl border border-amber-900/60 bg-amber-950/20 p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-wider text-amber-300">Controllo integrità · attivo</p><h2 className="mt-1 text-lg font-semibold text-white">Nessuna giocata promossa senza modello calibrato</h2></div><span className="pill-warning">SEGNALI BLOCCATI</span></div>
       <p className="mt-2 text-sm leading-6 text-slate-300">Le quote sono osservazioni restituite dal provider aggregatore: non confermano che il prezzo sia ancora eseguibile presso l'operatore. La probabilità no-vig rimuove il margine quando sono presenti tutti gli esiti distinti dello stesso evento, bookmaker, mercato e linea; non è una previsione indipendente. Finché calibrazione e backtest cronologico non superano i controlli, vantaggio stimato e affidabilità del modello restano non disponibili.</p>
@@ -265,7 +266,7 @@ const TodaysBestBets = () => {
         <div className="mt-2 flex flex-wrap gap-2">
           {([
             ['ALL','Tutte'],['PRUDENT','Quote basse · ≤1,60'],['BALANCED','Quote medie · 1,61–2,50'],
-            ['INTERESTING','Quote medio-alte · 2,51–4,00'],['HIGH','Quote alte · 4,01–6,00'],['EXTREME','Quota pazza · >6,00'],['AVOID','Non valutabili · mercato incompleto']
+            ['INTERESTING','Quote medio-alte · 2,51–4,00'],['HIGH','Quote alte · 4,01–6,00'],['EXTREME','Quote molto alte · >6,00'],['AVOID','Non valutabili · mercato incompleto']
           ] as [AnalysisProfile,string][]).map(([value,label]) => <button key={value} onClick={() => setProfile(value)} className={'rounded-lg border px-3 py-2 text-xs transition ' + (profile === value ? 'border-cyan-500/60 bg-cyan-500/10 text-cyan-200' : 'border-slate-700 text-slate-400 hover:border-slate-500')}>{label}</button>)}
         </div>
         <p className="mt-2 text-xs text-slate-500">Le fasce classificano soltanto il prezzo decimale: non rappresentano probabilità, sicurezza o consigli di puntata. “Non valutabili” raccoglie mercati per cui non è calcolabile una probabilità no-vig completa.</p>
@@ -294,7 +295,7 @@ const TodaysBestBets = () => {
             <div className="rounded-xl bg-slate-900 p-3"><p className="text-[10px] uppercase text-slate-500">Vantaggio modello</p><p className="mt-1 text-sm font-semibold text-amber-300">Non disponibile</p></div>
             <div className="rounded-xl bg-slate-900 p-3"><p className="text-[10px] uppercase text-slate-500">Affidabilità</p><p className="mt-1 text-sm font-semibold text-amber-300">Non validata</p></div>
           </div>
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-3 text-[11px] text-slate-500"><span>Ultimo aggiornamento: {fmtTime(item.last_update)} · età: {Math.max(0, Math.round(Number(item.age_seconds || 0) + boardAgeSeconds))}s</span><span className="font-semibold text-amber-300">OSSERVAZIONE · non è un consiglio</span></div>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-3 text-[11px] text-slate-500"><span>Ultima lettura aggregatore: {fmtTime(item.last_update)} · età: {Math.max(0, Math.round(Number(item.age_seconds || 0) + boardAgeSeconds))}s</span><span className="font-semibold text-amber-300">OSSERVAZIONE · non è un consiglio</span></div>
           <div className="mt-3">
             <button type="button" onClick={() => void toggleMovement(item)} disabled={movementLoading !== null && movementLoading !== movementKey(item)} className="rounded-lg border border-slate-700 px-3 py-2 text-xs font-semibold text-cyan-300 hover:border-cyan-700 disabled:opacity-40">
               {expandedMovement === movementKey(item) ? 'Nascondi andamento' : 'Mostra andamento quota'}
@@ -313,14 +314,14 @@ const TodaysBestBets = () => {
             </div>}
           </div>
         </article>)}
-        {!rows.length && <div className="empty-state"><p className="text-base font-semibold text-slate-300">{board?.items?.length ? 'Nessuna quota corrisponde ai filtri' : 'Nessuna quota Sisal recente disponibile'}</p><p className="mt-2">{board?.items?.length ? 'Prova ad ampliare l’intervallo di quote, cambiare competizione o rimuovere il filtro sui mercati completi.' : 'Sincronizza il feed. Se non arrivano prezzi freschi e con il flag Italia, il sistema non inventa alternative.'}</p></div>}
+        {!rows.length && <div className="empty-state"><p className="text-base font-semibold text-slate-300">{board?.feed_complete_for_italy === false ? 'Feed italiano incompleto: quote escluse' : board?.items?.length ? 'Nessuna quota corrisponde ai filtri' : 'Nessuna quota Sisal recente disponibile'}</p><p className="mt-2">{board?.feed_complete_for_italy === false ? 'Attendi una risposta completa del provider: le osservazioni parziali non vengono archiviate né utilizzate nei confronti.' : board?.items?.length ? 'Prova ad ampliare l’intervallo di quote, cambiare competizione o rimuovere il filtro sui mercati completi.' : 'Sincronizza il feed. Se non arrivano prezzi freschi e con il flag Italia, il sistema non inventa alternative.'}</p></div>}
       </div>
     </section>
     <section className="grid gap-4 lg:grid-cols-2">
-      <div className="panel"><h2 className="section-title">Controllo qualità del feed</h2><p className="mt-3 text-sm text-slate-400">{rejectedRecords} record esclusi per identità incompleta, bookmaker fuori perimetro, campionato non incluso, flag Italia assente o quota non aggiornata. Nessun record escluso viene promosso come opportunità.</p><p className="mt-2 text-xs text-slate-500">Perimetro attuale: Sisal e i cinque principali campionati. Il confronto con altri operatori resta disattivato finché non viene autorizzato e configurato un provider aggiuntivo.</p></div><div className="panel"><h2 className="section-title">Perché una quota può non essere confrontabile</h2><ul className="mt-3 space-y-2 text-sm text-slate-400"><li>• Quota assente, sospesa, non giocabile in Italia o più vecchia di 15 minuti.</li><li>• Manca almeno un esito necessario al calcolo no-vig.</li><li>• Esiti duplicati o non riconosciuti: il mercato viene escluso dal calcolo.</li><li>• Evento, bookmaker, mercato o linea non coincidono.</li><li>• Probabilità del modello non calibrata o dati statistici insufficienti.</li></ul></div>
+      <div className="panel"><h2 className="section-title">Controllo qualità del feed</h2><p className="mt-3 text-sm text-slate-400">{rejectedRecords} record esclusi per identità incompleta, prezzo derivato, bookmaker fuori perimetro, campionato non incluso, flag Italia assente o quota scaduta. Nessun record escluso viene promosso come opportunità.</p><p className="mt-2 text-xs text-slate-500">Perimetro attuale: Sisal e i cinque principali campionati. Il confronto con altri operatori resta disattivato finché non viene autorizzato e configurato un provider aggiuntivo.</p></div><div className="panel"><h2 className="section-title">Perché una quota può non essere confrontabile</h2><ul className="mt-3 space-y-2 text-sm text-slate-400"><li>• Quota assente, sospesa, derivata da un altro bookmaker, non giocabile in Italia o più vecchia di 15 minuti.</li><li>• Manca almeno un esito necessario al calcolo no-vig.</li><li>• Esiti duplicati o non riconosciuti: il mercato viene escluso dal calcolo.</li><li>• Evento, bookmaker, mercato o linea non coincidono.</li><li>• Probabilità del modello non calibrata o dati statistici insufficienti.</li></ul></div>
       <div className="panel"><h2 className="section-title">Storico e rendimento</h2><p className="mt-3 text-sm leading-6 text-slate-400">Lo storico delle analisi dovrà registrare selezioni prima del calcio d'inizio, con quota, timestamp e stake immutabili. Ogni esito dovrà essere verificato. Al momento non esistono segnali calibrati da registrare: mostrare un ROI ora sarebbe fuorviante.</p><div className="mt-4 grid grid-cols-3 gap-2">{[['Vinte','—'],['Perse','—'],['ROI','—']].map(([label,value])=><div key={label} className="rounded-xl bg-slate-950 p-3"><p className="text-xs text-slate-500">{label}</p><p className="mt-1 text-lg font-semibold text-slate-300">{value}</p></div>)}</div></div>
     </section>
-    <p className="text-xs leading-5 text-slate-600">Fonte quote: aggregatore esterno con filtro esplicito Sisal e paese Italia. Se il flag Italia manca, il record viene escluso. La licenza Free è per analisi personale interna: non redistribuire prezzi o segnali a terzi. Le scommesse comportano rischio di perdita.</p>
+    <p className="text-xs leading-5 text-slate-600">Fonte quote: aggregatore esterno con filtro esplicito Sisal e paese Italia. L'età indica quando l'aggregatore ha letto il prezzo, non un timestamp nativo Sisal né la garanzia che la quota sia ancora eseguibile. Se il flag Italia manca, il record viene escluso. La licenza Free è per analisi personale interna: non redistribuire prezzi o segnali a terzi. Le scommesse comportano rischio di perdita.</p>
   </div>;
 };
 export default TodaysBestBets;

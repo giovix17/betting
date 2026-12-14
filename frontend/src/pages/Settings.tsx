@@ -17,8 +17,9 @@ type DataStatus = {
   data_mode?: string;
   providers?: {
     fixtures_and_results?: { provider?: string; status?: string; coverage?: string; competitions_requested?: string[] };
-    sisal_odds?: { provider?: string; status?: string; bookmakers_requested?: string[]; license_note?: string };
-    pre_match_dossier?: { provider?: string; status?: string; coverage_note?: string; last_preflight?: { status?: string; message?: string; checked_at?: string }; quota_policy?: { estimated_provider_calls_per_dossier?: number; maximum_dossiers_per_process_day?: number; cache_ttl_seconds?: number; automatic_polling?: boolean } };
+    sisal_odds?: { provider?: string; status?: string; bookmakers_requested?: string[]; license_note?: string; quota_policy?: { daily_call_limit?: number; daily_calls_reserved?: number; monthly_call_limit?: number; monthly_calls_reserved?: number; automatic_polling?: boolean; shared_across_board_and_probe?: boolean } };
+    pre_match_dossier?: { provider?: string; status?: string; coverage_note?: string; last_preflight?: { status?: string; message?: string; checked_at?: string }; quota_policy?: { estimated_provider_calls_per_dossier?: number; daily_call_limit?: number; daily_calls_reserved?: number; maximum_dossiers_per_day?: number; cache_ttl_seconds?: number; automatic_polling?: boolean } };
+    pitchapi?: { provider?: string; status?: string; coverage?: string; licensing_note?: string; quota_policy?: { application_daily_call_budget?: number; calls_reserved_per_dossier?: number; calls_reserved_today?: number; maximum_dossiers_by_application_budget?: number; automatic_polling?: boolean } };
   };
   stored_data?: {
     matches?: number;
@@ -26,6 +27,9 @@ type DataStatus = {
     odds_snapshots_total?: number;
     odds_snapshots_last_24h?: number;
     odds_snapshots_marked_stale?: number;
+    odds_snapshots_sisal_direct?: number;
+    odds_snapshots_sisal_derived?: number;
+    odds_snapshots_sisal_unknown_country?: number;
     latest_odds_observation_at?: string | null;
     latest_match_kickoff_at?: string | null;
     odds_sources?: { source: string; records: number }[];
@@ -178,11 +182,12 @@ const Settings = () => {
       <p className="mt-1 text-xs text-slate-500">“Configurato · non verificato” significa che la credenziale esiste, non che il provider sia raggiungibile o abbia restituito dati.</p>
       <div className="mt-3">
         <StatusRow label="Backend API" value={health.status === 'ok' ? 'Raggiungibile' : 'Non confermata'} />
-        <StatusRow label={providers.pre_match_dossier?.provider ?? "API-Football"} value={statusLabel(providers.pre_match_dossier?.status ?? (health.api_football_configured ? "configured_not_probed" : "missing_credentials"))} detail={(providers.pre_match_dossier?.coverage_note ?? "Dossier prepartita: dati disponibili solo se restituiti dal provider.") + " · " + (providers.pre_match_dossier?.last_preflight?.message ?? "Preflight account non ancora eseguito.") + " · Budget: " + (providers.pre_match_dossier?.quota_policy?.estimated_provider_calls_per_dossier ?? 9) + " chiamate/dossier; massimo " + (providers.pre_match_dossier?.quota_policy?.maximum_dossiers_per_process_day ?? 7) + " dossier/istanza/giorno; cache 6h; nessun polling."} />
+        <StatusRow label={providers.pre_match_dossier?.provider ?? "API-Football"} value={statusLabel(providers.pre_match_dossier?.status ?? (health.api_football_configured ? "configured_not_probed" : "missing_credentials"))} detail={(providers.pre_match_dossier?.coverage_note ?? "Dossier prepartita: dati disponibili solo se restituiti dal provider.") + " · " + (providers.pre_match_dossier?.last_preflight?.message ?? "Preflight account non ancora eseguito.") + " · Budget: " + (providers.pre_match_dossier?.quota_policy?.daily_calls_reserved ?? 0) + "/" + (providers.pre_match_dossier?.quota_policy?.daily_call_limit ?? 70) + " chiamate oggi; " + (providers.pre_match_dossier?.quota_policy?.estimated_provider_calls_per_dossier ?? 9) + " per dossier, massimo " + (providers.pre_match_dossier?.quota_policy?.maximum_dossiers_per_day ?? 7) + " dossier/giorno; cache 6h; nessun polling."} />
+        <StatusRow label={providers.pitchapi?.provider ?? 'PitchAPI'} value={statusLabel(providers.pitchapi?.status)} detail={(providers.pitchapi?.coverage ?? 'Formazioni e xG quando disponibili.') + ' · Budget applicativo: ' + (providers.pitchapi?.quota_policy?.calls_reserved_today ?? 0) + '/' + (providers.pitchapi?.quota_policy?.application_daily_call_budget ?? 3000) + ' chiamate oggi; ' + (providers.pitchapi?.quota_policy?.calls_reserved_per_dossier ?? 15) + ' riservate per dossier. ' + (providers.pitchapi?.licensing_note ?? '')} />
         <StatusRow label={providers.fixtures_and_results?.provider ?? 'Football-data.org'} value={statusLabel(providers.fixtures_and_results?.status)} detail={providers.fixtures_and_results?.coverage} />
-        <StatusRow label={providers.sisal_odds?.provider ?? 'Quote Sisal via aggregatore'} value={statusLabel(providers.sisal_odds?.status)} detail={(providers.sisal_odds?.bookmakers_requested ?? []).join(', ')} />
+        <StatusRow label={providers.sisal_odds?.provider ?? 'Quote Sisal via aggregatore'} value={statusLabel(providers.sisal_odds?.status)} detail={(providers.sisal_odds?.bookmakers_requested ?? []).join(', ') + ' · Budget condiviso: ' + (providers.sisal_odds?.quota_policy?.daily_calls_reserved ?? 0) + '/' + (providers.sisal_odds?.quota_policy?.daily_call_limit ?? 15) + ' richieste oggi, ' + (providers.sisal_odds?.quota_policy?.monthly_calls_reserved ?? 0) + '/' + (providers.sisal_odds?.quota_policy?.monthly_call_limit ?? 450) + ' questo mese. Cache e limiti condivisi tra board e verifica manuale.'} />
         <StatusRow label="Modalità dati" value={data.data_mode ?? health.data_mode ?? '—'} />
-        <StatusRow label="Provider effettivamente verificati" value={capabilities.provider_reachability_verified ? 'Sì' : 'No'} />
+        <StatusRow label="Almeno una fonte verificata" value={capabilities.provider_reachability_verified ? 'Sì' : 'No'} />
         <StatusRow label="Value Scanner" value={capabilities.value_scanner_enabled ? 'Abilitato' : 'Disattivato'} />
         <StatusRow label="Bet Builder" value={capabilities.bet_builder_enabled ? 'Abilitato' : 'Disattivato'} />
         <StatusRow label="Previsioni validate" value={capabilities.model_predictions_validated ? 'Sì' : 'No'} />
@@ -196,6 +201,9 @@ const Settings = () => {
           <div><div className="text-slate-500">Ultima osservazione quote</div><div className="mt-1 font-medium text-slate-200">{formatDate(stored.latest_odds_observation_at)}</div></div>
           <div><div className="text-slate-500">Ultimo kickoff archiviato</div><div className="mt-1 font-medium text-slate-200">{formatDate(stored.latest_match_kickoff_at)}</div></div>
           <div><div className="text-slate-500">Snapshot marcati obsoleti</div><div className="mt-1 font-medium text-slate-200">{stored.odds_snapshots_marked_stale ?? '—'}</div></div>
+          <div><div className="text-slate-500">Quote Sisal dirette</div><div className="mt-1 font-medium text-slate-200">{stored.odds_snapshots_sisal_direct ?? '—'}</div></div>
+          <div><div className="text-slate-500">Copie di altri bookmaker escluse</div><div className="mt-1 font-medium text-amber-300">{stored.odds_snapshots_sisal_derived ?? '—'}</div></div>
+          <div><div className="text-slate-500">Paese non verificato · escluse</div><div className="mt-1 font-medium text-amber-300">{stored.odds_snapshots_sisal_unknown_country ?? '—'}</div></div>
           <div><div className="text-slate-500">Fonti degli snapshot</div>{(stored.odds_sources ?? []).length ? (stored.odds_sources ?? []).map(item => <div key={item.source} className="mt-1 flex justify-between gap-3 text-slate-300"><span>{item.source}</span><strong>{item.records}</strong></div>) : <div className="mt-1 text-slate-500">Nessuna fonte archiviata</div>}</div>
         </div>
       </div>
