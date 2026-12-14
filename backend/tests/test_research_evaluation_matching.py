@@ -92,3 +92,54 @@ def test_market_price_assessment_fails_closed_without_market_reference():
 def test_market_price_assessment_does_not_label_equal_or_worse_prices_as_value():
     assert _market_price_assessment(2.0, 0.50)["market_price_status"] == "AT_OR_BELOW_MARKET_FAIR"
     assert _market_price_assessment(1.9, 0.50)["price_vs_market_fair_pct"] == -5.0
+
+
+def test_sisal_only_scanner_counts_latest_coherent_snapshots_not_multiple_books():
+    from datetime import datetime, timedelta
+    from types import SimpleNamespace
+    from app.api.analysis import _complete_sisal_market_count
+
+    now = datetime(2026, 12, 14, 12, 0)
+    rows = [
+        SimpleNamespace(event_id="e1", market="1x2", line=None, selection="HOME", fetched_at=now),
+        SimpleNamespace(event_id="e1", market="1x2", line=None, selection="DRAW", fetched_at=now + timedelta(seconds=30)),
+        SimpleNamespace(event_id="e1", market="1x2", line=None, selection="AWAY", fetched_at=now + timedelta(seconds=60)),
+        SimpleNamespace(event_id="e1", market="1x2", line=None, selection="HOME", fetched_at=now + timedelta(seconds=90)),
+        SimpleNamespace(event_id="e2", market="1x2", line=None, selection="HOME", fetched_at=now),
+        SimpleNamespace(event_id="e2", market="1x2", line=None, selection="DRAW", fetched_at=now),
+        SimpleNamespace(event_id="e3", market="1x2", line=None, selection="HOME", fetched_at=now),
+        SimpleNamespace(event_id="e3", market="1x2", line=None, selection="X", fetched_at=now + timedelta(minutes=8)),
+        SimpleNamespace(event_id="e3", market="1x2", line=None, selection="2", fetched_at=now + timedelta(minutes=9)),
+    ]
+    assert _complete_sisal_market_count(rows) == 1
+
+def test_walk_forward_calibration_gate_requires_multiple_folds_and_beats_baseline():
+    from app.api.analysis import _walk_forward_calibration_passes
+
+    good = {
+        "folds_completed": 4,
+        "aggregate_metrics": {
+            "matches_evaluated": 160,
+            "brier_skill_vs_uniform": 0.03,
+            "log_loss": 1.05,
+            "uniform_baseline_log_loss": 1.098612,
+        },
+    }
+    assert _walk_forward_calibration_passes(good) is True
+    good["folds_completed"] = 1
+    assert _walk_forward_calibration_passes(good) is False
+
+
+def test_walk_forward_calibration_gate_fails_when_model_underperforms_uniform_baseline():
+    from app.api.analysis import _walk_forward_calibration_passes
+
+    weak = {
+        "folds_completed": 4,
+        "aggregate_metrics": {
+            "matches_evaluated": 160,
+            "brier_skill_vs_uniform": -0.01,
+            "log_loss": 1.12,
+            "uniform_baseline_log_loss": 1.098612,
+        },
+    }
+    assert _walk_forward_calibration_passes(weak) is False
