@@ -43,7 +43,7 @@ def _complete_sisal_market_count(rows) -> int:
         market = str(row.market or "").strip().lower()
         if market not in {"1x2", "h2h", "match_winner"}:
             continue
-        key = (row.event_id, market, row.line, row.bookmaker, getattr(row, "scope", "match") or "match", getattr(row, "period", "full_time") or "full_time")
+        key = (row.event_id, market, row.line, getattr(row, "bookmaker", "sisal"), getattr(row, "scope", "match") or "match", getattr(row, "period", "full_time") or "full_time")
         outcomes = grouped.setdefault(key, {})
         observed_at = _parse_utc_timestamp(row.last_update)
         if observed_at is None:
