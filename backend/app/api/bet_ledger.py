@@ -4,7 +4,7 @@ Records are entered by the user after a wager is placed. No recommendation is
 silently treated as a bet, and CLV is computed only from a real stored pre-kickoff
 Sisal observation for the same event, market, selection and line within the final 15 minutes after placement.
 """
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -54,7 +54,7 @@ def _clv_for_bet(db: Session, bet: BetPlacement) -> dict:
         OddsSnapshot.is_stale.is_(False),
         OddsSnapshot.market == bet.market,
         OddsSnapshot.selection == bet.selection,
-        OddsSnapshot.fetched_at < bet.kickoff,\n        OddsSnapshot.fetched_at >= bet.kickoff - __import__("datetime").timedelta(minutes=15),\n        OddsSnapshot.fetched_at >= bet.placed_at,
+        OddsSnapshot.fetched_at < bet.kickoff,\n        OddsSnapshot.fetched_at >= bet.kickoff - timedelta(minutes=15),\n        OddsSnapshot.fetched_at >= bet.placed_at,
     )
     if bet.line is None:
         query = query.filter(OddsSnapshot.line.is_(None))
