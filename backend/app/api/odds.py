@@ -563,6 +563,8 @@ def get_odds_history(
                 "event": row.event,
                 "market": row.market,
                 "line": row.line,
+                "scope": row.scope,
+                "period": row.period,
                 "selection": row.selection,
                 "bookmaker": row.bookmaker,
                 "bookmaker_family": row.bookmaker_family,
@@ -645,6 +647,8 @@ def get_sisal_pre_match_depth(db: Session = Depends(get_db)):
         .filter(
             OddsSnapshot.bookmaker == "sisal",
             OddsSnapshot.playable_it.is_(True),
+            OddsSnapshot.scope == "match",
+            OddsSnapshot.period == "full_time",
             OddsSnapshot.commence_time.is_not(None),
         )
         .order_by(OddsSnapshot.fetched_at.desc())
