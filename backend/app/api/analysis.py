@@ -75,6 +75,27 @@ def _canonical_competition(value: str | None) -> str | None:
     return aliases.get(key)
 
 
+def _quote_matches_fixture(row, fixtures: list[Match]) -> bool:
+    """Require the quote event to match a stored fixture by ordered teams, league and kickoff."""
+    home = _team_key(getattr(row, "home_team", None) or "")
+    away = _team_key(getattr(row, "away_team", None) or "")
+    competition = _canonical_competition(getattr(row, "league", None))
+    kickoff = _parse_utc_timestamp(getattr(row, "commence_time", None))
+    if not home or not away or not competition or kickoff is None:
+        return False
+    for fixture in fixtures:
+        if _canonical_competition(fixture.competition) != competition:
+            continue
+        if _team_key(fixture.home_team or "") != home or _team_key(fixture.away_team or "") != away:
+            continue
+        fixture_kickoff = _parse_utc_timestamp(fixture.kickoff or fixture.date)
+        if fixture_kickoff is None:
+            continue
+        if abs((fixture_kickoff - kickoff).total_seconds()) <= 900:
+            return True
+    return False
+
+
 def _walk_forward_calibration_passes(validation: dict) -> bool:
     """Require robust chronological folds and positive skill against a simple baseline."""
     if not isinstance(validation, dict):
@@ -150,6 +171,16 @@ def value_scanner(db: Session = Depends(get_db)):
         if model_run is not None and _canonical_competition(row.league) == model_run.competition
     ]
     complete_markets_for_model = _complete_sisal_market_count(model_competition_rows)
+    fixture_window_start = now - timedelta(hours=24)
+    fixture_window_end = now + timedelta(days=30)
+    fixtures = db.query(Match).filter(
+        Match.kickoff >= fixture_window_start,
+        Match.kickoff <= fixture_window_end,
+    ).all()
+    fixture_matched_model_rows = [
+        row for row in model_competition_rows if _quote_matches_fixture(row, fixtures)
+    ]
+    fixture_matched_markets_for_model = _complete_sisal_market_count(fixture_matched_model_rows)
 
     checks = [
         {
@@ -168,6 +199,14 @@ def value_scanner(db: Session = Depends(get_db)):
             "required": 10,
             "bookmaker": "sisal",
             "detail": "Mercati 1X2 Sisal completi e coerenti per lo stesso campionato del modello." if complete_markets_for_model >= 10 else "Servono almeno 10 mercati 1X2 Sisal completi, freschi e temporalmente coerenti nello stesso campionato del modello. Quote di campionati diversi non vengono sommate.",
+        },
+        {
+            "id": "fixture_identity",
+            "label": "Corrispondenza quote-partite verificata",
+            "status": "pass" if fixture_matched_markets_for_model >= 10 else "fail",
+            "observed": fixture_matched_markets_for_model,
+            "required": 10,
+            "detail": "Almeno 10 mercati completi associati a fixture con squadre, competizione e orario verificati." if fixture_matched_markets_for_model >= 10 else "Le quote non vengono associate a una partita solo dal nome evento: servono almeno 10 mercati completi con squadre, competizione e calcio d'inizio coerenti entro 15 minuti.",
         },
         {
             "id": "model",
@@ -237,6 +276,7 @@ def value_scanner(db: Session = Depends(get_db)):
             "fresh_sisal_quotes_15m": fresh_quotes,
             "complete_sisal_1x2_markets_15m": complete_sisal_markets,
             "complete_sisal_1x2_markets_for_model_15m": complete_markets_for_model,
+            "fixture_matched_sisal_1x2_markets_for_model_15m": fixture_matched_markets_for_model,
             "model_competition": model_run.competition if model_run else None,
             "model_converged": model_converged,
             "fresh_bookmakers_15m": 1 if fresh_quotes else 0,
