@@ -88,6 +88,7 @@ const fmtTime = (value?: string) => {
     : date.toLocaleString('it-IT', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Rome' });
 };
 const fmtOdds = (value?: number) => typeof value === 'number' && Number.isFinite(value) ? value.toFixed(2) : '—';
+const validTimestamp = (value?: string) => Boolean(value && Number.isFinite(new Date(value).getTime()));
 
 function noVigProbability(group: Quote[], quote: Quote): number | null {
   const market = marketType(quote.market || '');
@@ -158,11 +159,11 @@ const TodaysBestBets = () => {
     // Strict identity: records without provider event ID or kickoff are excluded.
     // Age is advanced locally from fetched_at, so a tab left open cannot keep displaying stale prices as fresh.
     const all = (board?.items || []).filter(item =>
-      Boolean(item.event_id && item.commence_time) && item.bookmaker?.toLowerCase() === 'sisal' &&
+      Boolean(item.event_id?.trim()) && validTimestamp(item.commence_time) && item.bookmaker?.toLowerCase() === 'sisal' &&
       isTopFiveLeague(item.league) && item.playable_it === true && item.is_stale === false &&
       Boolean(item.bookmaker_country && ['IT', 'ITALY'].includes(item.bookmaker_country.toUpperCase())) &&
       (!item.scope || item.scope === 'match') && (!item.period || item.period === 'full_time') &&
-      boardFresh && item.age_seconds !== null && item.age_seconds !== undefined && Number.isFinite(Number(item.age_seconds)) && item.age_seconds >= 0 && item.age_seconds + boardAgeSeconds <= 900 &&
+      boardFresh && item.age_seconds !== null && item.age_seconds !== undefined && Number.isFinite(Number(item.age_seconds)) && Number(item.age_seconds) >= 0 && Number(item.age_seconds) + boardAgeSeconds <= 900 &&
       typeof item.odds === 'number' && Number.isFinite(item.odds) && item.odds > 1
     );
     const grouped = new Map<string, Quote[]>();
@@ -228,7 +229,7 @@ const TodaysBestBets = () => {
   const invalidRange = (minValue !== null && (!Number.isFinite(minValue) || minValue < 1.01))
     || (maxValue !== null && (!Number.isFinite(maxValue) || maxValue < 1.01))
     || (minValue !== null && maxValue !== null && minValue > maxValue);
-  const rejectedRecords = (board?.items || []).filter(item => !item.event_id || !item.commence_time || item.bookmaker?.toLowerCase() !== 'sisal' || !isTopFiveLeague(item.league) || item.is_stale !== false || item.age_seconds === null || item.age_seconds === undefined || !Number.isFinite(Number(item.age_seconds)) || item.age_seconds < 0 || item.age_seconds > 900 || item.playable_it !== true || (!item.bookmaker_country || !['IT', 'ITALY'].includes(item.bookmaker_country.toUpperCase()))).length;
+  const rejectedRecords = (board?.items || []).filter(item => !item.event_id?.trim() || !validTimestamp(item.commence_time) || item.bookmaker?.toLowerCase() !== 'sisal' || !isTopFiveLeague(item.league) || item.is_stale !== false || item.age_seconds === null || item.age_seconds === undefined || !Number.isFinite(Number(item.age_seconds)) || Number(item.age_seconds) < 0 || Number(item.age_seconds) > 900 || item.playable_it !== true || (!item.bookmaker_country || !['IT', 'ITALY'].includes(item.bookmaker_country.toUpperCase()))).length;
   const events = new Set(rows.map(item => eventKey(item))).size;
   const completeMarkets = new Set(rows.filter(item => item.fairProbability !== null).map(item => marketGroupKey(item))).size;
   const fmtPct = (value: number | null) => value === null ? 'Non calcolabile' : `${(value * 100).toFixed(1)}%`;
@@ -293,7 +294,7 @@ const TodaysBestBets = () => {
             <div className="rounded-xl bg-slate-900 p-3"><p className="text-[10px] uppercase text-slate-500">Vantaggio modello</p><p className="mt-1 text-sm font-semibold text-amber-300">Non disponibile</p></div>
             <div className="rounded-xl bg-slate-900 p-3"><p className="text-[10px] uppercase text-slate-500">Affidabilità</p><p className="mt-1 text-sm font-semibold text-amber-300">Non validata</p></div>
           </div>
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-3 text-[11px] text-slate-500"><span>Ultimo aggiornamento: {fmtTime(item.last_update)} · età: {Math.max(0, Math.round((item.age_seconds || 0) + boardAgeSeconds))}s</span><span className="font-semibold text-amber-300">OSSERVAZIONE · non è un consiglio</span></div>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-3 text-[11px] text-slate-500"><span>Ultimo aggiornamento: {fmtTime(item.last_update)} · età: {Math.max(0, Math.round(Number(item.age_seconds || 0) + boardAgeSeconds))}s</span><span className="font-semibold text-amber-300">OSSERVAZIONE · non è un consiglio</span></div>
           <div className="mt-3">
             <button type="button" onClick={() => void toggleMovement(item)} disabled={movementLoading !== null && movementLoading !== movementKey(item)} className="rounded-lg border border-slate-700 px-3 py-2 text-xs font-semibold text-cyan-300 hover:border-cyan-700 disabled:opacity-40">
               {expandedMovement === movementKey(item) ? 'Nascondi andamento' : 'Mostra andamento quota'}
