@@ -11,12 +11,19 @@ Il codice è gestito nel repository GitHub. Le credenziali non devono essere inc
 
 Il piano gratuito ha copertura e limiti propri. Questo provider non copre formazioni ufficiali, infortuni, xG o notizie.
 
+### Formazioni e xG
+- Crea una chiave gratuita su [PitchAPI](https://pitchapi.dev/free-football-api).
+- Salvala nel backend come secret `PITCHAPI_API_KEY`.
+- L'applicazione usa solo richieste on-demand: riserva 15 chiamate per dossier e applica un tetto interno di 3.000 chiamate/giorno, condiviso tra i worker tramite PostgreSQL.
+- PitchAPI fornisce formazioni previste/confermate e dati xG da tiri quando coperti; non fornisce un feed infortuni verificato né quote.
+- **Licenza:** PitchAPI dichiara che il feed non è un'integrazione autorizzata per betting. Prima di qualsiasi utilizzo per finalità betting o redistribuzione, verifica i termini e ottieni l'autorizzazione necessaria.
+
 ### Quote Sisal
 - Crea un account su [odss-api.com](https://odss-api.com/en).
 - Genera una API key e verifica che il piano abiliti il bookmaker Sisal Italia e i mercati richiesti.
 - Salvala nel backend come `ODDS_API_KEY`.
 
-**Vincolo importante:** l'integrazione è tramite un aggregatore indipendente, non un'API ufficiale Sisal. Il piano Free è indicato per uso personale interno e prevede un limite mensile. Non pubblicare quote o segnali a terzi senza verificare licenza e diritti di redistribuzione.
+**Vincolo importante:** l'integrazione è tramite un aggregatore indipendente, non un'API ufficiale Sisal. Il piano Free è indicato per uso personale interno e prevede un limite mensile. Il backend applica un budget persistente condiviso da board e probe: 15 richieste al giorno e 450 al mese. Non pubblicare quote o segnali a terzi senza verificare licenza e diritti di redistribuzione.
 
 ## 2. Scelta hosting
 
@@ -36,6 +43,7 @@ Configurazione prevista:
 - `DATA_MODE=LIVE`: solo dopo aver configurato la chiave football-data.org.
 - `FOOTBALL_DATA_API_KEY`: secret football-data.org.
 - `ODDS_API_KEY`: secret del provider quote.
+- `PITCHAPI_API_KEY`: secret del provider formazioni/xG, se ne è autorizzato l'uso.
 
 Non inviare le chiavi in chat: inseriscile direttamente nella sezione Environment Variables / Secrets del provider di hosting.
 
