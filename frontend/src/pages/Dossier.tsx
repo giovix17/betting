@@ -348,16 +348,16 @@ const Dossier = () => {
       </section>}
     {data && <div className="space-y-4">
       {data.fallback?.active && <section className="panel border-amber-900/50 bg-amber-950/15 space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2"><strong className="text-amber-200">Dossier parziale · modalità di continuità</strong><span className="text-xs text-amber-300">Fonte alternativa: {data.fallback.provider ?? 'football-data.org'}</span></div>
-        <p className="text-sm text-slate-300">API-Football non è disponibile. La fonte alternativa ha restituito classifica e risultati conclusi recenti: {selected?.home_team ?? 'Casa'} ({fallbackHomeResults} gare) e {selected?.away_team ?? 'Trasferta'} ({fallbackAwayResults} gare). I risultati disponibili sono consultabili qui sotto, non soltanto come forma W-D-L. Statistiche avanzate, xG, infortuni e formazioni non sono forniti da questa fonte. Nessun dato mancante è stato stimato.</p>
-        {data.fallback.reason && <p className="text-xs text-slate-500">Motivo del passaggio: {data.fallback.reason}</p>}
+        <div className="flex flex-wrap items-center justify-between gap-2"><strong className="text-amber-200">Fonte primaria non disponibile · dossier combinato</strong><span className="text-xs text-amber-300">Base: {data.fallback.provider ?? "football-data.org"}</span></div>
+        <p className="text-sm text-slate-300">Classifica e forma derivano dal fallback gratuito: {selected?.home_team ?? "Casa"} ({fallbackHomeResults} risultati) · {selected?.away_team ?? "Trasferta"} ({fallbackAwayResults} risultati). {data.pitchapi?.active ? "PitchAPI ha aggiunto i dati indicati nelle rispettive sezioni (formazioni e xG, se coperti)." : "L’arricchimento PitchAPI non è disponibile per questa richiesta."} Le informazioni mancanti non vengono stimate.</p>
+        <details className="text-xs text-slate-500"><summary className="cursor-pointer">Motivo tecnico del fallback</summary><p className="mt-2">{data.fallback.reason ?? "Non comunicato"}</p></details>
       </section>}
       <section className="panel space-y-3">
         <div><h2 className="section-title">Riepilogo rapido</h2><p className="mt-1 text-xs leading-5 text-slate-500">Prima di leggere i dettagli: la disponibilità delle informazioni non equivale a una previsione. Dati assenti non significano assenza di problemi o rosa completa.</p></div>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <div className="panel"><div className="text-xs text-slate-500">Competizione</div><div className="mt-2 font-semibold text-white">{data.fixture?.league ?? 'n/d'}</div><div className="text-xs text-slate-500">Stagione {data.fixture?.season ?? 'n/d'}</div></div>
-        <div className="panel"><div className="text-xs text-slate-500">Precedenti trovati</div><div className="mt-2 text-2xl font-bold text-white">{data.head_to_head?.length ?? 0}</div><div className="text-xs text-slate-500">Ultimi incontri diretti restituiti</div></div>
-        <div className="panel"><div className="text-xs text-slate-500">Indisponibili / dubbi</div><div className="mt-2 text-lg font-bold text-white">{data.injuries?.status === "reported" ? `${data.injuries.count ?? 0} segnalazioni` : data.injuries?.status === "no_records_returned" ? "Nessun dato restituito" : "Non disponibile"}</div><div className="text-xs text-slate-500">Non equivale a rosa completa</div></div>
+        <div className="panel"><div className="text-xs text-slate-500">Precedenti trovati</div><div className="mt-2 text-2xl font-bold text-white">{data.coverage?.head_to_head ? (data.head_to_head?.length ?? 0) : "n/d"}</div><div className="text-xs text-slate-500">Ultimi incontri diretti restituiti</div></div>
+        <div className="panel"><div className="text-xs text-slate-500">Indisponibili / dubbi</div><div className="mt-2 text-lg font-bold text-white">{data.injuries?.status === "reported" ? `${data.injuries.count ?? 0} segnalazioni` : data.injuries?.status === "no_records_returned" ? "Nessuna segnalazione" : "n/d"}</div><div className="text-xs text-slate-500">Non equivale a rosa completa</div></div>
         <div className="panel"><div className="text-xs text-slate-500">Formazioni pubblicate</div><div className="mt-2 text-2xl font-bold text-white">{data.lineups?.status === 'available' ? 'Confermate' : data.lineups?.status === 'predicted' ? 'Previste' : data.lineups?.status === 'mixed' ? 'Miste' : data.lineups?.status === 'partial' ? 'Parziale' : 'Non disponibili'}</div><div className="text-xs text-slate-500">Non sono probabili formazioni</div></div>
       </div></section>
 
@@ -371,7 +371,7 @@ const Dossier = () => {
         </div>
         <p className="text-[11px] text-slate-500">Le sezioni non presenti vengono escluse dall’analisi: non sono stimate né considerate valori pari a zero.</p>
         {(data.coverage?.warnings ?? []).length > 0 && <details className="rounded-lg border border-amber-900/50 bg-amber-950/10 p-3"><summary className="cursor-pointer text-xs font-semibold text-amber-300">Dettagli sulle sezioni mancanti ({data.coverage!.warnings!.length})</summary><ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-amber-200">{data.coverage!.warnings!.map((warning:string,index:number) => <li key={index}>{warning}</li>)}</ul></details>}
-        <p className="text-[11px] text-slate-500">Fonte: {data.source ?? 'n/d'} · {data.cache_hit ? 'Risposta da cache' : 'Risposta appena acquisita'} · aggiornato {dateTime(data.fetched_at)}.</p>
+        <p className="text-[11px] text-slate-500">Fonte principale: {data.source ?? 'n/d'} · {data.cache_hit ? 'cache' : 'live'} · {dateTime(data.fetched_at)}{data.pitchapi?.active ? ` · Arricchimento PitchAPI: ${dateTime(data.pitchapi.fetched_at)}` : ''}.</p>
       </section>
 
       <section className="panel space-y-4">
