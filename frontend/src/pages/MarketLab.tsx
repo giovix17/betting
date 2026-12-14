@@ -3,7 +3,7 @@ import { getOddsAnalytics, getSisalOddsBoard } from '../services/api';
 
 type Selection = {
   best_odds: number;
-  best_bookmaker: string;
+  best_operatori: string;
   mean_fair_probability: number;
   minimum_odds: number;
   maximum_odds: number;
@@ -137,10 +137,10 @@ const MarketLab = () => {
   return <div className="space-y-6">
     <header className="flex flex-wrap items-end justify-between gap-3">
       <div>
-        <p className="eyebrow">Quantitative market workspace</p>
-        <h1 className="page-title">Market Lab</h1>
+        <p className="eyebrow">Archivio quote · dati osservati</p>
+        <h1 className="page-title">Storico prezzi e margini</h1>
         <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-400">
-          Confronta prezzi osservati, margini bookmaker e probabilità normalizzate senza inventare quote mancanti.
+          Analizza le osservazioni già salvate, la freschezza dei prezzi e il margine implicito. I dati dipendono dalla copertura effettiva del feed.
         </p>
       </div>
       <div className="flex flex-wrap gap-2">
@@ -161,7 +161,7 @@ const MarketLab = () => {
     <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
       <Metric label="Osservazioni" value={(data.quotes_observed ?? 0).toLocaleString('it-IT')} detail="Snapshot nella finestra" />
       <Metric label="Eventi" value={(data.events_observed ?? 0).toLocaleString('it-IT')} detail="ID evento distinti" />
-      <Metric label="Bookmaker" value={(data.bookmakers_observed ?? 0).toLocaleString('it-IT')} detail="Presenti nello storico" />
+      <Metric label="Operatori" value={(data.bookmakers_observed ?? 0).toLocaleString('it-IT')} detail="Presenti nello storico" />
       <Metric label="Quote stale" value={(data.stale_quotes ?? 0).toLocaleString('it-IT')} detail={data.quotes_observed ? percent((data.stale_quotes ?? 0) / data.quotes_observed) + ' delle osservazioni' : 'Nessun dato'} warning={(data.stale_quotes ?? 0) > 0} />
       <Metric label="Mercati 1X2 completi" value={(data.complete_1x2_markets ?? 0).toLocaleString('it-IT')} detail="Almeno un bookmaker completo" />
     </section>
