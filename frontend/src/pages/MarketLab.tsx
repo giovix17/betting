@@ -167,12 +167,12 @@ const MarketLab = () => {
     <section className="grid gap-3 lg:grid-cols-[1.3fr_0.7fr]">
       <div className="panel">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div><h2 className="section-title">Sintesi del mercato</h2><p className="mt-1 text-xs text-slate-500">Calcolo sui mercati 1X2 Sisal con tutti e tre gli esiti disponibili.</p></div>
+          <div><h2 className="section-title">Sintesi del mercato Sisal</h2><p className="mt-1 text-xs text-slate-500">Calcolo sui mercati 1X2 Sisal con tutti e tre gli esiti disponibili.</p></div>
           <span className="pill-neutral">{visible.length} mercati visibili</span>
         </div>
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
           <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3"><span className="text-xs text-slate-500">Quote fresche</span><strong className="mt-1 block text-xl text-emerald-300">{(data.fresh_quotes ?? 0).toLocaleString('it-IT')}</strong></div>
-          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3"><span className="text-xs text-slate-500">Margine medio visibile</span><strong className="mt-1 block text-xl">{averageMargin == null ? '—' : percent(averageMargin)}</strong></div>
+          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3"><span className="text-xs text-slate-500">Margine Sisal medio</span><strong className="mt-1 block text-xl">{averageMargin == null ? '—' : percent(averageMargin)}</strong></div>
           <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3"><span className="text-xs text-slate-500">Ultima osservazione</span><strong className="mt-1 block text-sm">{dateTime(data.latest_observation_at)}</strong></div>
         </div>
       </div>
@@ -180,7 +180,7 @@ const MarketLab = () => {
         <h2 className="section-title">Come leggere i numeri</h2>
         <ul className="mt-3 space-y-2 text-xs leading-5 text-slate-400">
           <li><strong className="text-slate-200">Overround:</strong> somma delle probabilità implicite grezze meno 100%.</li>
-          <li><strong className="text-slate-200">Probabilità fair:</strong> probabilità implicite normalizzate per rimuovere proporzionalmente il margine.</li>
+          <li><strong className="text-slate-200">Probabilità no-vig:</strong> probabilità implicite normalizzate per rimuovere proporzionalmente il margine.</li>
           <li><strong className="text-slate-200">Quota Sisal:</strong> prezzo osservato dal feed aggregato. Verificalo sul sito Sisal prima dell’uso.</li>
           <li><strong className="text-slate-200">Stale:</strong> indicatore del provider, non prova autonoma che la quota sia sospesa.</li>
         </ul>
@@ -205,7 +205,7 @@ const MarketLab = () => {
         {visible.map(row => <article key={row.event_id + row.market + String(row.line)} className="rounded-xl border border-slate-800 bg-slate-950/50 p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div><div className="font-semibold text-slate-100">{row.event}</div><div className="mt-1 text-xs text-slate-500">{row.league ?? 'Competizione n/d'} · {row.market.toUpperCase()} · mercato Sisal completo</div></div>
-            <div className="text-right"><div className="text-xs text-slate-500">Overround medio</div><div className="font-mono text-lg font-semibold text-amber-200">{percent(row.average_overround)}</div><div className="text-[11px] text-slate-500">Range {percent(row.minimum_overround)} – {percent(row.maximum_overround)}</div></div>
+            <div className="text-right"><div className="text-xs text-slate-500">Margine Sisal</div><div className="font-mono text-lg font-semibold text-amber-200">{percent(row.average_overround)}</div></div>
           </div>
           <div className="mt-4 grid gap-3 md:grid-cols-3">
             {(['HOME', 'DRAW', 'AWAY'] as const).map(key => {
