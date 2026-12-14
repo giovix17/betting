@@ -94,22 +94,27 @@ def test_market_price_assessment_does_not_label_equal_or_worse_prices_as_value()
     assert _market_price_assessment(1.9, 0.50)["price_vs_market_fair_pct"] == -5.0
 
 
-def test_sisal_only_scanner_prerequisite_counts_complete_markets_not_books():
+def test_sisal_only_scanner_counts_latest_coherent_snapshots_not_multiple_books():
+    from datetime import datetime, timedelta
     from types import SimpleNamespace
     from app.api.analysis import _complete_sisal_market_count
 
+    now = datetime(2026, 12, 14, 12, 0)
     rows = [
-        SimpleNamespace(event_id="e1", market="1x2", line=None, selection="HOME"),
-        SimpleNamespace(event_id="e1", market="1x2", line=None, selection="DRAW"),
-        SimpleNamespace(event_id="e1", market="1x2", line=None, selection="AWAY"),
-        SimpleNamespace(event_id="e2", market="1x2", line=None, selection="HOME"),
-        SimpleNamespace(event_id="e2", market="1x2", line=None, selection="HOME"),
-        SimpleNamespace(event_id="e2", market="1x2", line=None, selection="DRAW"),
-        SimpleNamespace(event_id="e3", market="1x2", line=None, selection="HOME"),
-        SimpleNamespace(event_id="e3", market="1x2", line=None, selection="X"),
-        SimpleNamespace(event_id="e3", market="1x2", line=None, selection="2"),
+        SimpleNamespace(event_id="e1", market="1x2", line=None, selection="HOME", fetched_at=now),
+        SimpleNamespace(event_id="e1", market="1x2", line=None, selection="DRAW", fetched_at=now + timedelta(seconds=30)),
+        SimpleNamespace(event_id="e1", market="1x2", line=None, selection="AWAY", fetched_at=now + timedelta(seconds=60)),
+        # A later recorded price for HOME is normal line movement; use the latest.
+        SimpleNamespace(event_id="e1", market="1x2", line=None, selection="HOME", fetched_at=now + timedelta(seconds=90)),
+        # Incomplete event must not count.
+        SimpleNamespace(event_id="e2", market="1x2", line=None, selection="HOME", fetched_at=now),
+        SimpleNamespace(event_id="e2", market="1x2", line=None, selection="DRAW", fetched_at=now),
+        # A time-incoherent triple must not count.
+        SimpleNamespace(event_id="e3", market="1x2", line=None, selection="HOME", fetched_at=now),
+        SimpleNamespace(event_id="e3", market="1x2", line=None, selection="X", fetched_at=now + timedelta(minutes=8)),
+        SimpleNamespace(event_id="e3", market="1x2", line=None, selection="2", fetched_at=now + timedelta(minutes=9)),
     ]
-    assert _complete_sisal_market_count(rows) == 2
+    assert _complete_sisal_market_count(rows) == 1
 
 
 def test_walk_forward_calibration_gate_requires_multiple_folds_and_beats_baseline():
