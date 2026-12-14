@@ -113,3 +113,24 @@ def test_partial_dossier_matches_calendar_names_to_standings_rows_before_fetchin
     assert result["recent_form"]["home"]["last_5"]["form"] == "W"
     assert result["recent_form"]["away"]["last_5"]["form"] == "D"
     assert result["coverage"]["recent_form"] is True
+
+
+def test_pitchapi_only_fallback_does_not_claim_editorial_injury_coverage(monkeypatch):
+    from datetime import datetime
+    from app.api import dossier
+    from app.database.models import Match
+
+    monkeypatch.setattr(dossier.settings, "FOOTBALL_DATA_API_KEY", None)
+    monkeypatch.setattr(dossier.settings, "PITCHAPI_API_KEY", "configured-test-key")
+    match = Match(
+        id=991, competition="Serie A", season="2026",
+        kickoff=datetime(2026, 12, 20, 19, 45),
+        home_team="Roma", away_team="Lazio", status="scheduled",
+    )
+
+    result = dossier._fallback_dossier(match, "API-Football key missing")
+
+    assert result["source"] == "PitchAPI (dossier parziale)"
+    assert "editoriale" not in result["source"].lower()
+    assert "nessuna fonte alternativa verificata" in result["injuries"]["note"].lower()
+    assert any("Indisponibili non disponibili" in warning for warning in result["coverage"]["warnings"])
