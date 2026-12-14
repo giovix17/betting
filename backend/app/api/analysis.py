@@ -185,9 +185,10 @@ def value_scanner(db: Session = Depends(get_db)):
     except (TypeError, ValueError):
         fitted_model = {}
     model_converged = fitted_model.get("converged") is True
+    model_competition = _canonical_competition(model_run.competition) if model_run else None
     model_competition_rows = [
         row for row in fresh_rows
-        if model_run is not None and _canonical_competition(row.league) == model_run.competition
+        if model_competition is not None and _canonical_competition(row.league) == model_competition
     ]
     complete_markets_for_model = _complete_sisal_market_count(model_competition_rows)
     fixture_window_start = now
@@ -296,7 +297,7 @@ def value_scanner(db: Session = Depends(get_db)):
             "complete_sisal_1x2_markets_15m": complete_sisal_markets,
             "complete_sisal_1x2_markets_for_model_15m": complete_markets_for_model,
             "fixture_matched_sisal_1x2_markets_for_model_15m": fixture_matched_markets_for_model,
-            "model_competition": model_run.competition if model_run else None,
+            "model_competition": model_competition or (model_run.competition if model_run else None),
             "model_converged": model_converged,
             "fresh_bookmakers_15m": 1 if fresh_quotes else 0,
             "latest_model_run_id": model_run.id if model_run else None,
