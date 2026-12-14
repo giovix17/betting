@@ -1,5 +1,5 @@
 """Quota-conscious API-Football v3 client for the pre-match dossier."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from threading import Lock
 from time import monotonic
 from zoneinfo import ZoneInfo
