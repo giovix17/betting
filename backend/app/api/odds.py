@@ -200,7 +200,7 @@ def _build_market_analytics(rows):
             or getattr(row, "scope", "match") not in {None, "match"}
             or getattr(row, "period", "full_time") not in {None, "full_time"}
             or row.playable_it is not True
-            or row.derived_from is not None
+            or getattr(row, "derived_from", None) is not None
             or not _snapshot_is_current(row)
         ):
             continue
