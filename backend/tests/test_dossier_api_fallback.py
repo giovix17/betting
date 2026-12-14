@@ -6,16 +6,15 @@ from sqlalchemy.orm import sessionmaker
 
 from app.api import dossier as dossier_api
 from app.collectors.api_football_provider import ApiFootballProvider
-from app.database.models import Match, ProviderDailyUsage
+from app.database.models import DossierCache, Match, ProviderDailyUsage
 
 
 def test_open_suspension_circuit_uses_fallback_without_reserving_api_football_budget(monkeypatch):
     engine = create_engine("sqlite://")
     Match.__table__.create(engine)
     ProviderDailyUsage.__table__.create(engine)
+    DossierCache.__table__.create(engine)
     factory = sessionmaker(bind=engine)
-    dossier_api._CACHE.clear()
-
     with factory() as db:
         db.add(Match(
             id=991, competition="Serie A", season="2026-2027",
@@ -45,5 +44,4 @@ def test_open_suspension_circuit_uses_fallback_without_reserving_api_football_bu
         usage = db.query(ProviderDailyUsage).filter_by(provider="api_football").first()
         assert usage is None
 
-    dossier_api._CACHE.clear()
     engine.dispose()
