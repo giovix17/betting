@@ -261,6 +261,8 @@ def _build_market_analytics(rows):
             "league": league,
             "market": market,
             "line": line,
+            "scope": scope,
+            "period": period,
             "complete_bookmakers": len(complete_books),
             "average_overround": round(sum(margins) / len(margins), 6),
             "minimum_overround": round(min(margins), 6),
@@ -465,7 +467,7 @@ def get_sisal_odds_board(
             .all()
         )
         for row in existing:
-            key = _snapshot_key(row.event_id, row.bookmaker, row.market, row.selection, row.line)
+            key = _snapshot_key(row.event_id, row.bookmaker, row.market, row.selection, row.line, row.scope, row.period)
             latest_by_key.setdefault(key, row)
 
     snapshots = []
@@ -477,7 +479,8 @@ def get_sisal_odds_board(
             unchanged += 1
             continue
         key = _snapshot_key(
-            str(event_id), item["bookmaker"], item["market"], item["selection"], item.get("line")
+            str(event_id), item["bookmaker"], item["market"], item["selection"], item.get("line"),
+            item.get("scope", "match"), item.get("period", "full_time")
         )
         if key in seen_in_response:
             continue
