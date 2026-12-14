@@ -47,7 +47,6 @@ const MarketLab = () => {
   const [sort, setSort] = useState('overround');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [lastRefresh, setLastRefresh] = useState('');
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -55,7 +54,6 @@ const MarketLab = () => {
     try {
       const response = await getOddsAnalytics(hours);
       setData(response.data);
-      setLastRefresh(new Date().toLocaleTimeString('it-IT'));
     } catch (err: any) {
       setError(err?.response?.data?.detail ?? 'Analisi quote non disponibile. Verifica backend, autenticazione e snapshot salvati.');
       setData({});
