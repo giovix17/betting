@@ -6,7 +6,7 @@ import Matches from './pages/Matches';
 import Dossier from './pages/Dossier';
 import ValueScanner from './pages/ValueScanner';
 import MatchDetail from './pages/MatchDetail';
-import TicketBuilder from './pages/TicketBuilder';
+import TicketBuilder from './pages/TicketBuilder';\nimport BetLedger from './pages/BetLedger';
 import Settings from './pages/Settings';
 import Historical from './pages/Historical';
 import MarketLab from './pages/MarketLab';
@@ -63,7 +63,7 @@ function App() {
     <Route path="/value-scanner" element={<ValueScanner />} />
     <Route path="/best-bets" element={<TodaysBestBets />} />
     <Route path="/match/:id" element={<MatchDetail />} />
-    <Route path="/tickets" element={<TicketBuilder />} />
+    <Route path="/tickets" element={<TicketBuilder />} />\n    <Route path="/bet-ledger" element={<BetLedger />} />
     <Route path="/settings" element={<Settings />} />
     <Route path="/historical" element={<Historical />} />
   </Routes></Layout></HashRouter>;
