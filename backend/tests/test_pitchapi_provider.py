@@ -74,7 +74,7 @@ def test_pitchapi_maps_predicted_and_confirmed_lineups_and_recent_xg():
 
     assert result["provider"] == "PitchAPI"
     assert result["match_id"] == "m_fixture1"
-    assert result["lineups"]["status"] == "predicted"
+    assert result["lineups"]["status"] == "mixed"
     assert result["lineups"]["teams"]["home"]["confirmed"] is False
     assert result["lineups"]["teams"]["away"]["confirmed"] is True
     assert result["lineups"]["teams"]["home"]["startXI"][0]["name"] == "Player H"
