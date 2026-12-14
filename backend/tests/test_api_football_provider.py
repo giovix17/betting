@@ -355,3 +355,55 @@ def test_api_football_valid_status_preflight(monkeypatch):
         lambda endpoint, params: {"response": {"account": {"email": "test@example.com"}, "requests": {}}},
     )
     provider.validate_credentials()
+
+
+
+def test_find_fixture_queries_adjacent_local_dates_for_timezone_boundary(monkeypatch):
+    provider = ApiFootballProvider("not-a-real-key")
+    kickoff = datetime(2026, 12, 13, 23, 30, tzinfo=timezone.utc)
+    calls = []
+
+    def get(endpoint, params):
+        calls.append((endpoint, params))
+        return {"response": [{
+            "fixture": {"id": 789, "date": "2026-12-14T00:30:00+01:00"},
+            "teams": {"home": {"name": "Bologna FC 1909"}, "away": {"name": "Como 1907"}},
+            "league": {"name": "Serie A"},
+        }]}
+
+    monkeypatch.setattr(provider, "_get", get)
+    found = provider._find_fixture({
+        "kickoff": kickoff, "home_team": "Bologna", "away_team": "Como",
+        "competition": "Serie A",
+    })
+
+    assert found["fixture"]["id"] == 789
+    assert calls[0][1]["from"] == "2026-12-13"
+    assert calls[0][1]["to"] == "2026-12-15"
+    assert "date" not in calls[0][1]
+
+
+def test_team_name_aliases_cover_common_calendar_provider_variants():
+    assert ApiFootballProvider._norm("Bologna FC 1909") == ApiFootballProvider._norm("Bologna")
+    assert ApiFootballProvider._norm("Como 1907") == ApiFootballProvider._norm("Como")
+    assert ApiFootballProvider._norm("Atalanta BC") == ApiFootballProvider._norm("Atalanta")
+    assert ApiFootballProvider._norm("Pisa Sporting Club") == ApiFootballProvider._norm("Pisa")
+
+
+def test_find_fixture_explains_competition_mismatch_separately(monkeypatch):
+    provider = ApiFootballProvider("not-a-real-key")
+    monkeypatch.setattr(provider, "_get", lambda endpoint, params: {"response": [{
+        "fixture": {"id": 789, "date": "2026-12-12T20:00:00+01:00"},
+        "teams": {"home": {"name": "Inter"}, "away": {"name": "Juventus"}},
+        "league": {"name": "UEFA Champions League"},
+    }]})
+    try:
+        provider._find_fixture({
+            "kickoff": datetime(2026, 12, 12, 19, 0, tzinfo=timezone.utc),
+            "home_team": "Inter", "away_team": "Juventus", "competition": "Serie A",
+        })
+    except LookupError as exc:
+        assert "competizione non coincide" in str(exc)
+        assert "UEFA Champions League" in str(exc)
+    else:
+        raise AssertionError("A fixture from a different competition must not be accepted")
