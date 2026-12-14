@@ -369,12 +369,14 @@ const Dossier = () => {
         <p className="text-sm text-slate-300">API-Football non è disponibile. Questa scheda mostra soltanto classifica e forma sintetica effettivamente restituite da {data.fallback.provider ?? 'football-data.org'}. Non sono disponibili risultati recenti dettagliati, statistiche avanzate, xG, infortuni o formazioni. Nessun dato mancante è stato stimato.</p>
         {data.fallback.reason && <p className="text-xs text-slate-500">Motivo del passaggio: {data.fallback.reason}</p>}
       </section>}
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <section className="panel space-y-3">
+        <div><h2 className="section-title">Riepilogo rapido</h2><p className="mt-1 text-xs leading-5 text-slate-500">Prima di leggere i dettagli: la disponibilità delle informazioni non equivale a una previsione. Dati assenti non significano assenza di problemi o rosa completa.</p></div>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <div className="panel"><div className="text-xs text-slate-500">Competizione</div><div className="mt-2 font-semibold text-white">{data.fixture?.league ?? 'n/d'}</div><div className="text-xs text-slate-500">Stagione {data.fixture?.season ?? 'n/d'}</div></div>
         <div className="panel"><div className="text-xs text-slate-500">Precedenti trovati</div><div className="mt-2 text-2xl font-bold text-white">{data.fallback?.active ? 'n/d' : data.head_to_head?.length ?? 0}</div><div className="text-xs text-slate-500">Ultimi incontri diretti restituiti</div></div>
         <div className="panel"><div className="text-xs text-slate-500">Indisponibili / dubbi</div><div className="mt-2 text-lg font-bold text-white">{data.injuries?.status === "reported" ? `${data.injuries.count ?? 0} segnalazioni` : data.injuries?.status === "no_records_returned" ? "Nessun dato restituito" : "Non disponibile"}</div><div className="text-xs text-slate-500">Non equivale a rosa completa</div></div>
         <div className="panel"><div className="text-xs text-slate-500">Formazioni pubblicate</div><div className="mt-2 text-2xl font-bold text-white">{data.lineups?.status === 'available' ? 'Entrambe' : data.lineups?.status === 'partial' ? 'Parziali' : 'Non disponibili'}</div><div className="text-xs text-slate-500">Non sono probabili formazioni</div></div>
-      </section>
+      </div></section>
 
       <section className="panel space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -393,9 +395,14 @@ const Dossier = () => {
       </section>
 
       {!data.fallback?.active && <>
+        <details className="panel">
+          <summary className="cursor-pointer font-semibold text-white">Analisi approfondita · risultati, gol e andamento recente</summary>
+          <div className="mt-4 space-y-4">
         <RecentResultsTimeline data={data} homeName={selected?.home_team ?? 'Casa'} awayName={selected?.away_team ?? 'Trasferta'}/>
         <GoalBands data={data} homeName={selected?.home_team ?? 'Casa'} awayName={selected?.away_team ?? 'Trasferta'}/>
         <SeasonalVsRecent data={data} homeName={selected?.home_team ?? 'Casa'} awayName={selected?.away_team ?? 'Trasferta'}/>
+          </div>
+        </details>
         <EvidenceSummary data={data} homeName={selected?.home_team ?? 'Casa'} awayName={selected?.away_team ?? 'Trasferta'}/>
       </>}
       <SourceRegister data={data}/>
