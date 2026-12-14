@@ -67,6 +67,12 @@ def fit_dixon_coles(matches, xi=0.0065, max_iterations=2_000):
         if played is not None:
             parsed_dates.append(played)
 
+    if parsed_dates and len(parsed_dates) != len(rows):
+        raise ValueError(
+            "historical dates must be supplied for every match or omitted for every match; "
+            "partially dated datasets are not safe to time-weight"
+        )
+
     team_names = sorted(teams)
     if len(team_names) < 2:
         raise ValueError("at least two distinct teams are required")
