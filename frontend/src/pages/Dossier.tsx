@@ -173,7 +173,8 @@ function FormationBoard({team}:{team:any}){
   const lineCounts=parsed.length&&parsed.reduce((a,b)=>a+b,0)===10?parsed:[4,3,3];
   // PitchAPI documents starter coordinates as normalized values in [0,1].
   // Starter position_id is a formation-grid slot, not a goalkeeper/defender role.
-  const coordinates=players.length===11&&players.every((p:any)=>{const x=Number(p.pitch_x),y=Number(p.pitch_y);return p.pitch_x!==null&&p.pitch_x!==undefined&&p.pitch_x!==''&&p.pitch_y!==null&&p.pitch_y!==undefined&&p.pitch_y!==''&&Number.isFinite(x)&&Number.isFinite(y)&&x>=0&&x<=1&&y>=0&&y<=1;});
+  const coordinatePairs: [number,number][] = players.map((p:any): [number,number] => [Number(p.pitch_x),Number(p.pitch_y)]);
+  const coordinates=players.length===11&&players.every((p:any)=>{const x=Number(p.pitch_x),y=Number(p.pitch_y);return p.pitch_x!==null&&p.pitch_x!==undefined&&p.pitch_x!==''&&p.pitch_y!==null&&p.pitch_y!==undefined&&p.pitch_y!==''&&Number.isFinite(x)&&Number.isFinite(y)&&x>=0&&x<=1&&y>=0&&y<=1;})&&new Set(coordinatePairs.map(([x,y])=>`${x.toFixed(3)},${y.toFixed(3)}`)).size>=7&&Math.max(...coordinatePairs.map(([x])=>x))-Math.min(...coordinatePairs.map(([x])=>x))>=0.2&&Math.max(...coordinatePairs.map(([,y])=>y))-Math.min(...coordinatePairs.map(([,y])=>y))>=0.2;
   const keeper=players[0];
   const outfield=players.slice(1);
   let offset=0;
