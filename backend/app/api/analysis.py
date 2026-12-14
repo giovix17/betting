@@ -15,33 +15,48 @@ from app.models.dixon_coles import predict_match_probabilities
 router = APIRouter()
 
 
+def _parse_utc_timestamp(value):
+    if not value:
+        return None
+    try:
+        parsed = value if isinstance(value, datetime) else datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc)
+    except (TypeError, ValueError):
+        return None
+
+
 def _complete_sisal_market_count(rows) -> int:
-    """Count complete, time-coherent Sisal 1X2 markets using latest price per outcome."""
+    """Count complete 1X2 triples only when scope, period and source timestamps agree."""
     grouped = {}
     for row in rows:
+        if row.scope not in {None, "match"} or row.period not in {None, "full_time"}:
+            continue
         outcome = str(row.selection or "").strip().upper()
         outcome = {"1": "HOME", "X": "DRAW", "2": "AWAY"}.get(outcome, outcome)
         if outcome not in {"HOME", "DRAW", "AWAY"}:
             continue
-        key = (row.event_id, row.market, row.line)
+        market = str(row.market or "").strip().lower()
+        if market not in {"1x2", "h2h", "match_winner"}:
+            continue
+        key = (row.event_id, market, row.line, row.bookmaker, row.scope or "match", row.period or "full_time")
         outcomes = grouped.setdefault(key, {})
+        observed_at = _parse_utc_timestamp(row.last_update)
+        if observed_at is None:
+            continue
         previous = outcomes.get(outcome)
-        if previous is None or (row.fetched_at or datetime.min) > (previous.fetched_at or datetime.min):
-            outcomes[outcome] = row
+        if previous is None or observed_at > previous[0]:
+            outcomes[outcome] = (observed_at, row)
+
     complete = 0
     for outcomes in grouped.values():
         if set(outcomes) != {"HOME", "DRAW", "AWAY"}:
             continue
-        observed = [
-            row.fetched_at.replace(tzinfo=None) if row.fetched_at and row.fetched_at.tzinfo else row.fetched_at
-            for row in outcomes.values()
-        ]
-        if any(value is None for value in observed):
-            continue
+        observed = [value[0] for value in outcomes.values()]
         if (max(observed) - min(observed)).total_seconds() <= 300:
             complete += 1
     return complete
-
 
 def _walk_forward_calibration_passes(validation: dict) -> bool:
     """Require robust chronological folds and positive skill against a simple baseline."""
@@ -74,6 +89,8 @@ def value_scanner(db: Session = Depends(get_db)):
         .filter(
             OddsSnapshot.fetched_at >= odds_cutoff,
             OddsSnapshot.market.in_(["1x2", "h2h", "match_winner"]),
+            OddsSnapshot.scope == "match",
+            OddsSnapshot.period == "full_time",
             OddsSnapshot.bookmaker == "sisal",
             OddsSnapshot.playable_it.is_(True),
             OddsSnapshot.odds > 1,
