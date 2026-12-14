@@ -69,7 +69,7 @@ def test_pitchapi_maps_predicted_and_confirmed_lineups_and_recent_xg():
     provider = PitchAPIProvider("free-test-key", client_factory=FakeClient)
     result = provider.get_dossier({
         "kickoff": "2026-12-20T19:45:00Z",
-        "home_team": "Inter", "away_team": "Juventus", "competition": "Serie A",
+        "home_team": "Inter", "away_team": "Juventus", "competition": "SA",
     })
 
     assert result["provider"] == "PitchAPI"
@@ -103,7 +103,7 @@ def test_pitchapi_rejects_ambiguous_or_unmatched_fixtures():
     with pytest.raises(PitchAPIError, match="non ha trovato"):
         provider.get_dossier({
             "kickoff": "2026-12-20T19:45:00Z",
-            "home_team": "Inter", "away_team": "Juventus", "competition": "Serie A",
+            "home_team": "Inter", "away_team": "Juventus", "competition": "SA",
         })
 
 
