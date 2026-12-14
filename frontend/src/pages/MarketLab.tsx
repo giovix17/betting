@@ -3,7 +3,7 @@ import { getOddsAnalytics, getSisalOddsBoard } from '../services/api';
 
 type Selection = {
   best_odds: number;
-  best_operatori: string;
+  best_bookmaker: string;
   mean_fair_probability: number;
   minimum_odds: number;
   maximum_odds: number;
@@ -84,7 +84,7 @@ const MarketLab = () => {
       setData(analytics.data);
       setLastRefresh(new Date().toLocaleTimeString('it-IT'));
       if (!(payload.items ?? []).length) {
-        setError('Il feed ha risposto, ma non ha restituito quote 1X2 utilizzabili per il bookmaker configurato. Verifica copertura, competizioni e mercato sul provider.');
+        setError('Il feed ha risposto, ma non ha restituito quote 1X2 utilizzabili per l’operatore configurato. Verifica copertura, competizioni e mercato sul provider.');
       }
     } catch (err: any) {
       setError(err?.response?.data?.detail ?? 'Acquisizione quote non riuscita. Controlla autenticazione, chiave e disponibilità del provider.');
@@ -161,15 +161,15 @@ const MarketLab = () => {
     <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
       <Metric label="Osservazioni" value={(data.quotes_observed ?? 0).toLocaleString('it-IT')} detail="Snapshot nella finestra" />
       <Metric label="Eventi" value={(data.events_observed ?? 0).toLocaleString('it-IT')} detail="ID evento distinti" />
-      <Metric label="Operatori" value={(data.bookmakers_observed ?? 0).toLocaleString('it-IT')} detail="Presenti nello storico" />
+      <Metric label="Operatori osservati" value={(data.bookmakers_observed ?? 0).toLocaleString('it-IT')} detail="Presenti nello storico" />
       <Metric label="Quote stale" value={(data.stale_quotes ?? 0).toLocaleString('it-IT')} detail={data.quotes_observed ? percent((data.stale_quotes ?? 0) / data.quotes_observed) + ' delle osservazioni' : 'Nessun dato'} warning={(data.stale_quotes ?? 0) > 0} />
-      <Metric label="Mercati 1X2 completi" value={(data.complete_1x2_markets ?? 0).toLocaleString('it-IT')} detail="Almeno un bookmaker completo" />
+      <Metric label="Mercati 1X2 completi" value={(data.complete_1x2_markets ?? 0).toLocaleString('it-IT')} detail="Almeno un operatore completo" />
     </section>
 
     <section className="grid gap-3 lg:grid-cols-[1.3fr_0.7fr]">
       <div className="panel">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div><h2 className="section-title">Sintesi del mercato</h2><p className="mt-1 text-xs text-slate-500">Calcolo sui soli mercati 1X2 con tre esiti disponibili presso lo stesso bookmaker.</p></div>
+          <div><h2 className="section-title">Sintesi del mercato</h2><p className="mt-1 text-xs text-slate-500">Calcolo sui soli mercati 1X2 con tre esiti disponibili per lo stesso operatore.</p></div>
           <span className="pill-neutral">{visible.length} mercati visibili</span>
         </div>
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
@@ -183,7 +183,7 @@ const MarketLab = () => {
         <ul className="mt-3 space-y-2 text-xs leading-5 text-slate-400">
           <li><strong className="text-slate-200">Overround:</strong> somma delle probabilità implicite grezze meno 100%.</li>
           <li><strong className="text-slate-200">Probabilità fair:</strong> probabilità implicite normalizzate per rimuovere proporzionalmente il margine.</li>
-          <li><strong className="text-slate-200">Quota migliore:</strong> prezzo massimo tra i bookmaker completi confrontati.</li>
+          <li><strong className="text-slate-200">Quota migliore:</strong> prezzo massimo tra gli operatori completi confrontati.</li>
           <li><strong className="text-slate-200">Stale:</strong> indicatore del provider, non prova autonoma che la quota sia sospesa.</li>
         </ul>
       </div>
@@ -197,16 +197,16 @@ const MarketLab = () => {
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <label className="field-label sm:col-span-2">Cerca evento<input className="field-input" value={query} onChange={event => setQuery(event.target.value)} placeholder="Squadra, evento o ID…" /></label>
         <label className="field-label">Competizione<select className="field-input" value={league} onChange={event => setLeague(event.target.value)}><option value="ALL">Tutte</option>{leagues.map(item => <option key={item} value={item}>{item}</option>)}</select></label>
-        <label className="field-label">Minimo bookmaker<select className="field-input" value={minBooks} onChange={event => setMinBooks(Number(event.target.value))}><option value={1}>Almeno 1</option><option value={2}>Almeno 2</option><option value={3}>Almeno 3</option></select></label>
+        <label className="field-label">Minimo operatori<select className="field-input" value={minBooks} onChange={event => setMinBooks(Number(event.target.value))}><option value={1}>Almeno 1</option><option value={2}>Almeno 2</option><option value={3}>Almeno 3</option></select></label>
       </div>
       <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400">
-        <label className="flex items-center gap-2">Ordina<select className="field-input !w-auto" value={sort} onChange={event => setSort(event.target.value)}><option value="overround">Margine più basso</option><option value="books">Più bookmaker</option><option value="event">Evento A-Z</option></select></label>
+        <label className="flex items-center gap-2">Ordina<select className="field-input !w-auto" value={sort} onChange={event => setSort(event.target.value)}><option value="overround">Margine più basso</option><option value="books">Più operatori</option><option value="event">Evento A-Z</option></select></label>
         <span>Aggiornato alle {lastRefresh || '—'}</span>
       </div>
       {visible.length === 0 ? <div className="empty-state">{loading || acquiring ? 'Calcolo delle statistiche…' : (data.quotes_observed ?? 0) === 0 ? 'Nessuno snapshot salvato. Premi “Acquisisci quote live” per interrogare il feed una sola volta e costruire lo storico.' : 'Nessun mercato completo corrisponde ai filtri. Non vengono completati esiti mancanti.'}</div> : <div className="space-y-3">
         {visible.map(row => <article key={row.event_id + row.market + String(row.line)} className="rounded-xl border border-slate-800 bg-slate-950/50 p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <div><div className="font-semibold text-slate-100">{row.event}</div><div className="mt-1 text-xs text-slate-500">{row.league ?? 'Competizione n/d'} · {row.market.toUpperCase()} · {row.complete_bookmakers} bookmaker completi</div></div>
+            <div><div className="font-semibold text-slate-100">{row.event}</div><div className="mt-1 text-xs text-slate-500">{row.league ?? 'Competizione n/d'} · {row.market.toUpperCase()} · {row.complete_bookmakers} operatori completi</div></div>
             <div className="text-right"><div className="text-xs text-slate-500">Overround medio</div><div className="font-mono text-lg font-semibold text-amber-200">{percent(row.average_overround)}</div><div className="text-[11px] text-slate-500">Range {percent(row.minimum_overround)} – {percent(row.maximum_overround)}</div></div>
           </div>
           <div className="mt-4 grid gap-3 md:grid-cols-3">
@@ -218,7 +218,7 @@ const MarketLab = () => {
                 <div className="mt-1 flex items-baseline justify-between gap-2"><strong className="font-mono text-xl text-blue-200">{selection.best_odds.toFixed(2)}</strong><span className="text-xs text-slate-400">{percent(selection.mean_fair_probability)}</span></div>
                 <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-800"><div className="h-full rounded-full bg-blue-500" style={{ width: `${Math.max(0, Math.min(100, selection.mean_fair_probability * 100))}%` }} /></div>
                 <div className="mt-2 text-xs text-slate-500">Migliore: {selection.best_bookmaker}</div>
-                <div className="text-[11px] text-slate-600">Range {selection.minimum_odds.toFixed(2)}–{selection.maximum_odds.toFixed(2)} · {selection.bookmakers_compared} book</div>
+                <div className="text-[11px] text-slate-600">Range {selection.minimum_odds.toFixed(2)}–{selection.maximum_odds.toFixed(2)} · {selection.bookmakers_compared} operatori</div>
               </div>;
             })}
           </div>
