@@ -105,7 +105,7 @@ def test_sisal_only_scanner_counts_latest_coherent_snapshots_not_multiple_books(
         return SimpleNamespace(
             event_id=event_id, market="1x2", line=None, selection=selection,
             bookmaker=bookmaker, odds=2.0, scope="match", period=period,
-            bookmaker_country="IT", playable_it=True, is_stale=False,
+            bookmaker_country="IT", playable_it=True, is_stale=False, suspension_known=True,
             derived_from=None, last_update=(now + timedelta(seconds=seconds)).isoformat(),
         )
 
@@ -151,3 +151,22 @@ def test_walk_forward_calibration_gate_fails_when_model_underperforms_uniform_ba
         },
     }
     assert _walk_forward_calibration_passes(weak) is False
+
+
+
+def test_sisal_market_count_rejects_unknown_suspension_state():
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from app.api.analysis import _complete_sisal_market_count
+
+    now = datetime(2026, 12, 14, 12, 0, tzinfo=timezone.utc)
+    rows = [
+        SimpleNamespace(
+            event_id="e1", market="1x2", line=None, selection=selection,
+            bookmaker="sisal", odds=2.0, scope="match", period="full_time",
+            bookmaker_country="IT", playable_it=True, is_stale=False,
+            derived_from=None, suspension_known=False, last_update=now.isoformat(),
+        )
+        for selection in ("HOME", "DRAW", "AWAY")
+    ]
+    assert _complete_sisal_market_count(rows) == 0
