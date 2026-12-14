@@ -258,13 +258,14 @@ def get_data_status(db: Session = Depends(get_db)):
     odds_sisal_direct = (
         db.query(func.count(OddsSnapshot.id))
         .filter(OddsSnapshot.bookmaker == "sisal", OddsSnapshot.derived_from.is_(None),
-                OddsSnapshot.bookmaker_country.in_(["IT", "ITALY"]))
+                OddsSnapshot.bookmaker_country.in_(["IT", "ITALY"]), OddsSnapshot.playable_it.is_(True))
         .scalar()
         or 0
     )
     odds_sisal_unknown_country = (
         db.query(func.count(OddsSnapshot.id))
-        .filter(OddsSnapshot.bookmaker == "sisal",
+        .filter(OddsSnapshot.bookmaker == "sisal", OddsSnapshot.derived_from.is_(None),
+                OddsSnapshot.playable_it.is_(True),
                 or_(OddsSnapshot.bookmaker_country.is_(None),
                     OddsSnapshot.bookmaker_country.notin_(["IT", "ITALY"])))
         .scalar()
