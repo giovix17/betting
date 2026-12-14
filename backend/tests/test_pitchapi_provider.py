@@ -153,3 +153,23 @@ def test_dossier_cache_signature_changes_when_pitchapi_is_configured(monkeypatch
     with_pitchapi = dossier_api._match_signature(match)
 
     assert without_pitchapi != with_pitchapi
+
+
+
+def test_dossier_cache_ttl_shortens_near_kickoff():
+    from datetime import datetime, timedelta, timezone
+    from app.api import dossier as dossier_api
+    from app.database.models import Match
+
+    now = datetime(2026, 12, 20, 16, 0, tzinfo=timezone.utc)
+    match = Match(
+        competition="SA", kickoff=now + timedelta(hours=1),
+        home_team="Inter", away_team="Juventus", status="scheduled",
+    )
+    assert dossier_api._cache_ttl_for_match(match, now) == 600
+
+    match.kickoff = now + timedelta(hours=12)
+    assert dossier_api._cache_ttl_for_match(match, now) == 1800
+
+    match.kickoff = now + timedelta(days=2)
+    assert dossier_api._cache_ttl_for_match(match, now) == 21600
