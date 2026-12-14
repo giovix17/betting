@@ -2,7 +2,7 @@
 
 Records are entered by the user after a wager is placed. No recommendation is
 silently treated as a bet, and CLV is computed only from a real stored pre-kickoff
-Sisal observation for the same event, market, selection and line.
+Sisal observation for the same event, market, selection and line within the final 15 minutes after placement.
 """
 from datetime import datetime, timezone
 from typing import Literal
@@ -54,7 +54,7 @@ def _clv_for_bet(db: Session, bet: BetPlacement) -> dict:
         OddsSnapshot.is_stale.is_(False),
         OddsSnapshot.market == bet.market,
         OddsSnapshot.selection == bet.selection,
-        OddsSnapshot.fetched_at < bet.kickoff,
+        OddsSnapshot.fetched_at < bet.kickoff,\n        OddsSnapshot.fetched_at >= bet.kickoff - __import__("datetime").timedelta(minutes=15),\n        OddsSnapshot.fetched_at >= bet.placed_at,
     )
     if bet.line is None:
         query = query.filter(OddsSnapshot.line.is_(None))
@@ -64,7 +64,7 @@ def _clv_for_bet(db: Session, bet: BetPlacement) -> dict:
     if closing is None:
         return {
             "available": False,
-            "reason": "no_matching_pre_kickoff_sisal_observation",
+            "reason": "no_matching_sisal_observation_within_15m_after_placement",
             "closing_odds": None,
             "closing_observed_at": None,
             "clv_percent": None,
@@ -136,7 +136,7 @@ def create_bet(payload: BetCreate, db: Session = Depends(get_db)):
         event_id=payload.event_id.strip(),
         event=payload.event.strip(),
         league=payload.league.strip() if payload.league else (snapshot.league if snapshot else None),
-        market=payload.market.strip(),
+        market=payload.market.strip().lower(),
         selection=(payload.selection.strip().upper() if payload.market.strip().lower() in {"1x2", "h2h", "match_winner"} else payload.selection.strip()),
         line=payload.line,
         bookmaker="sisal",
