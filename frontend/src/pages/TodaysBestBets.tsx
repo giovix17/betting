@@ -146,7 +146,7 @@ const TodaysBestBets = () => {
       isTopFiveLeague(item.league) && item.playable_it === true && item.is_stale === false &&
       (!item.bookmaker_country || ['IT', 'ITALY'].includes(item.bookmaker_country.toUpperCase())) &&
       (!item.scope || item.scope === 'match') && (!item.period || item.period === 'full_time') &&
-      item.age_seconds !== null && item.age_seconds !== undefined && item.age_seconds <= 900 &&
+      item.age_seconds !== null && item.age_seconds !== undefined && Number.isFinite(Number(item.age_seconds)) && item.age_seconds >= 0 && item.age_seconds <= 900 &&
       typeof item.odds === 'number' && Number.isFinite(item.odds) && item.odds > 1
     );
     const grouped = new Map<string, Quote[]>();
@@ -208,7 +208,7 @@ const TodaysBestBets = () => {
 
   const competitions = useMemo(() => Array.from(new Set((board?.items || []).filter(item => item.bookmaker?.toLowerCase() === 'sisal' && isTopFiveLeague(item.league)).map(item => item.league).filter((value): value is string => Boolean(value)))).sort((a,b) => a.localeCompare(b, 'it')), [board]);
   const invalidRange = minOdds.trim() !== '' && maxOdds.trim() !== '' && Number(minOdds) > Number(maxOdds);
-  const rejectedRecords = (board?.items || []).filter(item => !item.event_id || !item.commence_time || item.bookmaker?.toLowerCase() !== 'sisal' || !isTopFiveLeague(item.league) || item.is_stale !== false || item.age_seconds === null || item.age_seconds === undefined || item.age_seconds > 900 || item.playable_it !== true || (item.bookmaker_country && !['IT', 'ITALY'].includes(item.bookmaker_country.toUpperCase()))).length;
+  const rejectedRecords = (board?.items || []).filter(item => !item.event_id || !item.commence_time || item.bookmaker?.toLowerCase() !== 'sisal' || !isTopFiveLeague(item.league) || item.is_stale !== false || item.age_seconds === null || item.age_seconds === undefined || !Number.isFinite(Number(item.age_seconds)) || item.age_seconds < 0 || item.age_seconds > 900 || item.playable_it !== true || (item.bookmaker_country && !['IT', 'ITALY'].includes(item.bookmaker_country.toUpperCase()))).length;
   const events = new Set(rows.map(item => eventKey(item))).size;
   const completeMarkets = new Set(rows.filter(item => item.fairProbability !== null).map(item => marketGroupKey(item))).size;
   const fmtPct = (value: number | null) => value === null ? 'Non calcolabile' : `${(value * 100).toFixed(1)}%`;
