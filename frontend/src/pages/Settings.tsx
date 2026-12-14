@@ -27,6 +27,8 @@ type DataStatus = {
     odds_snapshots_total?: number;
     odds_snapshots_last_24h?: number;
     odds_snapshots_marked_stale?: number;
+    odds_snapshots_sisal_direct?: number;
+    odds_snapshots_sisal_derived?: number;
     latest_odds_observation_at?: string | null;
     latest_match_kickoff_at?: string | null;
     odds_sources?: { source: string; records: number }[];
