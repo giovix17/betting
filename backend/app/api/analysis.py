@@ -33,6 +33,9 @@ def _complete_sisal_market_count(rows) -> int:
     for row in rows:
         if getattr(row, "scope", "match") not in {None, "match"} or getattr(row, "period", "full_time") not in {None, "full_time"}:
             continue
+        country = str(getattr(row, "bookmaker_country", "IT") or "").upper()
+        if country not in {"IT", "ITALY"} or getattr(row, "derived_from", None) is not None:
+            continue
         outcome = str(row.selection or "").strip().upper()
         outcome = {"1": "HOME", "X": "DRAW", "2": "AWAY"}.get(outcome, outcome)
         if outcome not in {"HOME", "DRAW", "AWAY"}:
@@ -107,6 +110,7 @@ def value_scanner(db: Session = Depends(get_db)):
             OddsSnapshot.period == "full_time",
             OddsSnapshot.bookmaker == "sisal",
             OddsSnapshot.derived_from.is_(None),
+            OddsSnapshot.bookmaker_country.in_(["IT", "ITALY"]),
             OddsSnapshot.playable_it.is_(True),
             OddsSnapshot.odds > 1,
         )
