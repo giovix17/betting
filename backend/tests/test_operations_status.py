@@ -104,3 +104,67 @@ def test_data_status_reports_duplicate_fixtures_and_unknown_quote_age():
         assert any("duplicate" in warning.lower() or "duplicate" in warning.lower() for warning in result["warnings"])
 
     engine.dispose()
+
+
+
+def test_probe_checks_api_football_key_with_single_status_call(monkeypatch):
+    from app.api import operations
+    from app.collectors.api_football_provider import ApiFootballProvider
+
+    calls = []
+    class FakeApiFootball:
+        def __init__(self, api_key):
+            assert api_key == "configured-test-key"
+        def validate_credentials(self):
+            calls.append("status")
+
+    monkeypatch.setattr(operations.settings, "API_FOOTBALL_KEY", "configured-test-key")
+    monkeypatch.setattr(operations.settings, "DATA_MODE", "DISABLED")
+    monkeypatch.setattr(operations.settings, "FOOTBALL_DATA_API_KEY", None)
+    monkeypatch.setattr(operations.settings, "ODDS_API_KEY", None)
+    monkeypatch.setattr(operations, "ApiFootballProvider", FakeApiFootball)
+    monkeypatch.setattr(operations, "_claim_probe_slot", lambda: 0)
+    operations._LAST_PROBE_SUMMARY = None
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.database.models import Base
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        result = operations.probe_live_data(db)
+
+    assert calls == ["status"]
+    assert result["api_football"]["status"] == "reachable"
+    assert result["api_football"]["quota_note"].startswith("Preflight account-status only")
+    engine.dispose()
+
+
+def test_probe_sanitizes_invalid_api_football_key(monkeypatch):
+    from app.api import operations
+    from app.collectors.api_football_provider import ApiFootballInvalidKey
+
+    class InvalidKeyProvider:
+        def __init__(self, api_key):
+            pass
+        def validate_credentials(self):
+            raise ApiFootballInvalidKey("do not expose token material")
+
+    monkeypatch.setattr(operations.settings, "API_FOOTBALL_KEY", "secret-value")
+    monkeypatch.setattr(operations.settings, "DATA_MODE", "DISABLED")
+    monkeypatch.setattr(operations.settings, "FOOTBALL_DATA_API_KEY", None)
+    monkeypatch.setattr(operations.settings, "ODDS_API_KEY", None)
+    monkeypatch.setattr(operations, "ApiFootballProvider", InvalidKeyProvider)
+    monkeypatch.setattr(operations, "_claim_probe_slot", lambda: 0)
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.database.models import Base
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        result = operations.probe_live_data(db)
+
+    assert result["api_football"]["status"] == "error"
+    assert "secret-value" not in str(result)
+    assert "do not expose token material" not in str(result)
+    engine.dispose()
