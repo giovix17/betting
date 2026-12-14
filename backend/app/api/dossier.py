@@ -181,6 +181,8 @@ def _fallback_dossier(match: Match, reason: str) -> dict:
             result["source"] = "PitchAPI + ricerca editoriale (dossier parziale)"
             result["fallback"]["provider"] = "PitchAPI"
             result["fallback"]["coverage"] = "lineups_and_recent_xg_when_covered"
+            result["lineups"]["note"] = "Formazioni previste o confermate tramite PitchAPI, quando disponibili per la partita."
+            result["injuries"]["note"] = "PitchAPI non fornisce un feed infortuni verificato: controlla le notizie editoriali collegate."
             result["coverage"]["warnings"] = [
                 f"API-Football non disponibile: {reason}",
                 "FOOTBALL_DATA_API_KEY non configurata: classifica e forma risultati non disponibili."]
