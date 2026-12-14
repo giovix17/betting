@@ -433,7 +433,7 @@ const Dossier = () => {
 
       <details className="panel">
         <summary className="cursor-pointer list-none font-semibold text-white">Approfondisci · Formazioni probabili e ufficiali</summary>
-        <div className="mt-4"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="section-title">Formazioni e moduli</h2><span className="text-xs text-slate-500">{data.lineups?.status === 'available' ? 'Ufficiali per entrambe' : data.lineups?.status === 'predicted' ? 'Probabili · da confermare' : data.lineups?.status === 'mixed' ? 'Una ufficiale · una probabile' : data.lineups?.status === 'partial' ? 'Disponibili per una squadra' : data.lineups?.status === 'unavailable' ? 'Fonte non disponibile' : 'Non restituite dal provider'}</span></div><p className="mt-2 text-xs text-slate-500">{data.lineups?.note}</p><div className="mt-3 grid gap-3 lg:grid-cols-2">{(['home','away'] as const).map(side=><FormationBoard key={side} team={data.lineups?.teams?.[side]}/>)}</div></div>
+        <div className="mt-4"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="section-title">Formazioni e moduli</h2><span className="text-xs text-slate-500">{data.lineups?.status === 'available' ? 'Ufficiali per entrambe' : data.lineups?.status === 'predicted' ? 'Previste · da confermare' : data.lineups?.status === 'mixed' ? 'Stato misto' : data.lineups?.status === 'partial' ? 'Parziali' : 'Non disponibili'}</span></div><p className="mt-2 text-xs text-slate-500">{data.lineups?.note}</p><div className="mt-3 grid gap-3 lg:grid-cols-2">{(['home','away'] as const).map(side=><FormationBoard key={side} team={data.lineups?.teams?.[side]}/>)}</div></div>
       </details>
 
       <details className="panel">
