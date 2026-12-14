@@ -324,6 +324,7 @@ def test_sisal_feed_excludes_canonical_suspended_totals_outcome(monkeypatch):
 
     assert len(result["items"]) == 1
     assert result["items"][0]["selection"] == "UNDER"
+    assert result["items"][0]["suspension_known"] is True
 
 
 def test_sisal_feed_deduplicates_by_real_utc_time_and_keeps_periods_separate(monkeypatch):
