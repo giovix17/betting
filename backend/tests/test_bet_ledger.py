@@ -64,7 +64,10 @@ def test_actual_bet_ledger_records_settlement_and_real_pre_kickoff_clv():
         assert analytics["bets_settled"] == 1
         assert analytics["total_staked"] == 10.0
         assert analytics["net_profit"] == 12.0
-        assert analytics["roi_percent"] == 120.0\n        assert analytics["by_league"][0]["league"] == "Serie A"\n        assert analytics["by_league"][0]["wins"] == 1\n        assert analytics["by_league"][0]["net_profit"] == 12.0
+        assert analytics["roi_percent"] == 120.0
+        assert analytics["by_league"][0]["league"] == "Serie A"
+        assert analytics["by_league"][0]["wins"] == 1
+        assert analytics["by_league"][0]["net_profit"] == 12.0
         assert analytics["clv_observations"] == 1
     engine.dispose()
 
