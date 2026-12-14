@@ -462,71 +462,89 @@ def get_sisal_odds_board(
     fetched_at = datetime.utcnow()
     items = result["items"]
     result["items"] = items = _refresh_quote_freshness(result).get("items", items)
-    event_ids = {str(item.get("event_id")) for item in items if item.get("event_id")}
-    latest_by_key = {}
-    if event_ids:
-        existing = (
-            db.query(OddsSnapshot)
-            .filter(OddsSnapshot.event_id.in_(event_ids))
-            .order_by(OddsSnapshot.fetched_at.desc())
-            .limit(25000)
-            .all()
-        )
-        for row in existing:
-            key = _snapshot_key(row.event_id, row.bookmaker, row.market, row.selection, row.line, row.scope, row.period)
-            latest_by_key.setdefault(key, row)
+    if result.get("feed_complete_for_italy", True):
+        event_ids = {str(item.get("event_id")) for item in items if item.get("event_id")}
+        latest_by_key = {}
+        if event_ids:
+            existing = (
+                db.query(OddsSnapshot)
+                .filter(OddsSnapshot.event_id.in_(event_ids))
+                .order_by(OddsSnapshot.fetched_at.desc())
+                .limit(25000)
+                .all()
+            )
+            for row in existing:
+                key = _snapshot_key(row.event_id, row.bookmaker, row.market, row.selection, row.line, row.scope, row.period)
+                latest_by_key.setdefault(key, row)
 
-    snapshots = []
-    seen_in_response = set()
-    unchanged = 0
-    for item in items:
-        event_id = item.get("event_id")
-        if not event_id:
-            unchanged += 1
-            continue
-        key = _snapshot_key(
-            str(event_id), item["bookmaker"], item["market"], item["selection"], item.get("line"),
-            item.get("scope", "match"), item.get("period", "full_time")
+        snapshots = []
+        seen_in_response = set()
+        unchanged = 0
+        for item in items:
+            event_id = item.get("event_id")
+            if not event_id:
+                unchanged += 1
+                continue
+            key = _snapshot_key(
+                str(event_id), item["bookmaker"], item["market"], item["selection"], item.get("line"),
+                item.get("scope", "match"), item.get("period", "full_time")
+            )
+            if key in seen_in_response:
+                continue
+            seen_in_response.add(key)
+            previous = latest_by_key.get(key)
+            if not _observation_changed(previous, item):
+                unchanged += 1
+                continue
+            kickoff = None
+            if item.get("commence_time"):
+                try:
+                    kickoff = datetime.fromisoformat(item["commence_time"].replace("Z", "+00:00")).replace(tzinfo=None)
+                except ValueError:
+                    kickoff = None
+            snapshots.append(OddsSnapshot(
+                event_id=str(event_id),
+                event=item["event"] or "Unknown event",
+                league=item.get("league"),
+                commence_time=kickoff,
+                market=item["market"],
+                line=item.get("line"),
+                scope=item.get("scope", "match"),
+                period=item.get("period", "full_time"),
+                selection=item["selection"],
+                bookmaker=item["bookmaker"],
+                bookmaker_family=item.get("bookmaker_family"),
+                bookmaker_country=item.get("bookmaker_country"),
+                is_exchange=bool(item.get("is_exchange", False)),
+                derived_from=item.get("derived_from"),
+                playable_it=bool(item.get("playable_it", False)),
+                odds=item["odds"],
+                last_update=item.get("last_update"),
+                age_seconds=item.get("age_seconds"),
+                is_stale=item.get("is_stale", True),
+                source=item["source"],
+                fetched_at=fetched_at,
+            ))
+        if snapshots:
+            db.add_all(snapshots)
+            db.commit()
+
+        result["stale_snapshots_marked"] = 0
+    else:
+        snapshots = []
+        unchanged = 0
+        result["stale_snapshots_marked"] = (
+            db.query(OddsSnapshot)
+            .filter(
+                OddsSnapshot.bookmaker == "sisal",
+                OddsSnapshot.bookmaker_country.in_(["IT", "ITALY"]),
+                OddsSnapshot.derived_from.is_(None),
+                OddsSnapshot.is_stale.is_(False),
+            )
+            .update({OddsSnapshot.is_stale: True}, synchronize_session=False)
         )
-        if key in seen_in_response:
-            continue
-        seen_in_response.add(key)
-        previous = latest_by_key.get(key)
-        if not _observation_changed(previous, item):
-            unchanged += 1
-            continue
-        kickoff = None
-        if item.get("commence_time"):
-            try:
-                kickoff = datetime.fromisoformat(item["commence_time"].replace("Z", "+00:00")).replace(tzinfo=None)
-            except ValueError:
-                kickoff = None
-        snapshots.append(OddsSnapshot(
-            event_id=str(event_id),
-            event=item["event"] or "Unknown event",
-            league=item.get("league"),
-            commence_time=kickoff,
-            market=item["market"],
-            line=item.get("line"),
-            scope=item.get("scope", "match"),
-            period=item.get("period", "full_time"),
-            selection=item["selection"],
-            bookmaker=item["bookmaker"],
-            bookmaker_family=item.get("bookmaker_family"),
-            bookmaker_country=item.get("bookmaker_country"),
-            is_exchange=bool(item.get("is_exchange", False)),
-            derived_from=item.get("derived_from"),
-            playable_it=bool(item.get("playable_it", False)),
-            odds=item["odds"],
-            last_update=item.get("last_update"),
-            age_seconds=item.get("age_seconds"),
-            is_stale=item.get("is_stale", True),
-            source=item["source"],
-            fetched_at=fetched_at,
-        ))
-    if snapshots:
-        db.add_all(snapshots)
         db.commit()
+        result["feed_warning"] = "Il provider ha restituito un feed Italia parziale: le osservazioni precedenti sono marcate stale e la risposta parziale non viene archiviata."
     result["snapshots_saved"] = len(snapshots)
     result["snapshots_skipped_unchanged"] = unchanged
     result["provider_quota"] = quota
