@@ -33,8 +33,18 @@ def _complete_sisal_market_count(rows) -> int:
     for row in rows:
         if getattr(row, "scope", "match") not in {None, "match"} or getattr(row, "period", "full_time") not in {None, "full_time"}:
             continue
+        if str(getattr(row, "bookmaker", "sisal") or "").lower() != "sisal":
+            continue
+        if getattr(row, "playable_it", True) is not True or getattr(row, "is_stale", False):
+            continue
         country = str(getattr(row, "bookmaker_country", "IT") or "").upper()
         if country not in {"IT", "ITALY"} or getattr(row, "derived_from", None) is not None:
+            continue
+        try:
+            price = float(row.odds)
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(price) or price <= 1 or row.line is not None:
             continue
         outcome = str(row.selection or "").strip().upper()
         outcome = {"1": "HOME", "X": "DRAW", "2": "AWAY"}.get(outcome, outcome)
