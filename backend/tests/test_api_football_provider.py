@@ -59,7 +59,7 @@ def test_find_fixture_does_not_guess_reversed_teams(monkeypatch):
             "away_team": "Juventus",
         })
     except LookupError as exc:
-        assert "corrispondenza esatta" in str(exc)
+        assert "squadre nello stesso ordine" in str(exc)
     else:
         raise AssertionError("A reversed fixture must not be matched")
 
@@ -116,7 +116,7 @@ def test_find_fixture_rejects_team_match_with_wrong_kickoff(monkeypatch):
             "away_team": "Juventus",
         })
     except LookupError as exc:
-        assert "orario API-Football non coerente" in str(exc)
+        assert "orario non coincide" in str(exc)
     else:
         raise AssertionError("A fixture with a kickoff difference above 15 minutes must be rejected")
 
