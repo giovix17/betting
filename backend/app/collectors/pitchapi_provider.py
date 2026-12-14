@@ -152,7 +152,7 @@ class PitchAPIProvider:
         try:
             return self._get(client, f"/matches/{match_id}/shots")["data"]
         except PitchAPIError as exc:
-            if exc.status_code in {401, 403, 429}:
+            if exc.status_code == 401:
                 raise
             return None
 
