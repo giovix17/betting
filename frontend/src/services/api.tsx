@@ -115,3 +115,8 @@ export const getOddsAnalytics = (hours = 24) => isDemoMode ? demoResponse({ demo
 
 export const getAiStatus = () => isDemoMode ? demoResponse({ enabled: false, active_provider: null, providers: {}, daily_requests_used: 0, daily_request_limit: 0, notice: 'AI disabilitata nella preview dimostrativa.' }) : api.get('/ai/status');
 export const analyzeWithAi = (question: string, context: string) => isDemoMode ? demoUnavailable() : api.post('/ai/analyze', { question, context }, { timeout: 45000 });
+
+
+export const getTopFiveModelCalibration = () => isDemoMode
+  ? demoResponse({ leagues: [], evaluated_leagues: 0, value_scanner_enabled: false, policy: 'Demo mode has no verified walk-forward calibration results.' })
+  : api.get('/historical/calibration');
