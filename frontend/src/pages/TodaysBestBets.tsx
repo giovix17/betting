@@ -6,7 +6,7 @@ type Quote = {
   commence_time?: string; league?: string; market?: string; line?: number | null;
   selection?: string; odds?: number; bookmaker?: string; last_update?: string;
   age_seconds?: number | null; is_stale?: boolean; playable_it?: boolean;
-  source?: string; fetched_at?: string; bookmaker_country?: string; derived_from?: string | null; scope?: string; period?: string;
+  source?: string; fetched_at?: string; bookmaker_country?: string; derived_from?: string | null; suspension_known?: boolean; scope?: string; period?: string;
 };
 type BoardResponse = { items?: Quote[]; returned?: number; fetched_at?: string; generated_at?: string | null; source?: string; mock?: boolean; license_notice?: string; rate_limit_remaining?: string | null; feed_complete_for_italy?: boolean; partial_sources?: string[]; feed_warning?: string };
 type MarketFilter = 'ALL' | '1X2' | 'TOTALS' | 'BTTS';
