@@ -277,11 +277,11 @@ class PitchAPIProvider:
         for row in table.values():
             item = {key: value for key, value in row.items() if key != '_form'}
             item['form'] = ''.join(row['_form'][:5])
+            item['goal_difference'] = row['goals_for'] - row['goals_against']
             standings.append(item)
-        standings.sort(key=lambda row: (-row['points'], -row['goal_difference'] if 'goal_difference' in row else -(row['goals_for']-row['goals_against']), -row['goals_for'], str(row['team'] or '')))
+        standings.sort(key=lambda row: (-row['points'], -row['goal_difference'], -row['goals_for'], str(row['team'] or '')))
         for rank, row in enumerate(standings, start=1):
             row['rank'] = rank
-            row['goal_difference'] = row['goals_for'] - row['goals_against']
         form = {}
         for side, team_id in (('home', home_id), ('away', away_id)):
             rows = by_team.get(team_id, [])
