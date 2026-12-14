@@ -51,7 +51,7 @@ def _claim_probe_slot(now: float | None = None) -> int:
 
 
 
-_ODDS_PROVIDER_DAILY_LIMIT = 15
+_ODDS_PROVIDER_DAILY_LIMIT = 14
 _ODDS_PROVIDER_MONTHLY_LIMIT = 450
 
 
@@ -86,7 +86,7 @@ def _reserve_sisal_odds_probe_budget(db: Session, now: datetime | None = None) -
         ).scalar_one_or_none()
         if daily_result is None:
             db.rollback()
-            raise HTTPException(status_code=429, detail="Limite prudenziale raggiunto: massimo 15 richieste quote al giorno. Riprova domani.")
+            raise HTTPException(status_code=429, detail="Limite prudenziale raggiunto: massimo 14 richieste quote al giorno. Riprova domani.")
         monthly_result = db.execute(
             monthly_insert.values(provider="odds_aggregator", usage_month=usage_month, calls=1)
             .on_conflict_do_update(
@@ -173,6 +173,7 @@ def _save_odds_observations(db: Session, items: list[dict], fetched_at: datetime
             bookmaker_country=item.get("bookmaker_country"),
             is_exchange=bool(item.get("is_exchange", False)),
             derived_from=item.get("derived_from"),
+            suspension_known=bool(item.get("suspension_known", False)),
             playable_it=bool(item.get("playable_it", False)),
             odds=item["odds"],
             last_update=item.get("last_update"),
