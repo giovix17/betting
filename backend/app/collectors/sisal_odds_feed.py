@@ -183,7 +183,9 @@ class SisalOddsFeed:
                 # Sisal observation. Never label it as a Sisal price.
                 if book.get("derived_from"):
                     continue
-                suspended_raw = book.get("suspended") or []
+                suspended_value = book.get("suspended")
+                suspension_known = isinstance(suspended_value, list) or isinstance(suspended_value, str)
+                suspended_raw = suspended_value or []
                 if isinstance(suspended_raw, str):
                     suspended_raw = [suspended_raw]
                 suspended_tokens = set()
