@@ -156,3 +156,23 @@ def test_partial_italian_odds_feed_marks_prior_snapshots_stale(monkeypatch):
     finally:
         odds._ODDS_RESPONSE_CACHE.clear()
         engine.dispose()
+
+
+
+def test_suspension_status_change_is_archived_as_a_new_quote_observation():
+    from types import SimpleNamespace
+    from app.api.odds import _observation_changed
+
+    previous = SimpleNamespace(
+        odds=2.0, last_update="2026-12-14T12:00:00Z",
+        bookmaker_country="IT", is_exchange=False, derived_from=None,
+        suspension_known=False, playable_it=True, is_stale=False,
+        scope="match", period="full_time",
+    )
+    incoming = {
+        "odds": 2.0, "last_update": "2026-12-14T12:00:00Z",
+        "bookmaker_country": "IT", "is_exchange": False, "derived_from": None,
+        "suspension_known": True, "playable_it": True, "is_stale": False,
+        "scope": "match", "period": "full_time",
+    }
+    assert _observation_changed(previous, incoming) is True

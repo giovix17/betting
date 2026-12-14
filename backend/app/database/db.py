@@ -39,6 +39,7 @@ def _migrate_odds_snapshot_provenance():
         "bookmaker_country": "VARCHAR(16)",
         "is_exchange": "BOOLEAN NOT NULL DEFAULT FALSE",
         "derived_from": "VARCHAR(120)",
+        "suspension_known": "BOOLEAN NOT NULL DEFAULT FALSE",
         "playable_it": "BOOLEAN NOT NULL DEFAULT FALSE",
     }
     with engine.begin() as connection:

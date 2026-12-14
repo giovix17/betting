@@ -105,7 +105,7 @@ def test_sisal_only_scanner_counts_latest_coherent_snapshots_not_multiple_books(
         return SimpleNamespace(
             event_id=event_id, market="1x2", line=None, selection=selection,
             bookmaker=bookmaker, odds=2.0, scope="match", period=period,
-            bookmaker_country="IT", playable_it=True, is_stale=False,
+            bookmaker_country="IT", playable_it=True, is_stale=False, suspension_known=True,
             derived_from=None, last_update=(now + timedelta(seconds=seconds)).isoformat(),
         )
 
