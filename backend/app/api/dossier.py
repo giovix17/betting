@@ -278,7 +278,7 @@ def _fallback_dossier(match: Match, reason: str) -> dict:
                 f"API-Football non disponibile: {reason}",
                 "FOOTBALL_DATA_API_KEY non configurata: classifica e forma risultati non disponibili.",
                 "Indisponibili non disponibili: nessun feed alternativo verificato è collegato."]
-            result["notice"] = "Dossier parziale: PitchAPI può fornire formazioni e xG descrittivi quando coperti. Non fornisce un feed infortuni né quote; i dati mancanti non vengono stimati. Verificare le condizioni di licenza prima di qualsiasi uso betting o redistribuzione."
+            result["notice"] = "Dossier parziale: PitchAPI può fornire formazioni e xG descrittivi quando coperti. Non fornisce un feed infortuni né quote; i dati mancanti non vengono stimati. PitchAPI dichiara di non offrire un feed con licenza betting; i suoi termini consentono un ampio uso degli output API ma non concedono diritti esclusivi sui dati di terze parti. Verificare i diritti applicabili prima di integrazione commerciale o redistribuzione."
             return result
         raise HTTPException(status_code=503, detail=f"API-Football non disponibile ({reason}). Configura FOOTBALL_DATA_API_KEY oppure PITCHAPI_API_KEY per il dossier alternativo gratuito.")
     code = competition_code(match.competition)
