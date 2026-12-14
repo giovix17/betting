@@ -59,3 +59,28 @@ def test_value_scanner_fails_closed_when_no_model_or_backtest_exists():
         assert result["safety"]["signals_emitted"] is False
     finally:
         engine.dispose()
+
+
+def test_quote_fixture_matching_requires_ordered_teams_competition_and_kickoff():
+    from datetime import datetime
+    from types import SimpleNamespace
+    from app.api.analysis import _quote_matches_fixture
+
+    quote = SimpleNamespace(
+        home_team="AS Roma", away_team="Lazio", league="Serie A",
+        commence_time="2026-12-20T19:45:00Z",
+    )
+    fixture = SimpleNamespace(
+        home_team="Roma", away_team="Lazio", competition="SA",
+        kickoff=datetime(2026, 12, 20, 19, 50),
+        date=None,
+    )
+
+    assert _quote_matches_fixture(quote, [fixture]) is True
+
+    wrong_order = SimpleNamespace(**{**fixture.__dict__, "home_team": "Lazio", "away_team": "Roma"})
+    wrong_league = SimpleNamespace(**{**fixture.__dict__, "competition": "PL"})
+    wrong_time = SimpleNamespace(**{**fixture.__dict__, "kickoff": datetime(2026, 12, 20, 20, 5)})
+    assert _quote_matches_fixture(quote, [wrong_order]) is False
+    assert _quote_matches_fixture(quote, [wrong_league]) is False
+    assert _quote_matches_fixture(quote, [wrong_time]) is False
