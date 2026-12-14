@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
-from app.api import matches, odds, analysis, tickets, settings, historical, historical_walkforward, historical_coverage, auth, operations, ai, dossier
+from app.api import matches, odds, analysis, tickets, settings, historical, historical_walkforward, historical_coverage, auth, operations, ai, dossier, bet_ledger
 from app.config import settings as app_settings
 from app.database.db import engine, init_db
 from app.security import COOKIE_NAME, auth_is_configured, verify_session_token
@@ -80,7 +80,7 @@ app.include_router(auth.router, prefix="/auth", tags=["authentication"])
 app.include_router(matches.router, prefix="/api/matches", tags=["matches"])
 app.include_router(odds.router, prefix="/api/odds", tags=["odds"])
 app.include_router(analysis.router, prefix="/api/analysis", tags=["analysis"])
-app.include_router(tickets.router, prefix="/api/tickets", tags=["tickets"])
+app.include_router(tickets.router, prefix="/api/tickets", tags=["tickets"])\napp.include_router(bet_ledger.router, prefix="/api/bets", tags=["actual bet ledger"])
 app.include_router(settings.router, prefix="/api/settings", tags=["settings"])
 app.include_router(historical.router, prefix="/api/historical", tags=["historical data"])
 app.include_router(historical_walkforward.router, prefix="/api/historical", tags=["historical validation"])
