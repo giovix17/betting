@@ -11,6 +11,8 @@ from zoneinfo import ZoneInfo
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from app.collectors.api_football_provider import ApiFootballAccountSuspended, ApiFootballInvalidKey, ApiFootballProvider
@@ -18,7 +20,7 @@ from app.collectors.football_data_provider import FootballDataProvider
 from app.collectors.sisal_odds_feed import SisalOddsFeed
 from app.config import settings
 from app.database.db import get_db
-from app.database.models import HistoricalMatch, Match, OddsSnapshot
+from app.database.models import HistoricalMatch, Match, OddsSnapshot, ProviderDailyUsage, ProviderMonthlyUsage
 
 router = APIRouter()
 
@@ -46,6 +48,70 @@ def _claim_probe_slot(now: float | None = None) -> int:
             return int(remaining) + 1
         _LAST_PROBE_AT = current
         return 0
+
+
+
+_ODDS_PROVIDER_DAILY_LIMIT = 15
+_ODDS_PROVIDER_MONTHLY_LIMIT = 450
+
+
+def _reserve_sisal_odds_probe_budget(db: Session, now: datetime | None = None) -> dict:
+    """Reserve one aggregator request atomically, shared across workers and restarts.
+
+    The 450/month ceiling is deliberately below the previously documented
+    500-request free allowance, leaving a 10% safety buffer. A 15/day cap
+    prevents a burst from exhausting the monthly allowance early.
+    """
+    current = now or datetime.utcnow()
+    usage_date = current.date().isoformat()
+    usage_month = current.strftime("%Y-%m")
+    daily_table = ProviderDailyUsage.__table__
+    monthly_table = ProviderMonthlyUsage.__table__
+    dialect = db.get_bind().dialect.name
+    if dialect == "postgresql":
+        daily_insert, monthly_insert = pg_insert(daily_table), pg_insert(monthly_table)
+    elif dialect == "sqlite":
+        daily_insert, monthly_insert = sqlite_insert(daily_table), sqlite_insert(monthly_table)
+    else:
+        raise HTTPException(status_code=503, detail="Database dialect does not support atomic provider quota reservations.")
+
+    try:
+        daily_result = db.execute(
+            daily_insert.values(provider="odds_aggregator", usage_date=usage_date, calls=1)
+            .on_conflict_do_update(
+                index_elements=[daily_table.c.provider, daily_table.c.usage_date],
+                set_={"calls": daily_table.c.calls + 1},
+                where=daily_table.c.calls < _ODDS_PROVIDER_DAILY_LIMIT,
+            ).returning(daily_table.c.calls)
+        ).scalar_one_or_none()
+        if daily_result is None:
+            db.rollback()
+            raise HTTPException(status_code=429, detail="Limite prudenziale raggiunto: massimo 15 richieste quote al giorno. Riprova domani.")
+        monthly_result = db.execute(
+            monthly_insert.values(provider="odds_aggregator", usage_month=usage_month, calls=1)
+            .on_conflict_do_update(
+                index_elements=[monthly_table.c.provider, monthly_table.c.usage_month],
+                set_={"calls": monthly_table.c.calls + 1},
+                where=monthly_table.c.calls < _ODDS_PROVIDER_MONTHLY_LIMIT,
+            ).returning(monthly_table.c.calls)
+        ).scalar_one_or_none()
+        if monthly_result is None:
+            db.rollback()
+            raise HTTPException(status_code=429, detail="Budget prudenziale mensile quote raggiunto (450 richieste). La chiamata al provider non è stata effettuata.")
+        db.commit()
+        return {
+            "daily_calls_reserved": int(daily_result),
+            "daily_limit": _ODDS_PROVIDER_DAILY_LIMIT,
+            "monthly_calls_reserved": int(monthly_result),
+            "monthly_limit": _ODDS_PROVIDER_MONTHLY_LIMIT,
+            "usage_date": usage_date,
+            "usage_month": usage_month,
+        }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(status_code=503, detail="Impossibile verificare il budget quote persistente sul database.") from exc
 
 
 def _save_odds_observations(db: Session, items: list[dict], fetched_at: datetime) -> tuple[int, int]:
@@ -392,6 +458,7 @@ def probe_live_data(db: Session = Depends(get_db)):
 
     if settings.ODDS_API_KEY:
         try:
+            quota = _reserve_sisal_odds_probe_budget(db)
             result = SisalOddsFeed(
                 api_key=settings.ODDS_API_KEY,
                 bookmakers=settings.ODDS_API_BOOKMAKERS,
@@ -401,6 +468,7 @@ def probe_live_data(db: Session = Depends(get_db)):
             db.commit()
             report["sisal_odds"] = {
                 "status": "reachable",
+                "quota": quota,
                 "quotes_received": len(result["items"]),
                 "snapshots_saved": saved,
                 "unchanged_or_invalid_skipped": skipped,
@@ -408,6 +476,13 @@ def probe_live_data(db: Session = Depends(get_db)):
                 "rate_limit_remaining": result.get("rate_limit_remaining"),
                 "rate_limit_reset": result.get("rate_limit_reset"),
                 "license_notice": result.get("license_notice"),
+            }
+        except HTTPException as exc:
+            db.rollback()
+            report["sisal_odds"] = {
+                "status": "error",
+                "http_status": exc.status_code,
+                "message": str(exc.detail),
             }
         except Exception as exc:
             db.rollback()
