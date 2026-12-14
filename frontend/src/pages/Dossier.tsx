@@ -383,7 +383,7 @@ const Dossier = () => {
         <p className="text-xs leading-5 text-slate-400">Feed RSS pubblico di Google News, senza API key, più ricerche mirate su fonti editoriali. Gli articoli non sono formazioni verificate: controlla sempre autore, data e contenuto originale.</p>
         {(data.editorial_research?.items ?? []).length > 0 ? <div className="space-y-2">
           {data.editorial_research!.items!.map((item,index) => <a key={item.url + index} href={item.url} target="_blank" rel="noreferrer" className="block rounded-lg border border-slate-800 bg-slate-950/60 p-3 hover:border-cyan-800">
-            <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-[11px] font-semibold text-cyan-300">{item.publisher ?? 'Fonte editoriale'}</span><span className="text-[11px] text-slate-500">{item.published_at ? dateTime(item.published_at) : 'Data non indicata'}</span></div>
+            <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-[11px] font-semibold text-cyan-300">{item.publisher ?? 'Fonte editoriale'}</span><span className="text-[11px] text-slate-500">{item.published_at ? dateTime(item.published_at ?? undefined) : 'Data non indicata'}</span></div>
             <div className="mt-1 text-sm font-medium text-slate-200">{item.title}</div>
           </a>)}
         </div> : <p className="rounded-lg border border-slate-800 p-3 text-sm text-slate-500">Nessun titolo RSS disponibile in questo momento. Puoi comunque aprire le ricerche mirate qui sotto.</p>}
