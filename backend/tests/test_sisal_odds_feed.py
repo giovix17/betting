@@ -486,3 +486,21 @@ def test_sisal_feed_rejects_non_prematch_response_state(monkeypatch):
     monkeypatch.setattr("app.collectors.sisal_odds_feed.httpx.get", fake_get)
     with pytest.raises(ValueError, match="prematch required"):
         SisalOddsFeed(api_key="test-key").get_odds(markets="1x2", limit=10)
+
+
+def test_fresh_quote_after_partial_feed_creates_new_observation():
+    from types import SimpleNamespace
+    from app.api.odds import _observation_changed
+
+    previous = SimpleNamespace(
+        odds=2.0, last_update="2026-12-14T12:00:00Z",
+        bookmaker_country="IT", is_exchange=False, derived_from=None,
+        playable_it=True, is_stale=True, scope="match", period="full_time",
+    )
+    incoming = {
+        "odds": 2.0, "last_update": "2026-12-14T12:00:00Z",
+        "bookmaker_country": "IT", "is_exchange": False, "derived_from": None,
+        "playable_it": True, "is_stale": False, "scope": "match", "period": "full_time",
+    }
+
+    assert _observation_changed(previous, incoming) is True
