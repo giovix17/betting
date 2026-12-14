@@ -121,6 +121,7 @@ class SisalOddsFeed:
             "playable_it": "true",
             "state": "prematch",
             "content": "match",
+            "country": "IT",
             "limit": limit,
         }
         if league:
@@ -137,6 +138,15 @@ class SisalOddsFeed:
         if payload.get("mock") is True or response.headers.get("X-Odss-Mock") == "1":
             raise ValueError("Synthetic odds response rejected by the live adapter")
 
+        served_state = str(payload.get("state") or "").strip().lower()
+        if served_state and served_state != "prematch":
+            raise ValueError(f"Unexpected odds feed state: {served_state}; prematch required")
+        partial_sources = [
+            str(value).strip().lower()
+            for value in (payload.get("partial_sources") or [])
+            if str(value).strip()
+        ]
+        feed_complete_for_italy = not any(value != "foreign" for value in partial_sources)
         fetched_at_dt = datetime.now(timezone.utc)
         fetched_at = fetched_at_dt.isoformat()
         generated_at = _provider_timestamp(payload.get("generated_at"))
@@ -158,6 +168,7 @@ class SisalOddsFeed:
                 or not _is_top_five_league(row.get("league"))
                 or kickoff is None
                 or kickoff <= pre_match_reference_at
+                or str(row.get("state") or "prematch").strip().lower() != "prematch"
             ):
                 continue
             for book in row.get("bookmakers", []):
@@ -255,6 +266,9 @@ class SisalOddsFeed:
             "fetched_at": fetched_at,
             "generated_at": generated_at.isoformat() if generated_at else None,
             "pre_match_reference_at": pre_match_reference_at.isoformat(),
+            "state": served_state or "prematch",
+            "partial_sources": partial_sources,
+            "feed_complete_for_italy": feed_complete_for_italy,
             "count": payload.get("count", len(normalized)),
             "returned": len(normalized),
             "offset": payload.get("offset", 0),
