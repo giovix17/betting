@@ -12,6 +12,10 @@ COOKIE_NAME = "betting_session"
 SESSION_MAX_AGE = 7 * 24 * 60 * 60
 LOGIN_WINDOW_SECONDS = 15 * 60
 LOGIN_MAX_FAILURES = 5
+# A second, account-wide ceiling slows password guessing spread across source IPs.
+# This remains process-local; persistent shared throttling requires a dedicated store.
+GLOBAL_LOGIN_KEY = "__account_global__"
+GLOBAL_LOGIN_MAX_FAILURES = 15
 _LOGIN_FAILURES = defaultdict(deque)
 _LOGIN_LOCK = threading.Lock()
 
@@ -55,16 +59,20 @@ def login_retry_after(client_key: str, now: Optional[float] = None) -> int:
     current = time.time() if now is None else now
     with _LOGIN_LOCK:
         failures = _LOGIN_FAILURES.get(client_key)
-        if not failures:
-            return 0
-        while failures and current - failures[0] >= LOGIN_WINDOW_SECONDS:
-            failures.popleft()
-        if not failures:
-            _LOGIN_FAILURES.pop(client_key, None)
-            return 0
-        if len(failures) < LOGIN_MAX_FAILURES:
-            return 0
-        return max(1, int(LOGIN_WINDOW_SECONDS - (current - failures[0])))
+        limits = ((client_key, LOGIN_MAX_FAILURES), (GLOBAL_LOGIN_KEY, GLOBAL_LOGIN_MAX_FAILURES))
+        retry_after = 0
+        for key, threshold in limits:
+            failures = _LOGIN_FAILURES.get(key)
+            if not failures:
+                continue
+            while failures and current - failures[0] >= LOGIN_WINDOW_SECONDS:
+                failures.popleft()
+            if not failures:
+                _LOGIN_FAILURES.pop(key, None)
+                continue
+            if len(failures) >= threshold:
+                retry_after = max(retry_after, int(LOGIN_WINDOW_SECONDS - (current - failures[0])))
+        return max(1, retry_after) if retry_after else 0
 
 
 def record_login_failure(client_key: str, now: Optional[float] = None) -> None:
@@ -79,13 +87,15 @@ def record_login_failure(client_key: str, now: Optional[float] = None) -> None:
                 _LOGIN_FAILURES.pop(key, None)
         if client_key not in _LOGIN_FAILURES and len(_LOGIN_FAILURES) >= 10_000:
             _LOGIN_FAILURES.pop(next(iter(_LOGIN_FAILURES)))
-        failures = _LOGIN_FAILURES[client_key]
-        failures.append(current)
+        _LOGIN_FAILURES[client_key].append(current)
+        if client_key != GLOBAL_LOGIN_KEY:
+            _LOGIN_FAILURES[GLOBAL_LOGIN_KEY].append(current)
 
 
 def clear_login_failures(client_key: str) -> None:
     with _LOGIN_LOCK:
         _LOGIN_FAILURES.pop(client_key, None)
+        _LOGIN_FAILURES.pop(GLOBAL_LOGIN_KEY, None)
 
 
 def auth_is_configured() -> bool:
