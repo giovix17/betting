@@ -103,3 +103,55 @@ def test_live_odds_board_reserves_shared_quota_only_on_cache_miss(monkeypatch):
     finally:
         odds._ODDS_RESPONSE_CACHE.clear()
         engine.dispose()
+
+
+def test_partial_italian_odds_feed_marks_prior_snapshots_stale(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.api import operations
+    from app.database.models import Base, OddsSnapshot
+
+    class PartialFeed:
+        def __init__(self, **kwargs):
+            pass
+        def get_odds(self, **kwargs):
+            return {
+                "items": [], "source": "odss-api.com", "bookmaker_filter": "sisal",
+                "fetched_at": datetime.now(timezone.utc).isoformat(),
+                "partial_sources": ["italy"], "feed_complete_for_italy": False,
+                "count": 0, "returned": 0, "mock": False, "license_notice": "test",
+            }
+
+    monkeypatch.setattr(odds.settings, "ODDS_API_KEY", "configured-test-key")
+    monkeypatch.setattr(odds.settings, "ODDS_API_BOOKMAKERS", "sisal")
+    monkeypatch.setattr(odds.settings, "ODDS_API_BASE_URL", "https://odss-api.com")
+    monkeypatch.setattr(odds, "SisalOddsFeed", PartialFeed)
+    monkeypatch.setattr(operations, "_reserve_sisal_odds_probe_budget", lambda db: {"reserved": True})
+    odds._ODDS_RESPONSE_CACHE.clear()
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    try:
+        with Session(engine) as db:
+            db.add(OddsSnapshot(
+                event_id="previous", event="Roma - Lazio", market="1x2", selection="HOME",
+                bookmaker="sisal", bookmaker_country="IT", playable_it=True,
+                odds=2.0, source="odss-api.com", is_stale=False,
+                commence_time=datetime.utcnow() + timedelta(days=1), fetched_at=datetime.utcnow(),
+            ))
+            db.commit()
+
+            result = odds.get_sisal_odds_board(league="partial-feed-test", markets="1x2", limit=1, db=db)
+            saved = db.query(OddsSnapshot).filter(OddsSnapshot.event_id == "previous").one()
+            count = db.query(OddsSnapshot).count()
+
+        assert result["feed_complete_for_italy"] is False
+        assert result["snapshots_saved"] == 0
+        assert result["stale_snapshots_marked"] == 1
+        assert "parziale" in result["feed_warning"].lower()
+        assert saved.is_stale is True
+        assert count == 1
+    finally:
+        odds._ODDS_RESPONSE_CACHE.clear()
+        engine.dispose()
