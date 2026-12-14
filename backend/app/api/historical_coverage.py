@@ -68,5 +68,4 @@ def top_five_historical_coverage(db: Session = Depends(get_db)):
         "total_matches": total_matches,
         "seasons_available": sum(item["seasons_available"] for item in leagues),
         "source_policy": "Observed completed results only; no missing matches are estimated or synthesized.",
-        "generated_at": func.now().compile().string if False else None,
     }
