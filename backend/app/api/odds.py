@@ -279,7 +279,7 @@ def get_odds_analytics_overview(
         "fresh_quotes": fresh,
         "complete_1x2_markets": len(markets),
         "markets": markets,
-        "methodology": "Overround and no-vig probabilities are calculated only for complete HOME/DRAW/AWAY triples from the same bookmaker and market snapshot window. No missing price is inferred. Best prices are compared only among complete books. Stored snapshots are observations, not guaranteed currently executable prices.",
+        "methodology": "Overround and no-vig probabilities are calculated only for complete HOME/DRAW/AWAY triples from Sisal snapshots. No missing outcome or price is inferred, and no cross-bookmaker comparison is performed. Stored snapshots are observations, not guaranteed currently executable prices.",
     }
 
 

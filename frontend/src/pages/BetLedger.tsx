@@ -72,7 +72,7 @@ const BetLedger = () => {
   return <div className="space-y-6">
     <header>
       <p className="eyebrow">Performance reale · dati inseriti dall’utente</p>
-      <h1 className="page-title">Registro scommesse &amp; CLV</h1>
+      <h1 className="page-title">Le mie giocate</h1>
       <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-400">Registra solo giocate effettivamente piazzate su Sisal. Il sistema non legge il tuo conto Sisal e non inventa puntate: importo, quota e orario sono inseriti manualmente. Il CLV richiede una quota Sisal archiviata per lo stesso mercato prima del kickoff.</p>
     </header>
 
@@ -95,21 +95,29 @@ const BetLedger = () => {
     </section>
 
     <form onSubmit={submit} className="panel space-y-4">
-      <div><h2 className="section-title">Registra una giocata realmente piazzata</h2><p className="mt-1 text-xs text-slate-500">L’ID evento deve corrispondere all’event_id presente nell’archivio quote Sisal.</p></div>
-      <div className="grid gap-3 md:grid-cols-2">
-        <label className="field-label md:col-span-2">Seleziona un evento già archiviato<select className="field-input" value={eventId} onChange={e=>{const item=archivedEvents.find(x=>x.event_id===e.target.value);if(item){setEventId(item.event_id);setEvent(item.event);setLeague(item.league || league);setKickoff(localDateTime(new Date(item.commence_time)));const first=item.selections.find((x:any)=>x.market==="1x2"||x.market==="h2h");if(first){setMarket(first.market);setSelection(first.selection);setOdds(String(first.odds));setLine(first.line == null ? '' : String(first.line));}}else{setEventId("");}}}><option value="">Scegli dall’archivio Sisal (facoltativo)</option>{archivedEvents.map(item=><option key={item.event_id} value={item.event_id}>{item.event} · {item.league} · {new Date(item.commence_time).toLocaleString("it-IT")}</option>)}</select><small className="text-xs text-slate-500">Elenco letto dal database locale: nessuna chiamata al provider.</small></label>
-        <label className="field-label">ID evento Sisal / archivio<input required className="field-input" value={eventId} onChange={e=>setEventId(e.target.value)} placeholder="event_id"/></label>
-        <label className="field-label">Partita<input required className="field-input" value={event} onChange={e=>setEvent(e.target.value)} placeholder="Inter - Juventus"/></label>
-        <label className="field-label">Campionato<select className="field-input" value={league} onChange={e=>setLeague(e.target.value)}>{['Serie A','Premier League','Bundesliga','La Liga','Ligue 1'].map(x=><option key={x}>{x}</option>)}</select></label>
-        <label className="field-label">Mercato<select className="field-input" value={market} onChange={e=>{const value=e.target.value;setMarket(value);const found=selectedArchivedEvent?.selections?.find((x:any)=>x.market===value);const next=found?.selection || (value==='1x2'||value==='h2h'?'HOME':value==='over_under'||value==='totals'?'OVER 2.5':'YES');setSelection(next);if(found){setOdds(String(found.odds));setLine(found.line == null ? '' : String(found.line));}}}><option value="1x2">1X2</option><option value="h2h">H2H</option><option value="over_under">Over / Under</option><option value="totals">Totals</option><option value="btts">Goal / No Goal</option></select></label>
-        <label className="field-label">Selezione<select className="field-input" value={selection} onChange={e=>{setSelection(e.target.value);applyArchivedPrice(market,e.target.value);const quote=selectedArchivedEvent?.selections?.find((x:any)=>x.market===market&&x.selection===e.target.value);if(quote)setLine(quote.line == null ? '' : String(quote.line));}}>{(availableSelections.length?availableSelections.map((x:any)=>x.selection):(market==='1x2'||market==='h2h'?['HOME','DRAW','AWAY']:market==='over_under'||market==='totals'?['OVER 2.5','UNDER 2.5']:['YES','NO'])).map((x:any)=><option key={x}>{x}</option>)}</select></label>
-        <label className="field-label">Linea (es. 2.5, se prevista)<input className="field-input" type="number" step="0.01" value={line} onChange={e=>setLine(e.target.value)} placeholder="Lascia vuoto per mercati senza linea"/></label>
-        <label className="field-label">Quota effettivamente giocata<input required className="field-input" type="number" min="1.01" max="1000" step="0.01" value={odds} onChange={e=>setOdds(e.target.value)} placeholder="2.10"/></label>
-        <label className="field-label">Importo puntato (€)<input required className="field-input" type="number" min="0.01" max="100000" step="0.01" value={stake} onChange={e=>setStake(e.target.value)}/></label>
-        <label className="field-label">Orario effettivo della giocata<input required className="field-input" type="datetime-local" value={placedAt} onChange={e=>setPlacedAt(e.target.value)}/></label>
-        <label className="field-label">Calcio d’inizio<input className="field-input" type="datetime-local" value={kickoff} onChange={e=>setKickoff(e.target.value)}/></label>
+      <div><h2 className="section-title">Registra una giocata realmente piazzata</h2><p className="mt-1 text-xs text-slate-500">Seleziona una partita dall’archivio per compilare i dati automaticamente. Per eventi non archiviati, apri l’inserimento manuale.</p></div>
+      <div className="space-y-4">
+        <label className="field-label">Partita dall’archivio Sisal<select className="field-input" value={eventId} onChange={e=>{const item=archivedEvents.find(x=>x.event_id===e.target.value);if(item){setEventId(item.event_id);setEvent(item.event);setLeague(item.league || league);setKickoff(localDateTime(new Date(item.commence_time)));const first=item.selections.find((x:any)=>x.market==="1x2"||x.market==="h2h");if(first){setMarket(first.market);setSelection(first.selection);setOdds(String(first.odds));setLine(first.line == null ? '' : String(first.line));}}else{setEventId("");setEvent("");}}}><option value="">Seleziona una partita già archiviata</option>{archivedEvents.map(item=><option key={item.event_id} value={item.event_id}>{item.event} · {item.league} · {new Date(item.commence_time).toLocaleString("it-IT")}</option>)}</select><small className="text-xs text-slate-500">Selezionando una partita vengono compilati evento, campionato e calcio d’inizio senza nuove chiamate API.</small></label>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="field-label">Mercato<select className="field-input" value={market} onChange={e=>{const value=e.target.value;setMarket(value);const found=selectedArchivedEvent?.selections?.find((x:any)=>x.market===value);const next=found?.selection || (value==='1x2'||value==='h2h'?'HOME':value==='over_under'||value==='totals'?'OVER 2.5':'YES');setSelection(next);if(found){setOdds(String(found.odds));setLine(found.line == null ? '' : String(found.line));}}}><option value="1x2">1X2</option><option value="h2h">H2H</option><option value="over_under">Over / Under</option><option value="totals">Totals</option><option value="btts">Goal / No Goal</option></select></label>
+          <label className="field-label">Esito<select className="field-input" value={selection} onChange={e=>{setSelection(e.target.value);applyArchivedPrice(market,e.target.value);const quote=selectedArchivedEvent?.selections?.find((x:any)=>x.market===market&&x.selection===e.target.value);if(quote)setLine(quote.line == null ? '' : String(quote.line));}}>{(availableSelections.length?availableSelections.map((x:any)=>x.selection):(market==='1x2'||market==='h2h'?['HOME','DRAW','AWAY']:market==='over_under'||market==='totals'?['OVER 2.5','UNDER 2.5']:['YES','NO'])).map((x:any)=><option key={x}>{x}</option>)}</select></label>
+          <label className="field-label">Quota realmente giocata<input required className="field-input" type="number" min="1.01" max="1000" step="0.01" value={odds} onChange={e=>setOdds(e.target.value)} placeholder="2.10"/></label>
+          <label className="field-label">Importo puntato (€)<input required className="field-input" type="number" min="0.01" max="100000" step="0.01" value={stake} onChange={e=>setStake(e.target.value)}/></label>
+        </div>
+        <details className="rounded-xl border border-slate-800 bg-slate-950/40 p-3">
+          <summary className="cursor-pointer text-xs font-semibold text-slate-300">Inserimento manuale e dettagli avanzati</summary>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <label className="field-label">ID evento Sisal / archivio<input className="field-input" value={eventId} onChange={e=>setEventId(e.target.value)} placeholder="event_id"/></label>
+            <label className="field-label">Nome partita<input className="field-input" value={event} onChange={e=>setEvent(e.target.value)} placeholder="Inter - Juventus"/></label>
+            <label className="field-label">Campionato<select className="field-input" value={league} onChange={e=>setLeague(e.target.value)}>{['Serie A','Premier League','Bundesliga','La Liga','Ligue 1'].map(x=><option key={x}>{x}</option>)}</select></label>
+            <label className="field-label">Linea (se prevista)<input className="field-input" type="number" step="0.01" value={line} onChange={e=>setLine(e.target.value)} placeholder="2.5"/></label>
+            <label className="field-label">Orario effettivo della giocata<input className="field-input" type="datetime-local" value={placedAt} onChange={e=>setPlacedAt(e.target.value)}/></label>
+            <label className="field-label">Calcio d’inizio<input className="field-input" type="datetime-local" value={kickoff} onChange={e=>setKickoff(e.target.value)}/></label>
+          </div>
+          <label className="field-label mt-3">Note facoltative<textarea className="field-input min-h-20" value={notes} onChange={e=>setNotes(e.target.value)} placeholder="Riferimento ricevuta, motivazione, mercato…"/></label>
+          <p className="mt-2 text-xs text-slate-500">Per registrare una giocata non presente nell’archivio, inserisci manualmente ID evento e nome partita. Il record deve restare riconciliabile con un evento reale.</p>
+        </details>
       </div>
-      <label className="field-label">Note facoltative<textarea className="field-input min-h-20" value={notes} onChange={e=>setNotes(e.target.value)} placeholder="Riferimento ricevuta, motivazione, mercato…"/></label>
       <button className="btn-primary" type="submit" disabled={busy || !eventId.trim() || !event.trim() || !(Number(odds)>1) || !(Number(stake)>0)}>{busy?'Salvataggio…':'Registra giocata'}</button>
     </form>
 

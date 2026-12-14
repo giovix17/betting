@@ -146,7 +146,7 @@ const TodaysBestBets = () => {
       isTopFiveLeague(item.league) && item.playable_it === true && item.is_stale === false &&
       (!item.bookmaker_country || ['IT', 'ITALY'].includes(item.bookmaker_country.toUpperCase())) &&
       (!item.scope || item.scope === 'match') && (!item.period || item.period === 'full_time') &&
-      item.age_seconds !== null && item.age_seconds !== undefined && item.age_seconds <= 900 &&
+      item.age_seconds !== null && item.age_seconds !== undefined && Number.isFinite(Number(item.age_seconds)) && item.age_seconds >= 0 && item.age_seconds <= 900 &&
       typeof item.odds === 'number' && Number.isFinite(item.odds) && item.odds > 1
     );
     const grouped = new Map<string, Quote[]>();
@@ -208,7 +208,7 @@ const TodaysBestBets = () => {
 
   const competitions = useMemo(() => Array.from(new Set((board?.items || []).filter(item => item.bookmaker?.toLowerCase() === 'sisal' && isTopFiveLeague(item.league)).map(item => item.league).filter((value): value is string => Boolean(value)))).sort((a,b) => a.localeCompare(b, 'it')), [board]);
   const invalidRange = minOdds.trim() !== '' && maxOdds.trim() !== '' && Number(minOdds) > Number(maxOdds);
-  const rejectedRecords = (board?.items || []).filter(item => !item.event_id || !item.commence_time || item.bookmaker?.toLowerCase() !== 'sisal' || !isTopFiveLeague(item.league) || item.is_stale !== false || item.age_seconds === null || item.age_seconds === undefined || item.age_seconds > 900 || item.playable_it !== true || (item.bookmaker_country && !['IT', 'ITALY'].includes(item.bookmaker_country.toUpperCase()))).length;
+  const rejectedRecords = (board?.items || []).filter(item => !item.event_id || !item.commence_time || item.bookmaker?.toLowerCase() !== 'sisal' || !isTopFiveLeague(item.league) || item.is_stale !== false || item.age_seconds === null || item.age_seconds === undefined || !Number.isFinite(Number(item.age_seconds)) || item.age_seconds < 0 || item.age_seconds > 900 || item.playable_it !== true || (item.bookmaker_country && !['IT', 'ITALY'].includes(item.bookmaker_country.toUpperCase()))).length;
   const events = new Set(rows.map(item => eventKey(item))).size;
   const completeMarkets = new Set(rows.filter(item => item.fairProbability !== null).map(item => marketGroupKey(item))).size;
   const fmtPct = (value: number | null) => value === null ? 'Non calcolabile' : `${(value * 100).toFixed(1)}%`;
@@ -216,8 +216,8 @@ const TodaysBestBets = () => {
     <section className="relative overflow-hidden rounded-3xl border border-slate-800 bg-gradient-to-br from-slate-900 via-[#101b31] to-slate-950 p-5 sm:p-7">
       <div className="absolute -right-16 -top-20 h-64 w-64 rounded-full bg-blue-500/10 blur-3xl" />
       <div className="relative flex flex-wrap items-end justify-between gap-4">
-        <div><p className="eyebrow">Daily market intelligence · quote osservate</p><h1 className="page-title text-3xl sm:text-4xl">Opportunità di mercato</h1>
-          <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-400">Quote osservate dal feed, con controlli su freschezza, identità, mercato e completezza. Un prezzo interessante non diventa automaticamente una giocata.</p>
+        <div><p className="eyebrow">Feed Sisal · prezzi osservati</p><h1 className="page-title text-3xl sm:text-4xl">Prezzi e mercati disponibili</h1>
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-400">Prezzi osservati dal feed con controlli su freschezza, identità, mercato e completezza. Non sono pronostici: un prezzo interessante non diventa automaticamente una giocata.</p>
         </div>
         <button onClick={() => void refresh()} disabled={loading || isDemoMode} className="btn-primary min-w-40">{loading ? 'Sincronizzazione…' : '↻ Aggiorna quote'}</button>
       </div>

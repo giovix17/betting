@@ -277,7 +277,7 @@ const Historical = () => {
     <div className="mx-auto max-w-6xl space-y-6">
       <header className="space-y-2">
         <p className="text-xs font-semibold uppercase tracking-[0.2em] text-cyan-400">Data laboratory</p>
-        <h1 className="text-3xl font-bold text-white">Storico risultati &amp; backtest</h1>
+        <h1 className="text-3xl font-bold text-white">Storico risultati e validazione</h1>
         <p className="max-w-3xl text-sm leading-6 text-slate-400">
           Importa risultati verificabili, controlla la copertura e misura il modello su un periodo successivo
           a quello utilizzato per l'addestramento.
@@ -308,7 +308,7 @@ const Historical = () => {
 
       <section className="space-y-4 rounded-xl border border-slate-700 bg-slate-900 p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div><p className="text-xs font-semibold uppercase tracking-wider text-cyan-300">Performance Center · osservazioni reali</p><h2 className="mt-1 text-xl font-semibold text-white">Copertura e confronto dei mercati</h2><p className="mt-1 max-w-3xl text-sm text-slate-400">Riepilogo delle quote effettivamente archiviate negli ultimi 7 giorni. Misura copertura, freschezza e differenze di prezzo: non è un ROI né un registro di scommesse.</p></div>
+          <div><p className="text-xs font-semibold uppercase tracking-wider text-cyan-300">Archivio quote · osservazioni reali</p><h2 className="mt-1 text-xl font-semibold text-white">Copertura e qualità dei dati</h2><p className="mt-1 max-w-3xl text-sm text-slate-400">Questa pagina raccoglie risultati storici e controlli statistici sui modelli. Non misura il rendimento di una strategia di puntata: il ROI reale delle giocate registrate si trova in “Le mie giocate”.</p></div>
           <button type="button" onClick={() => void refreshPerformance()} className="rounded-lg border border-slate-600 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800">Aggiorna dati</button>
         </div>
         {performanceError && <p role="alert" className="text-sm text-amber-300">{performanceError}</p>}
