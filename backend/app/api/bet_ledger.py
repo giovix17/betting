@@ -234,8 +234,33 @@ def bet_ledger_analytics(db: Session = Depends(get_db)):
                 "method": "2000 deterministic bootstrap resamples clustered by event_id",
                 "independent_events": len(event_clusters),
             }
-    clv_rows = [_clv_for_bet(db, row) for row in rows if row.kickoff]
-    available_clv = [item["clv_percent"] for item in clv_rows if item.get("available")]
+    clv_by_bet = {row.id: _clv_for_bet(db, row) for row in rows if row.kickoff}
+    available_clv = [item["clv_percent"] for item in clv_by_bet.values() if item.get("available")]
+    league_groups = {}
+    for row in settled:
+        group = league_groups.setdefault(row.league or "Campionato non indicato", {
+            "bets_settled": 0, "wins": 0, "losses": 0, "voids": 0,
+            "stake": 0.0, "profit": 0.0, "events": set(),
+        })
+        group["bets_settled"] += 1
+        group[row.status + "s" if row.status == "lost" else row.status + "s" if row.status == "void" else "wins"] += 1
+        group["stake"] += float(row.stake or 0)
+        group["profit"] += float(row.profit or 0)
+        group["events"].add(row.event_id)
+    by_league = []
+    for league, group in sorted(league_groups.items()):
+        by_league.append({
+            "league": league,
+            "bets_settled": group["bets_settled"],
+            "wins": group["wins"],
+            "losses": group["losses"],
+            "voids": group["voids"],
+            "stake": round(group["stake"], 2),
+            "net_profit": round(group["profit"], 2),
+            "roi_percent": round(group["profit"] / group["stake"] * 100.0, 4) if group["stake"] else None,
+            "independent_events": len(group["events"]),
+            "confidence_interval_status": "requires_30_independent_events" if len(group["events"]) < 30 else "see_aggregate_interval",
+        })
     return {
         "bets_total": len(rows),
         "bets_open": sum(1 for row in rows if row.status == "open"),
@@ -250,7 +275,7 @@ def bet_ledger_analytics(db: Session = Depends(get_db)):
         "confidence_interval_status": "available" if roi_ci else "insufficient_independent_events_requires_30",
         "yield_percent": round(net_profit / total_staked * 100.0, 4) if total_staked else None,
         "max_drawdown_currency": round(max_drawdown, 2),
-        "clv_observations": len(available_clv),
+        "by_league": by_league,\n        "clv_observations": len(available_clv),
         "clv_coverage_percent": round(len(available_clv) / len(rows) * 100.0, 2) if rows else None,
         "average_clv_percent": round(sum(available_clv) / len(available_clv), 4) if available_clv else None,
         "methodology": "ROI/yield use settled stakes only; drawdown is peak-to-trough cumulative net profit in settlement order. ROI confidence interval uses 2,000 deterministic bootstrap resamples clustered by event_id and is withheld below 30 independent events. CLV uses only a matching playable Sisal snapshot observed after placement and within 15 minutes before known kickoff.",
