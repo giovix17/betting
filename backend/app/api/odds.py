@@ -604,6 +604,7 @@ def get_market_movement(
     query = db.query(OddsSnapshot).filter(
         OddsSnapshot.event_id == event_id,
         OddsSnapshot.bookmaker == "sisal",
+        OddsSnapshot.derived_from.is_(None),
         OddsSnapshot.playable_it.is_(True),
     )
     if market:
