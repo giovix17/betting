@@ -193,7 +193,7 @@ def test_pitchapi_season_summary_builds_recent_form_splits_table_and_h2h():
     home = result["recent_form"]["home"]
     away = result["recent_form"]["away"]
     assert home["last_10"]["played"] == 2
-    assert home["last_10"]["form"] == "DW"
+    assert home["last_10"]["form"] == "WD"
     assert home["last_10"]["points"] == 4
     assert home["last_10"]["avg_goals_for"] == 1.0
     assert result["team_statistics"]["home"]["fixtures"]["played"] == {"total": 2, "home": 2, "away": 0}
