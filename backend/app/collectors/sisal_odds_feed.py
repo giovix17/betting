@@ -47,6 +47,18 @@ def _canonical_outcome(value: str | None, market: str, fallback_line=None) -> tu
     return compact or None, _safe_line(fallback_line)
 
 
+def _provider_timestamp(value):
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc)
+    except (TypeError, ValueError):
+        return None
+
+
 def _safe_line(value):
     if value is None or value == "":
         return None
@@ -141,7 +153,17 @@ class SisalOddsFeed:
                 country = str(book.get("country") or "").strip().upper()
                 if not playable_it or (country and country not in {"IT", "ITALY"}):
                     continue
-                suspended = {str(value).upper() for value in book.get("suspended", [])}
+                suspended_raw = book.get("suspended") or []
+                if isinstance(suspended_raw, str):
+                    suspended_raw = [suspended_raw]
+                suspended_tokens = set()
+                for suspended_value in suspended_raw:
+                    suspended_selection, suspended_line = _canonical_outcome(
+                        str(suspended_value), _canonical_market(row.get("market")), row.get("line")
+                    )
+                    if suspended_selection:
+                        suspended_tokens.add((suspended_selection, suspended_line))
+                suspended_labels = {str(value).strip().upper() for value in suspended_raw}
                 last_update = book.get("last_update")
                 age_seconds = None
                 if last_update:
@@ -162,7 +184,12 @@ class SisalOddsFeed:
                     except (TypeError, ValueError):
                         continue
                     canonical_outcome, canonical_line = _canonical_outcome(outcome, canonical_market, row.get("line"))
-                    if str(outcome).upper() in suspended or not canonical_outcome or not math.isfinite(price) or price <= 1:
+                    is_suspended = (
+                        str(outcome).strip().upper() in suspended_labels
+                        or (canonical_outcome, canonical_line) in suspended_tokens
+                        or (canonical_outcome, None) in suspended_tokens
+                    )
+                    if is_suspended or not canonical_outcome or not math.isfinite(price) or price <= 1:
                         continue
                     item = {
                         "event_id": row.get("event_id"),
@@ -189,9 +216,16 @@ class SisalOddsFeed:
                         "playable_it": playable_it,
                         "source": "odss-api.com",
                     }
-                    identity = (item["event_id"], item["bookmaker"], item["market"], item["line"], item["selection"])
+                    identity = (
+                        item["event_id"], item["bookmaker"], item["market"], item["line"],
+                        item["selection"], item.get("scope", "match"), item.get("period", "full_time"),
+                    )
                     previous = deduplicated.get(identity)
-                    if previous is None or (item.get("last_update") or "") >= (previous.get("last_update") or ""):
+                    current_time = _provider_timestamp(item.get("last_update"))
+                    previous_time = _provider_timestamp(previous.get("last_update")) if previous else None
+                    if previous is None or (
+                        current_time is not None and (previous_time is None or current_time >= previous_time)
+                    ):
                         deduplicated[identity] = item
 
         normalized = list(deduplicated.values())
