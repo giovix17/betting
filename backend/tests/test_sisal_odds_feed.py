@@ -291,3 +291,62 @@ def test_sisal_feed_excludes_competitions_outside_top_five(monkeypatch):
 
     assert len(result["items"]) == 1
     assert result["items"][0]["event_id"] == "serie-a-event"
+
+
+def test_sisal_feed_excludes_canonical_suspended_totals_outcome(monkeypatch):
+    now = datetime.now(timezone.utc).isoformat()
+    payload = {"odds": [{
+        "event_id": "suspended-total",
+        "event": "Roma - Lazio",
+        "league": "Serie A",
+        "market": "totals",
+        "bookmakers": [{
+            "key": "sisal", "playable_it": True, "country": "IT",
+            "last_update": now, "suspended": ["OVER"],
+            "outcomes": {"Over 2.5": 1.85, "Under 2.5": 1.95},
+        }],
+    }]}
+
+    def fake_get(url, params, headers, timeout):
+        return httpx.Response(200, json=payload, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr("app.collectors.sisal_odds_feed.httpx.get", fake_get)
+    result = SisalOddsFeed(api_key="test-key").get_odds(markets="totals", limit=10)
+
+    assert len(result["items"]) == 1
+    assert result["items"][0]["selection"] == "UNDER"
+
+
+def test_sisal_feed_deduplicates_by_real_utc_time_and_keeps_periods_separate(monkeypatch):
+    payload = {"odds": [
+        {
+            "event_id": "same-event", "event": "Roma - Lazio", "league": "Serie A",
+            "market": "1x2", "scope": "match", "period": "full_time",
+            "bookmakers": [{"key": "sisal", "playable_it": True, "country": "IT",
+                "last_update": "2026-12-14T13:00:00+01:00", "outcomes": {"HOME": 2.0}}],
+        },
+        {
+            "event_id": "same-event", "event": "Roma - Lazio", "league": "Serie A",
+            "market": "1x2", "scope": "match", "period": "full_time",
+            "bookmakers": [{"key": "sisal", "playable_it": True, "country": "IT",
+                "last_update": "2026-12-14T12:30:00Z", "outcomes": {"HOME": 2.2}}],
+        },
+        {
+            "event_id": "same-event", "event": "Roma - Lazio", "league": "Serie A",
+            "market": "1x2", "scope": "match", "period": "first_half",
+            "bookmakers": [{"key": "sisal", "playable_it": True, "country": "IT",
+                "last_update": "2026-12-14T12:30:00Z", "outcomes": {"HOME": 1.9}}],
+        },
+    ]}
+
+    def fake_get(url, params, headers, timeout):
+        return httpx.Response(200, json=payload, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr("app.collectors.sisal_odds_feed.httpx.get", fake_get)
+    result = SisalOddsFeed(api_key="test-key").get_odds(markets="1x2", limit=10)
+
+    assert len(result["items"]) == 2
+    full_time = next(item for item in result["items"] if item["period"] == "full_time")
+    first_half = next(item for item in result["items"] if item["period"] == "first_half")
+    assert full_time["odds"] == 2.2
+    assert first_half["odds"] == 1.9
