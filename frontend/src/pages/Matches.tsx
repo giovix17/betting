@@ -22,9 +22,6 @@ const formatDay = (value?: string) => value
 const formatKickoff = (value?: string) => value
   ? new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit', timeZone: ITALY_TZ }).format(new Date(value))
   : 'Orario n/d';
-const formatUpdated = (value?: string) => value
-  ? new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit', timeZone: ITALY_TZ }).format(new Date(value))
-  : 'Aggiornamento n/d';
 const statusLabel = (status?: string) => {
   const key = (status ?? '').toUpperCase();
   if (['FINISHED', 'AWARDED'].includes(key)) return 'Terminata';
@@ -38,14 +35,14 @@ const exportMatchesCsv = (matches: MatchItem[]) => {
   const columns = ['data_ora_italiana', 'competizione', 'squadra_casa', 'squadra_trasferta', 'stato', 'giornata'];
   const escapeCsv = (value: unknown) => {
     const raw = String(value ?? '');
-    const safe = ['=', '+', '-', '@', '\\t', '\\r'].includes(raw.charAt(0)) ? "'" + raw : raw;
+    const safe = ['=', '+', '-', '@', '\t', '\r'].includes(raw.charAt(0)) ? "'" + raw : raw;
     return `"${safe.replace(/"/g, '""')}"`;
   };
   const rows = matches.map(match => [
     match.kickoff ? new Date(match.kickoff).toLocaleString('it-IT', { timeZone: ITALY_TZ }) : '',
     match.competition ?? '', match.home_team, match.away_team, statusLabel(match.status), match.matchday ?? '',
   ].map(escapeCsv).join(';'));
-  const csv = '\\uFEFF' + [columns.map(escapeCsv).join(';'), ...rows].join('\\r\\n');
+  const csv = '\uFEFF' + [columns.map(escapeCsv).join(';'), ...rows].join('\r\n');
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
   const link = document.createElement('a');
   link.href = url;
@@ -178,7 +175,6 @@ const Matches = () => {
         {loadingMatches && !matches.length && <div className="rounded-xl border border-slate-800 p-8 text-center text-sm text-slate-400">Caricamento calendario reale…</div>}
         {!loadingMatches && !calendarError && !visibleMatches.length && <div className="rounded-xl border border-dashed border-slate-700 p-8 text-center"><div className="text-base font-semibold text-white">Nessuna partita trovata nel periodo</div><p className="mt-2 text-sm text-slate-400">La fonte gratuita potrebbe non coprire tutte le competizioni o non avere ancora il calendario aggiornato. Prova ad ampliare il periodo o controlla la copertura della chiave.</p>{calendarMeta.diagnostics && <p className="mt-3 text-xs text-slate-500">Richiesti {calendarMeta.diagnostics.competitions_requested?.join(', ')} · ricevuti {calendarMeta.diagnostics.upstream_match_count ?? 0} · validi {calendarMeta.diagnostics.normalized_match_count ?? 0}</p>}</div>}
         {visibleMatches.map(match => {
-          const kickoff = match.kickoff ? new Date(match.kickoff) : null;
           return <article key={match.id} className="rounded-2xl border border-slate-800 bg-[#0b1220] p-4 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
               <div className="flex flex-wrap items-center gap-2"><span className="rounded-md bg-slate-800 px-2 py-1 text-xs font-medium text-slate-300">{match.competition ?? 'Competizione n/d'}</span>{match.matchday ? <span className="text-xs text-slate-500">Giornata {match.matchday}</span> : null}<span className="text-xs text-slate-500">{statusLabel(match.status)}</span></div>
