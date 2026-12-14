@@ -287,7 +287,7 @@ const Matches = () => {
       <div>
         <p className="text-xs font-semibold uppercase tracking-[0.2em] text-cyan-400">Live football workspace</p>
         <h1 className="mt-2 text-3xl font-bold tracking-tight text-white">Centro Partite</h1>
-        <p className="mt-2 max-w-3xl text-sm text-slate-400">Calendario ordinato, orari italiani e migliori quote osservate per ogni incontro. Nessun dato viene inventato.</p>
+        <p className="mt-2 max-w-3xl text-sm text-slate-400">Calendario delle cinque leghe principali, ordinato per orario. Apri una partita per consultare il dossier; i prezzi osservati sono raccolti nel Centro Quote.</p>
       </div>
       <div className="flex flex-wrap gap-2">
         <button className="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-200 hover:bg-slate-800" onClick={() => void loadCalendar()} disabled={loadingMatches}>{loadingMatches ? 'Carico calendario…' : 'Aggiorna partite'}</button>
@@ -309,13 +309,18 @@ const Matches = () => {
     <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-4 sm:p-5">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div><h2 className="text-lg font-semibold text-white">Programma delle partite</h2><p className="mt-1 text-xs text-slate-500">Fuso orario: Europe/Rome · ordinamento per calcio d'inizio</p></div>
-        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
-          <label className="text-xs text-slate-400">Orizzonte<select className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" value={days} onChange={event => setDays(Number(event.target.value))}><option value={3}>Prossimi 3 giorni</option><option value={7}>Prossimi 7 giorni</option><option value={14}>Prossimi 14 giorni</option></select></label>
-          <label className="text-xs text-slate-400">Competizione<select className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" value={competition} onChange={event => setCompetition(event.target.value)}><option value="ALL">Tutte</option>{competitions.map(value => <option key={value} value={value}>{value}</option>)}</select></label>
+        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+          <label className="text-xs text-slate-400">Periodo<select className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" value={days} onChange={event => setDays(Number(event.target.value))}><option value={3}>Prossimi 3 giorni</option><option value={7}>Prossimi 7 giorni</option><option value={14}>Prossimi 14 giorni</option></select></label>
+          <label className="text-xs text-slate-400">Campionato<select className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" value={competition} onChange={event => setCompetition(event.target.value)}><option value="ALL">Tutti i campionati</option>{competitions.map(value => <option key={value} value={value}>{value}</option>)}</select></label>
           <label className="text-xs text-slate-400">Cerca squadra<input className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-600" value={search} onChange={event => setSearch(event.target.value)} placeholder="Es. Inter, Roma…" /></label>
-          <label className="text-xs text-slate-400">Stato partita<select className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" value={statusFilter} onChange={event => setStatusFilter(event.target.value)}><option value="ALL">Tutti gli stati</option><option value="UPCOMING">Programmate</option><option value="LIVE">In corso</option><option value="FINISHED">Terminate</option><option value="POSTPONED">Rinviate / annullate</option></select></label>
-          <label className="text-xs text-slate-400">Copertura quote<select className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" value={quoteFilter} onChange={event => setQuoteFilter(event.target.value)}><option value="ALL">Tutte le partite</option><option value="WITH_QUOTES">Con almeno una quota</option><option value="COMPLETE_1X2">Mercato 1X2 completo</option><option value="WITHOUT_QUOTES">Senza quote abbinate</option></select></label>
         </div>
+        <details className="mt-3 rounded-xl border border-slate-800 bg-slate-950/40 p-3">
+          <summary className="cursor-pointer text-xs font-semibold text-slate-300">Filtri avanzati · stato e copertura quote</summary>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <label className="text-xs text-slate-400">Stato partita<select className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" value={statusFilter} onChange={event => setStatusFilter(event.target.value)}><option value="ALL">Tutti gli stati</option><option value="UPCOMING">Programmate</option><option value="LIVE">In corso</option><option value="FINISHED">Terminate</option><option value="POSTPONED">Rinviate / annullate</option></select></label>
+            <label className="text-xs text-slate-400">Copertura quote<select className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" value={quoteFilter} onChange={event => setQuoteFilter(event.target.value)}><option value="ALL">Tutte le partite</option><option value="WITH_QUOTES">Con almeno una quota</option><option value="COMPLETE_1X2">Mercato 1X2 completo</option><option value="WITHOUT_QUOTES">Senza quote abbinate</option></select></label>
+          </div>
+        </details>
       </div>
 
       <div className="mt-4 space-y-3">
@@ -335,9 +340,10 @@ const Matches = () => {
               <div className="text-center text-xs font-semibold uppercase tracking-widest text-slate-600">{match.status?.toLowerCase() === 'finished' && match.home_score != null ? <span className="text-xl tabular-nums text-white">{match.home_score} – {match.away_score ?? '—'}</span> : 'VS'}</div>
               <div className="text-lg font-semibold text-white">{match.away_team}</div>
             </div>
-            <div className="mb-2 flex items-center justify-between gap-2"><h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">Quote Sisal 1X2 osservate</h3><span className="text-[11px] text-slate-600">Solo quote Sisal, giocabili in Italia e aggiornate · {quotes.HOME || quotes.DRAW || quotes.AWAY ? 'prezzi verificati dal feed' : 'nessun prezzo abbinato'}</span></div>
-            <div className="grid grid-cols-3 gap-2"><QuoteCell label="1 · Casa" quote={quotes.HOME}/><QuoteCell label="X · Pareggio" quote={quotes.DRAW}/><QuoteCell label="2 · Trasferta" quote={quotes.AWAY}/></div>
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500"><span>Fonte calendario: football-data.org</span><span>{quotes.HOME || quotes.DRAW || quotes.AWAY ? 'Fonte quote: aggregatore ODSS · Sisal' : 'Quote non disponibili o non abbinabili con certezza'}</span></div>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-3 text-[11px] text-slate-500">
+              <span>{[quotes.HOME, quotes.DRAW, quotes.AWAY].filter(Boolean).length}/3 esiti 1X2 abbinati dal feed Sisal</span>
+              <span>Apri il dossier per forma, contesto e copertura informativa</span>
+            </div>
           </article>;
         })}
       </div>
@@ -345,7 +351,7 @@ const Matches = () => {
 
     <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-4 sm:p-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div><h2 className="text-lg font-semibold text-white">Classifiche e forma recente</h2><p className="mt-1 text-xs text-slate-500">Dati ufficiali della competizione dal piano gratuito football-data.org. Caricamento su richiesta, cache locale di sei ore.</p></div>
+        <div><h2 className="text-lg font-semibold text-white">Classifiche e forma · consultazione facoltativa</h2><p className="mt-1 text-xs text-slate-500">Dati ufficiali della competizione dal piano gratuito football-data.org. Caricamento su richiesta, cache locale di sei ore.</p></div>
         <div className="flex flex-wrap gap-2">
           <select aria-label="Competizione classifica" className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" value={standingsCode} onChange={event => { setStandingsCode(event.target.value); setStandings(null); }}><option value="">Seleziona competizione</option>{competitionEntries.map(item => <option key={item.code} value={item.code}>{item.name}</option>)}</select>
           <button onClick={() => void loadStandings()} disabled={!standingsCode || standingsLoading} className="rounded-lg bg-slate-700 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-600 disabled:opacity-50">{standingsLoading ? 'Caricamento…' : 'Carica classifica'}</button>
