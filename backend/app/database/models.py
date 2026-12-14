@@ -105,6 +105,7 @@ class OddsSnapshot(Base):
     bookmaker_country = Column(String(16))
     is_exchange = Column(Boolean, default=False, nullable=False)
     derived_from = Column(String(120), nullable=True)
+    suspension_known = Column(Boolean, default=False, nullable=False)
     playable_it = Column(Boolean, default=False, nullable=False)
     odds = Column(Float, nullable=False)
     last_update = Column(String, nullable=True)
