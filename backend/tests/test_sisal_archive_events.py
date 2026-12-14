@@ -41,7 +41,7 @@ def test_archive_event_selector_uses_only_upcoming_playable_top_five_sisal_rows(
         ])
         db.commit()
 
-        result = get_archived_sisal_events(db=db)
+        result = get_archived_sisal_events(league=None, limit=100, db=db)
         assert result["provider_calls"] == 0
         assert result["events_available"] == 1
         assert result["count"] == 1
