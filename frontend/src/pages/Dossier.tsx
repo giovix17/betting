@@ -217,6 +217,16 @@ const Dossier = () => {
       return competitionOk && (!query || text.includes(query));
     }).sort((a,b) => new Date(a.kickoff ?? 0).getTime() - new Date(b.kickoff ?? 0).getTime());
   }, [matches, matchSearch, competitionFilter]);
+  useEffect(() => {
+    if (loadingMatches || !validRequestedMatchId || !matches.some(match => match.id === validRequestedMatchId)) return;
+    if (selectedId !== validRequestedMatchId) {
+      autoLoadAttempted.current = false;
+      setSelectedId(validRequestedMatchId);
+      setData(null);
+      setError('');
+    }
+  }, [loadingMatches, validRequestedMatchId, matches, selectedId]);
+
   const selected = useMemo(() => matches.find(match => match.id === selectedId), [matches, selectedId]);
   const coverageItems = useMemo(() => {
     if (!data?.coverage) return [];
