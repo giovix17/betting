@@ -223,7 +223,41 @@ def _attach_pitchapi_data(result: dict, match: Match, db: Session) -> dict:
     elif pitch_lineups.get("status") == "unavailable":
         warnings.append(pitch_lineups.get("note") or "PitchAPI non ha restituito le formazioni.")
     xg_data = data.get("xg_data") or {}
+    season_data = xg_data.pop("season_data", None) or {}
     result["xg_data"] = xg_data
+    # Reuse the same free league-results response for useful pre-match context.
+    # Never overwrite richer API-Football/football-data fields with a smaller sample.
+    if season_data:
+        if not coverage.get("team_statistics") and season_data.get("team_statistics"):
+            result["team_statistics"] = season_data["team_statistics"]
+            result["team_statistics_source"] = season_data.get("source")
+            coverage["team_statistics"] = any(
+                int((((season_data["team_statistics"].get(side) or {}).get("fixtures") or {}).get("played") or {}).get("total") or 0) > 0
+                for side in ("home", "away")
+            )
+        if not coverage.get("standings") and season_data.get("standings"):
+            result["standings"] = season_data["standings"]
+            result["standings_source"] = season_data.get("source")
+            coverage["standings"] = True
+        if not coverage.get("head_to_head") and season_data.get("head_to_head"):
+            result["head_to_head"] = season_data["head_to_head"]
+            result["head_to_head_source"] = season_data.get("source")
+            result["head_to_head_scope"] = "Solo incontri della stagione corrente nella stessa competizione"
+            coverage["head_to_head"] = True
+        current_form = result.setdefault("recent_form", {})
+        pitch_form_used = False
+        for side in ("home", "away"):
+            incoming = (season_data.get("recent_form") or {}).get(side) or {}
+            current = current_form.get(side) or {}
+            if incoming.get("available") and len(incoming.get("matches") or []) > len(current.get("matches") or []):
+                current_form[side] = incoming
+                pitch_form_used = True
+        if pitch_form_used:
+            result["recent_form_source"] = season_data.get("source")
+            coverage["recent_form"] = any(
+                bool((current_form.get(side) or {}).get("available"))
+                for side in ("home", "away")
+            )
     # Partial xG is useful if the actual sample size is shown per team.
     coverage["xg"] = xg_data.get("status") in {"available", "partial"} and any(
         int(((xg_data.get("teams") or {}).get(side) or {}).get("matches_available") or 0) > 0
