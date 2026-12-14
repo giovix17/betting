@@ -151,7 +151,7 @@ class SisalOddsFeed:
                     continue
                 playable_it = _as_bool(book.get("playable_it"))
                 country = str(book.get("country") or "").strip().upper()
-                if not playable_it or (country and country not in {"IT", "ITALY"}):
+                if not playable_it or country not in {"IT", "ITALY"}:
                     continue
                 # A derived quote is copied from another bookmaker, not a direct
                 # Sisal observation. Never label it as a Sisal price.
