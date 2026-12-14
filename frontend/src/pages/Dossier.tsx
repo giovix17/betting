@@ -380,7 +380,7 @@ const Dossier = () => {
           {[['Stadio', data.fixture?.venue], ['Città', data.fixture?.city], ['Arbitro', data.fixture?.referee], ['Stato provider', data.fixture?.status]].map(([label, value]) => <div key={label} className="rounded-lg border border-slate-800 bg-slate-950/60 p-3"><div className="text-[11px] text-slate-500">{label}</div><div className="mt-1 text-sm font-medium text-slate-200">{value || 'Non comunicato'}</div></div>)}
         </div>
       </section>
-      {(data.recent_form?.home?.available || data.recent_form?.away?.available) && <ComparativeAnalysis data={data} homeName={selected?.home_team ?? 'Casa'} awayName={selected?.away_team ?? 'Trasferta'}/ >}
+      {(data.recent_form?.home?.available || data.recent_form?.away?.available) && <ComparativeAnalysis data={data} homeName={selected?.home_team ?? 'Casa'} awayName={selected?.away_team ?? 'Trasferta'}/>}
       {!data.fallback?.active && <section className="panel space-y-3"><div><h2 className="section-title">Rendimento casa / trasferta</h2><p className="mt-1 text-xs text-slate-500">Confronto descrittivo: rendimento casalingo della squadra di casa e rendimento esterno della squadra ospite. Dati stagionali del provider, non previsioni.</p></div><div className="grid gap-3 lg:grid-cols-2"><VenueSplitGrid title={selected?.home_team ?? 'Squadra di casa'} data={data.team_statistics?.home} venue="home"/><VenueSplitGrid title={selected?.away_team ?? 'Squadra ospite'} data={data.team_statistics?.away} venue="away"/></div></section>}
       <details className="panel">
         <summary className="cursor-pointer list-none font-semibold text-white">Approfondisci · Statistiche stagionali</summary>
