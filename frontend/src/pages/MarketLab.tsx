@@ -73,6 +73,19 @@ const MarketLab = () => {
     [data.markets],
   );
   const visible = useMemo(() => (data.markets ?? []).filter(row => {
+    const selections = row.selections;
+    const complete = Boolean(row.event_id && row.event)
+      && Number.isFinite(Number(row.average_overround))
+      && Number.isFinite(Number(row.minimum_overround))
+      && Number.isFinite(Number(row.maximum_overround))
+      && selections
+      && (['HOME', 'DRAW', 'AWAY'] as const).every(key =>
+        Number.isFinite(Number(selections[key]?.best_odds)) && Number(selections[key]?.best_odds) > 1
+        && Number.isFinite(Number(selections[key]?.mean_fair_probability))
+        && Number(selections[key]?.mean_fair_probability) >= 0
+        && Number(selections[key]?.mean_fair_probability) <= 1
+      );
+    if (!complete) return false;
     const searchable = `${row.event} ${row.league ?? ''} ${row.event_id}`.toLowerCase();
     return searchable.includes(query.toLowerCase())
       && (league === 'ALL' || row.league === league)
