@@ -349,23 +349,20 @@ const Dossier = () => {
         <div><h2 className="section-title">Riepilogo rapido</h2><p className="mt-1 text-xs leading-5 text-slate-500">Prima di leggere i dettagli: la disponibilità delle informazioni non equivale a una previsione. Dati assenti non significano assenza di problemi o rosa completa.</p></div>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <div className="panel"><div className="text-xs text-slate-500">Competizione</div><div className="mt-2 font-semibold text-white">{data.fixture?.league ?? 'n/d'}</div><div className="text-xs text-slate-500">Stagione {data.fixture?.season ?? 'n/d'}</div></div>
-        <div className="panel"><div className="text-xs text-slate-500">Precedenti trovati</div><div className="mt-2 text-2xl font-bold text-white">{data.fallback?.active ? 'n/d' : data.head_to_head?.length ?? 0}</div><div className="text-xs text-slate-500">Ultimi incontri diretti restituiti</div></div>
+        <div className="panel"><div className="text-xs text-slate-500">Precedenti trovati</div><div className="mt-2 text-2xl font-bold text-white">{data.head_to_head?.length ?? 0}</div><div className="text-xs text-slate-500">Ultimi incontri diretti restituiti</div></div>
         <div className="panel"><div className="text-xs text-slate-500">Indisponibili / dubbi</div><div className="mt-2 text-lg font-bold text-white">{data.injuries?.status === "reported" ? `${data.injuries.count ?? 0} segnalazioni` : data.injuries?.status === "no_records_returned" ? "Nessun dato restituito" : "Non disponibile"}</div><div className="text-xs text-slate-500">Non equivale a rosa completa</div></div>
-        <div className="panel"><div className="text-xs text-slate-500">Formazioni pubblicate</div><div className="mt-2 text-2xl font-bold text-white">{data.lineups?.status === 'available' ? 'Entrambe' : data.lineups?.status === 'partial' ? 'Parziali' : 'Non disponibili'}</div><div className="text-xs text-slate-500">Non sono probabili formazioni</div></div>
+        <div className="panel"><div className="text-xs text-slate-500">Formazioni pubblicate</div><div className="mt-2 text-2xl font-bold text-white">{data.lineups?.status === 'available' ? 'Confermate' : data.lineups?.status === 'predicted' ? 'Previste' : data.lineups?.status === 'mixed' ? 'Miste' : data.lineups?.status === 'partial' ? 'Parziale' : 'Non disponibili'}</div><div className="text-xs text-slate-500">Non sono probabili formazioni</div></div>
       </div></section>
 
       <section className="panel space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div><p className="eyebrow">Qualità informativa</p><h2 className="section-title mt-1">Copertura del dossier</h2><p className="mt-1 text-xs text-slate-500">Misura quanti blocchi informativi sono stati restituiti dal provider, non la probabilità che un esito si verifichi.</p></div>
-          <div className="text-right"><div className="text-2xl font-bold tabular-nums text-white">{coveragePercent}%</div><div className="text-xs text-slate-500">{coverageCount}/{coverageItems.length} sezioni disponibili</div></div>
+          <div className="text-right"><div className="text-2xl font-bold tabular-nums text-white">{coverageCount}/{coverageItems.length}</div><div className="text-xs text-slate-500">sezioni con dati reali</div></div>
         </div>
-        <div className="h-2 overflow-hidden rounded-full bg-slate-800"><div className="h-full rounded-full bg-cyan-500 transition-all" style={{ width: `${coveragePercent}%` }} /></div>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {coverageItems.map(item => <div key={item.key} className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2.5"><span className="text-xs text-slate-300">{item.label}</span><span className={`text-[11px] font-semibold ${item.available ? 'text-emerald-300' : 'text-amber-300'}`}>{item.available ? 'Disponibile' : 'Assente'}</span></div>)}
+          {coverageItems.map(item => <div key={item.key} className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2.5"><span className="text-xs text-slate-300">{item.label}</span><span className={`text-[11px] font-semibold ${item.available ? 'text-emerald-300' : 'text-amber-300'}`}>{item.available ? 'Presente' : 'Non disponibile'}</span></div>)}
         </div>
-        <div className="rounded-lg border border-slate-800 bg-slate-950/50 p-3 text-xs leading-5 text-slate-400">
-          <strong className="text-slate-200">Come leggere il dato:</strong> una sezione assente non viene stimata. “Indisponibili” assente non significa rosa completa; formazioni assenti non sono sostituite da probabili formazioni inventate. xG non è attualmente fornito da questa integrazione.
-        </div>
+        <p className="text-[11px] text-slate-500">Le sezioni non presenti vengono escluse dall’analisi: non sono stimate né considerate valori pari a zero.</p>
         {(data.coverage?.warnings ?? []).length > 0 && <details className="rounded-lg border border-amber-900/50 bg-amber-950/10 p-3"><summary className="cursor-pointer text-xs font-semibold text-amber-300">Dettagli sulle sezioni mancanti ({data.coverage!.warnings!.length})</summary><ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-amber-200">{data.coverage!.warnings!.map((warning:string,index:number) => <li key={index}>{warning}</li>)}</ul></details>}
         <p className="text-[11px] text-slate-500">Fonte: {data.source ?? 'n/d'} · {data.cache_hit ? 'Risposta da cache' : 'Risposta appena acquisita'} · aggiornato {dateTime(data.fetched_at)}.</p>
       </section>
