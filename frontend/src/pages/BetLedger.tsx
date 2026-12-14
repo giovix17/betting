@@ -28,11 +28,13 @@ const BetLedger = () => {
   const [archivedEvents, setArchivedEvents] = useState<any[]>([]);
   const [analytics, setAnalytics] = useState<any>(null);
   const [busy, setBusy] = useState(false);
+  const [loadingLedger, setLoadingLedger] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [partialWarnings, setPartialWarnings] = useState<string[]>([]);
 
   const refresh = useCallback(async () => {
+    setLoadingLedger(true);
     const results = await Promise.allSettled([
       getBetLedger(undefined, 200),
       getBetLedgerAnalytics(),
@@ -51,6 +53,7 @@ const BetLedger = () => {
       }
     });
     setPartialWarnings(failures);
+    setLoadingLedger(false);
   }, []);
 
   useEffect(() => { void refresh(); }, [refresh]);
@@ -175,7 +178,9 @@ const BetLedger = () => {
 
     <section className="panel space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="section-title">Storico puntate</h2><button className="btn-secondary" disabled={busy} onClick={()=>refresh().catch(()=>setError('Aggiornamento non riuscito.'))}>Aggiorna</button></div>
-      {!items.length ? <div className="empty-state">Nessuna puntata registrata. Inserisci una giocata reale per iniziare a costruire uno storico personale.</div> :
+      {loadingLedger ? <div className="empty-state">Caricamento dello storico delle giocate…</div>
+        : partialWarnings.some(message => message.startsWith('storico delle giocate')) ? <div className="empty-state">Storico non disponibile in questo momento. I dati precedenti, se presenti, restano conservati; riprova ad aggiornare.</div>
+        : !items.length ? <div className="empty-state">Nessuna puntata registrata. Inserisci una giocata reale per iniziare a costruire uno storico personale.</div> :
         <div className="space-y-3">{items.map((bet:any)=><article key={bet.id} className="rounded-xl border border-slate-800 bg-slate-950/40 p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div><div className="font-semibold text-slate-100">{bet.event}</div><div className="mt-1 text-xs text-slate-500">{bet.league || 'Campionato non indicato'} · {bet.market} · {bet.selection} · Sisal</div></div>
