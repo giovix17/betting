@@ -1,4 +1,5 @@
 import React, { FormEvent, useEffect, useState } from 'react';
+import HistoricalCoverage from '../components/HistoricalCoverage';
 import {
   getHistoricalSummary,
   importHistoricalCsv,
@@ -268,6 +269,8 @@ const Historical = () => {
           a quello utilizzato per l'addestramento.
         </p>
       </header>
+
+      <HistoricalCoverage />
 
       {error && <div role="alert" className="rounded-lg border border-red-800 bg-red-950/40 p-3 text-sm text-red-200">{error}</div>}
       {notice && <div role="status" className="rounded-lg border border-cyan-900 bg-cyan-950/30 p-3 text-sm text-cyan-200">{notice}</div>}
