@@ -11,6 +11,10 @@ def _quote(event_id, selection, updated_at, *, scope="match", period="full_time"
         line=None,
         bookmaker="sisal",
         odds=2.0,
+        suspension_known=True,
+        bookmaker_country="IT",
+        playable_it=True,
+        is_stale=False,
         scope=scope,
         period=period,
         selection=selection,
@@ -88,3 +92,18 @@ def test_quote_fixture_matching_requires_ordered_teams_competition_and_kickoff()
     assert _quote_matches_fixture(quote, [wrong_league]) is False
     assert _quote_matches_fixture(quote, [wrong_time]) is False
     assert _quote_matches_fixture(quote, [finished]) is False
+
+
+
+def test_complete_market_rejects_unknown_suspension_status():
+    rows = [
+        SimpleNamespace(
+            event_id="unknown", market="1x2", line=None, bookmaker="sisal",
+            odds=2.0, suspension_known=False, bookmaker_country="IT",
+            playable_it=True, is_stale=False, derived_from=None,
+            scope="match", period="full_time", selection=selection,
+            last_update="2026-12-14T12:00:00Z",
+        )
+        for selection in ("HOME", "DRAW", "AWAY")
+    ]
+    assert _complete_sisal_market_count(rows) == 0
