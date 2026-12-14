@@ -159,7 +159,7 @@ const TodaysBestBets = () => {
     // Strict identity: records without provider event ID or kickoff are excluded.
     // Age is advanced locally from fetched_at, so a tab left open cannot keep displaying stale prices as fresh.
     const all = (board?.items || []).filter(item =>
-      Boolean(item.event_id?.trim()) && validTimestamp(item.commence_time) && new Date(item.commence_time).getTime() > clockNow && item.bookmaker?.toLowerCase() === 'sisal' && !item.derived_from &&
+      Boolean(item.event_id?.trim()) && validTimestamp(item.commence_time) && Date.parse(item.commence_time ?? '') > clockNow && item.bookmaker?.toLowerCase() === 'sisal' && !item.derived_from &&
       isTopFiveLeague(item.league) && item.playable_it === true && item.is_stale === false &&
       Boolean(item.bookmaker_country && ['IT', 'ITALY'].includes(item.bookmaker_country.toUpperCase())) &&
       (!item.scope || item.scope === 'match') && (!item.period || item.period === 'full_time') &&
@@ -229,7 +229,7 @@ const TodaysBestBets = () => {
   const invalidRange = (minValue !== null && (!Number.isFinite(minValue) || minValue < 1.01))
     || (maxValue !== null && (!Number.isFinite(maxValue) || maxValue < 1.01))
     || (minValue !== null && maxValue !== null && minValue > maxValue);
-  const rejectedRecords = (board?.items || []).filter(item => !item.event_id?.trim() || !validTimestamp(item.commence_time) || new Date(item.commence_time).getTime() <= clockNow || item.bookmaker?.toLowerCase() !== 'sisal' || Boolean(item.derived_from) || !isTopFiveLeague(item.league) || item.is_stale !== false || item.age_seconds === null || item.age_seconds === undefined || !Number.isFinite(Number(item.age_seconds)) || Number(item.age_seconds) < 0 || Number(item.age_seconds) + boardAgeSeconds > 900 || !boardFresh || item.playable_it !== true || (!item.bookmaker_country || !['IT', 'ITALY'].includes(item.bookmaker_country.toUpperCase()))).length;
+  const rejectedRecords = (board?.items || []).filter(item => !item.event_id?.trim() || !validTimestamp(item.commence_time) || Date.parse(item.commence_time ?? '') <= clockNow || item.bookmaker?.toLowerCase() !== 'sisal' || Boolean(item.derived_from) || !isTopFiveLeague(item.league) || item.is_stale !== false || item.age_seconds === null || item.age_seconds === undefined || !Number.isFinite(Number(item.age_seconds)) || Number(item.age_seconds) < 0 || Number(item.age_seconds) + boardAgeSeconds > 900 || !boardFresh || item.playable_it !== true || (!item.bookmaker_country || !['IT', 'ITALY'].includes(item.bookmaker_country.toUpperCase()))).length;
   const events = new Set(rows.map(item => eventKey(item))).size;
   const completeMarkets = new Set(rows.filter(item => item.fairProbability !== null).map(item => marketGroupKey(item))).size;
   const fmtPct = (value: number | null) => value === null ? 'Non calcolabile' : `${(value * 100).toFixed(1)}%`;
