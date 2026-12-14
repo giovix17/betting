@@ -95,7 +95,7 @@ const BetLedger = () => {
   };
 
   const money = (v: any) => v == null ? '—' : Number(v).toFixed(2) + ' €';
-  const pct = (v: any) => v == null ? '—' : Number(v).toFixed(2) + '%';
+  const pct = (v: any) => v == null || !Number.isFinite(Number(v)) ? '—' : Number(v).toFixed(2) + '%';
   const selectedArchivedEvent = archivedEvents.find(item => item.event_id === eventId);
   const selectArchivedEvent = (value: string) => {
     const item = archivedEvents.find(candidate => candidate.event_id === value);
@@ -140,7 +140,7 @@ const BetLedger = () => {
         ['Puntate chiuse', analytics?.bets_settled ?? '—'],
         ['Profitto netto', money(analytics?.net_profit)],
         ['ROI', pct(analytics?.roi_percent)],
-      ].map(([label, value]) => <div key={String(label)} className="metric-card"><span>{label}</span><strong>{value}</strong><small>{label === 'ROI' && analytics?.roi_confidence_interval_95 ? 'IC 95%: ' + Number(analytics.roi_confidence_interval_95.lower_percent).toFixed(2) + '% – ' + Number(analytics.roi_confidence_interval_95.upper_percent).toFixed(2) + '%' : label === 'ROI' ? 'IC 95% non disponibile: servono 30 eventi indipendenti' : 'Solo dati registrati e verificabili'}</small></div>)}
+      ].map(([label, value]) => <div key={String(label)} className="metric-card"><span>{label}</span><strong>{value}</strong><small>{label === 'ROI' && analytics?.roi_confidence_interval_95?.lower_percent != null && analytics?.roi_confidence_interval_95?.upper_percent != null && Number.isFinite(Number(analytics.roi_confidence_interval_95.lower_percent)) && Number.isFinite(Number(analytics.roi_confidence_interval_95.upper_percent)) ? 'IC 95%: ' + Number(analytics.roi_confidence_interval_95.lower_percent).toFixed(2) + '% – ' + Number(analytics.roi_confidence_interval_95.upper_percent).toFixed(2) + '%' : label === 'ROI' ? 'IC 95% non disponibile: servono 30 eventi indipendenti' : 'Solo dati registrati e verificabili'}</small></div>)}
     </section>
     <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       <div className="metric-card"><span>Stake regolato</span><strong>{money(analytics?.total_staked)}</strong></div>
