@@ -161,7 +161,7 @@ def test_sisal_feed_canonicalizes_total_outcomes_and_deduplicates(monkeypatch):
         "event_id": "event-total",
         "event": "Roma - Lazio",
         "league": "Serie A",
-        "market": "over_under",
+        "market": "ou",
         "bookmakers": [{
             "key": "sisal",
             "playable_it": True,
