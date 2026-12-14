@@ -29,6 +29,7 @@ type DataStatus = {
     odds_snapshots_marked_stale?: number;
     odds_snapshots_sisal_direct?: number;
     odds_snapshots_sisal_derived?: number;
+    odds_snapshots_sisal_unknown_country?: number;
     latest_odds_observation_at?: string | null;
     latest_match_kickoff_at?: string | null;
     odds_sources?: { source: string; records: number }[];
@@ -202,6 +203,7 @@ const Settings = () => {
           <div><div className="text-slate-500">Snapshot marcati obsoleti</div><div className="mt-1 font-medium text-slate-200">{stored.odds_snapshots_marked_stale ?? '—'}</div></div>
           <div><div className="text-slate-500">Quote Sisal dirette</div><div className="mt-1 font-medium text-slate-200">{stored.odds_snapshots_sisal_direct ?? '—'}</div></div>
           <div><div className="text-slate-500">Copie di altri bookmaker escluse</div><div className="mt-1 font-medium text-amber-300">{stored.odds_snapshots_sisal_derived ?? '—'}</div></div>
+          <div><div className="text-slate-500">Paese non verificato · escluse</div><div className="mt-1 font-medium text-amber-300">{stored.odds_snapshots_sisal_unknown_country ?? '—'}</div></div>
           <div><div className="text-slate-500">Fonti degli snapshot</div>{(stored.odds_sources ?? []).length ? (stored.odds_sources ?? []).map(item => <div key={item.source} className="mt-1 flex justify-between gap-3 text-slate-300"><span>{item.source}</span><strong>{item.records}</strong></div>) : <div className="mt-1 text-slate-500">Nessuna fonte archiviata</div>}</div>
         </div>
       </div>
