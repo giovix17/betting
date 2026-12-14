@@ -239,7 +239,7 @@ class PitchAPIProvider:
                 'points': wins * 3 + draws, 'goals_for': gf, 'goals_against': ga,
                 'avg_goals_for': round(gf / count, 2) if count else None,
                 'avg_goals_against': round(ga / count, 2) if count else None,
-                'form': ''.join(row['result'] for row in rows),
+                'form': ''.join(row['result'] for row in reversed(rows)),
                 'over_15_pct': pct(sum(value >= 2 for value in totals)),
                 'over_25_pct': pct(sum(value >= 3 for value in totals)),
                 'over_35_pct': pct(sum(value >= 4 for value in totals)),
@@ -270,13 +270,13 @@ class PitchAPIProvider:
                 },
                 'clean_sheet': {'total': sum(row['goals_against'] == 0 for row in rows)},
                 'failed_to_score': {'total': sum(row['goals_for'] == 0 for row in rows)},
-                'form': ''.join(row['result'] for row in rows[:5]),
+                'form': ''.join(row['result'] for row in reversed(rows[:5])),
             }
 
         standings = []
         for row in table.values():
             item = {key: value for key, value in row.items() if key != '_form'}
-            item['form'] = ''.join(row['_form'][:5])
+            item['form'] = ''.join(reversed(row['_form'][:5]))
             item['goal_difference'] = row['goals_for'] - row['goals_against']
             standings.append(item)
         standings.sort(key=lambda row: (-row['points'], -row['goal_difference'], -row['goals_for'], str(row['team'] or '')))
