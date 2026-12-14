@@ -1,4 +1,5 @@
-"""Read-only historical coverage and per-league model calibration diagnostics."""\nimport json
+"""Read-only historical coverage and per-league model calibration diagnostics."""
+import json
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 from fastapi import APIRouter, Depends
@@ -70,6 +71,16 @@ def top_five_historical_coverage(db: Session = Depends(get_db)):
         "source_policy": "Observed completed results only; no missing matches are estimated or synthesized.",
     }
 
+
+def _model_converged(model_json: str | None):
+    if not model_json:
+        return None
+    try:
+        payload = json.loads(model_json)
+        return payload.get("converged") if isinstance(payload, dict) else None
+    except (TypeError, ValueError):
+        return None
+
 @router.get("/calibration")
 def top_five_model_calibration(db: Session = Depends(get_db)):
     """Expose the latest chronological validation per league; never enable betting."""
@@ -133,7 +144,7 @@ def top_five_model_calibration(db: Session = Depends(get_db)):
                 "trained_at": model.trained_at.isoformat() if model.trained_at else None,
                 "matches_used": model.matches_used,
                 "status": model.model_status,
-                "converged": json.loads(model.model_json).get("converged") if model.model_json else None,
+                "converged": _model_converged(model.model_json),
             } if model else None,
             "interpretation": (
                 "Metriche di validazione cronologica disponibili; uso di ricerca, non autorizzazione al betting."
