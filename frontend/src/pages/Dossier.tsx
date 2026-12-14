@@ -19,6 +19,8 @@ type Dossier = {
   notice?: string;
   fallback?: { active?: boolean; provider?: string; reason?: string; coverage?: string };
   editorial_research?: { status?: string; items?: { title: string; publisher?: string; url: string; published_at?: string | null }[]; sources?: { name: string; topic?: string; url: string }[]; statistics_sources?: { name: string; url: string }[]; fetched_at?: string; warning?: string | null; note?: string };
+  pitchapi?: { configured?: boolean; active?: boolean; status?: string; warning?: string; note?: string; fetched_at?: string };
+  xg_data?: { source?: string; status?: string; note?: string; teams?: Record<string, { team?: string; matches_available?: number; sample_requested?: number; avg_xg_for?: number | null; avg_xg_against?: number | null; matches?: { date?: string; opponent?: string; venue?: string; xg_for?: number; xg_against?: number }[] }> };
 };
 
 const dateTime = (value?: string) => {
@@ -392,6 +394,26 @@ const Dossier = () => {
             <div className="text-sm font-semibold text-slate-200">{source.name} <span className="text-cyan-300">↗</span></div><div className="mt-1 text-xs text-slate-500">{source.topic}</div>
           </a>)}
         </div>
+        {data.xg_data?.teams && <div className="rounded-xl border border-cyan-900/50 bg-slate-950/60 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2"><div className="text-sm font-semibold text-slate-100">xG e xGA recenti · {data.xg_data.source ?? 'provider'}</div><span className="text-[11px] text-slate-500">Ultime partite concluse · non è una previsione</span></div>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            {(['home','away'] as const).map(side => {
+              const team = data.xg_data?.teams?.[side];
+              return <div key={side} className="rounded-lg border border-slate-800 p-3">
+                <div className="text-sm font-medium text-slate-200">{team?.team ?? (side === 'home' ? selected?.home_team : selected?.away_team)}</div>
+                <div className="mt-1 text-[11px] text-slate-500">Campione: {team?.matches_available ?? 0}/{team?.sample_requested ?? 5} partite</div>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <div><div className="text-[11px] text-slate-500">xG medio creato</div><div className="text-lg font-bold text-cyan-300">{team?.avg_xg_for == null ? '—' : team.avg_xg_for.toFixed(2)}</div></div>
+                  <div><div className="text-[11px] text-slate-500">xG medio concesso</div><div className="text-lg font-bold text-slate-200">{team?.avg_xg_against == null ? '—' : team.avg_xg_against.toFixed(2)}</div></div>
+                </div>
+                {(team?.matches ?? []).length > 0 && <details className="mt-2"><summary className="cursor-pointer text-xs text-cyan-300">Partite del campione</summary><div className="mt-2 space-y-1">{team!.matches!.map((match,index) => <div key={index} className="flex items-center justify-between gap-2 border-b border-slate-800 py-1 text-xs"><span className="truncate text-slate-400">{match.date ? new Date(match.date).toLocaleDateString('it-IT') : '—'} · {match.opponent ?? 'Avversario n/d'}</span><span className="shrink-0 text-slate-200">{match.xg_for?.toFixed(2) ?? '—'} / {match.xg_against?.toFixed(2) ?? '—'}</span></div>)}</div></details>}
+              </div>;
+            })}
+          </div>
+          <p className="mt-2 text-[11px] text-slate-500">{data.xg_data.note}</p>
+        </div>}
+        {data.pitchapi?.status === 'not_configured' && <div className="rounded-lg border border-amber-900/50 bg-amber-950/20 p-3 text-xs text-amber-200">Per attivare xG e formazioni probabili gratuite, configura PITCHAPI_API_KEY nel backend Render. <a className="underline" href="https://pitchapi.dev/free-football-api" target="_blank" rel="noreferrer">Ottieni la chiave gratuita</a> (senza carta di credito).</div>}
+        {data.pitchapi?.warning && <p className="text-xs text-amber-300">{data.pitchapi.warning}</p>}
         <div className="border-t border-slate-800 pt-3">
           <div className="text-xs font-semibold text-slate-300">Esplora xG e statistiche avanzate</div>
           <div className="mt-2 flex flex-wrap gap-2">{(data.editorial_research?.statistics_sources ?? []).map(source => <a key={source.name} href={source.url} target="_blank" rel="noreferrer" className="rounded-md border border-slate-700 px-3 py-2 text-xs text-cyan-300 hover:bg-slate-900">{source.name} ↗</a>)}</div>
@@ -453,8 +475,8 @@ const Dossier = () => {
       </details>
 
       <details className="panel">
-        <summary className="cursor-pointer list-none font-semibold text-white">Approfondisci · Formazioni ufficiali</summary>
-        <div className="mt-4"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="section-title">Formazioni e moduli</h2><span className="text-xs text-slate-500">{data.lineups?.status === 'available' ? 'Pubblicate per entrambe' : data.lineups?.status === 'partial' ? 'Disponibili per una squadra' : data.lineups?.status === 'unavailable' ? 'Fonte non disponibile' : 'Non restituite dal provider'}</span></div><p className="mt-2 text-xs text-slate-500">{data.lineups?.note}</p><div className="mt-3 grid gap-3 lg:grid-cols-2">{Object.values(data.lineups?.teams ?? {}).map((team:any,index:number) => <div key={index} className="rounded-xl border border-slate-800 bg-slate-950/60 p-4"><div className="flex justify-between gap-2"><strong className="text-white">{team.team}</strong><span className="text-cyan-300">{team.formation ?? 'Modulo n/d'}</span></div><div className="mt-1 text-xs text-slate-500">Allenatore: {team.coach ?? 'n/d'}</div><div className="mt-3 grid grid-cols-2 gap-2">{(team.startXI ?? []).map((p:any,i:number) => <div key={i} className="rounded bg-slate-900 px-2 py-1 text-xs text-slate-300">{p.number ?? ''} {p.name ?? 'n/d'} <span className="text-slate-500">{p.position ?? ''}</span></div>)}</div></div>)}</div></div>
+        <summary className="cursor-pointer list-none font-semibold text-white">Approfondisci · Formazioni probabili e ufficiali</summary>
+        <div className="mt-4"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="section-title">Formazioni e moduli</h2><span className="text-xs text-slate-500">{data.lineups?.status === 'available' ? 'Ufficiali per entrambe' : data.lineups?.status === 'predicted' ? 'Probabili · da confermare' : data.lineups?.status === 'mixed' ? 'Una ufficiale · una probabile' : data.lineups?.status === 'partial' ? 'Disponibili per una squadra' : data.lineups?.status === 'unavailable' ? 'Fonte non disponibile' : 'Non restituite dal provider'}</span></div><p className="mt-2 text-xs text-slate-500">{data.lineups?.note}</p><div className="mt-3 grid gap-3 lg:grid-cols-2">{Object.values(data.lineups?.teams ?? {}).map((team:any,index:number) => <div key={index} className="rounded-xl border border-slate-800 bg-slate-950/60 p-4"><div className="flex justify-between gap-2"><strong className="text-white">{team.team}</strong><div className="flex items-center gap-2"><span className="text-cyan-300">{team.formation ?? 'Modulo n/d'}</span>{typeof team.confirmed === 'boolean' && <span className="pill-neutral">{team.confirmed ? 'Ufficiale' : 'Probabile'}</span>}</div></div><div className="mt-1 text-xs text-slate-500">Allenatore: {team.coach ?? 'n/d'}</div><div className="mt-3 grid grid-cols-2 gap-2">{(team.startXI ?? []).map((p:any,i:number) => <div key={i} className="rounded bg-slate-900 px-2 py-1 text-xs text-slate-300">{p.number ?? ''} {p.name ?? 'n/d'} <span className="text-slate-500">{p.position ?? ''}</span></div>)}</div></div>)}</div></div>
       </details>
 
       <details className="panel">

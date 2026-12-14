@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.collectors.api_football_provider import ApiFootballAccountSuspended, ApiFootballInvalidKey, ApiFootballProvider
 from app.collectors.dossier_fallback import build_partial_dossier, competition_code
 from app.collectors.editorial_research import build_editorial_research
+from app.collectors.pitchapi_provider import PitchAPIError, PitchAPIProvider
 from app.collectors.football_data_provider import FootballDataProvider
 from app.config import settings
 from app.database.db import get_db
@@ -132,9 +133,62 @@ def _attach_editorial_research(result: dict, match: Match) -> dict:
     return result
 
 
+def _attach_pitchapi_data(result: dict, match: Match) -> dict:
+    """Enrich the dossier with free-tier xG and lineup data when a key is configured."""
+    if not settings.PITCHAPI_API_KEY:
+        result["pitchapi"] = {"configured": False, "active": False, "status": "not_configured",
+                              "note": "PitchAPI non configurato. La chiave gratuita abilita xG recenti e formazioni previste/confermate."}
+        return result
+    provider_match = {"kickoff": match.kickoff.isoformat() if match.kickoff else None,
+                      "home_team": match.home_team, "away_team": match.away_team,
+                      "competition": match.competition}
+    try:
+        data = PitchAPIProvider(settings.PITCHAPI_API_KEY).get_dossier(provider_match)
+    except (PitchAPIError, httpx.HTTPError, ValueError) as exc:
+        warning = f"PitchAPI non disponibile: {str(exc)[:240]}"
+        result["pitchapi"] = {"configured": True, "active": False, "status": "error", "warning": warning}
+        result.setdefault("coverage", {}).setdefault("warnings", []).append(warning)
+        return result
+    result["pitchapi"] = {"configured": True, "active": True, "status": "available",
+                          "provider": data.get("provider"), "match_id": data.get("match_id"),
+                          "fetched_at": data.get("fetched_at")}
+    coverage = result.setdefault("coverage", {})
+    warnings = coverage.setdefault("warnings", [])
+    pitch_lineups = data.get("lineups") or {}
+    existing_lineups = result.get("lineups") or {}
+    if pitch_lineups.get("status") in {"available", "predicted", "mixed", "partial"} and existing_lineups.get("status") != "available":
+        result["lineups"] = pitch_lineups
+        coverage["lineups"] = pitch_lineups.get("status") in {"available", "predicted", "mixed"}
+    elif pitch_lineups.get("status") == "unavailable":
+        warnings.append(pitch_lineups.get("note") or "PitchAPI non ha restituito le formazioni.")
+    xg_data = data.get("xg_data") or {}
+    result["xg_data"] = xg_data
+    coverage["xg"] = xg_data.get("status") == "available"
+    if xg_data.get("status") != "available":
+        warnings.append(xg_data.get("note") or "Campione xG PitchAPI incompleto o non disponibile.")
+    return result
+
+
 def _fallback_dossier(match: Match, reason: str) -> dict:
     if not settings.FOOTBALL_DATA_API_KEY:
-        raise HTTPException(status_code=503, detail=f"API-Football non disponibile ({reason}). Configura FOOTBALL_DATA_API_KEY per ottenere il fallback gratuito di classifica e forma sintetica.")
+        if settings.PITCHAPI_API_KEY:
+            match_payload = {"id": match.id, "competition": match.competition,
+                             "kickoff": match.kickoff.isoformat() if match.kickoff else None,
+                             "home_team": match.home_team, "away_team": match.away_team, "status": match.status}
+            result = build_partial_dossier(match_payload,
+                {"table": [], "competition": match.competition, "season": None},
+                fallback_reason=reason, recent_results={"home": [], "away": []})
+            result["source"] = "PitchAPI + ricerca editoriale (dossier parziale)"
+            result["fallback"]["provider"] = "PitchAPI"
+            result["fallback"]["coverage"] = "lineups_and_recent_xg_when_covered"
+            result["lineups"]["note"] = "Formazioni previste o confermate tramite PitchAPI, quando disponibili per la partita."
+            result["injuries"]["note"] = "PitchAPI non fornisce un feed infortuni verificato: controlla le notizie editoriali collegate."
+            result["coverage"]["warnings"] = [
+                f"API-Football non disponibile: {reason}",
+                "FOOTBALL_DATA_API_KEY non configurata: classifica e forma risultati non disponibili."]
+            result["notice"] = "Dossier parziale: PitchAPI fornisce formazioni e xG recenti quando coperti; i dati mancanti non vengono stimati."
+            return result
+        raise HTTPException(status_code=503, detail=f"API-Football non disponibile ({reason}). Configura FOOTBALL_DATA_API_KEY oppure PITCHAPI_API_KEY per il dossier alternativo gratuito.")
     code = competition_code(match.competition)
     if not code:
         raise HTTPException(status_code=503, detail=f"API-Football non disponibile ({reason}). Il fallback football-data.org non riconosce la competizione {match.competition!r}.")
@@ -224,6 +278,7 @@ def get_pre_match_dossier(match_id: int, db: Session = Depends(get_db)):
     if not settings.API_FOOTBALL_KEY:
         result = _fallback_dossier(match, "API_FOOTBALL_KEY non configurata")
         _attach_editorial_research(result, match)
+        _attach_pitchapi_data(result, match)
         _store_dossier_cache(db, match, result)
         return {**result, "cache_hit": False}
 
@@ -233,6 +288,7 @@ def get_pre_match_dossier(match_id: int, db: Session = Depends(get_db)):
     if suspended:
         result = _fallback_dossier(match, suspension_reason or "Account API-Football sospeso")
         _attach_editorial_research(result, match)
+        _attach_pitchapi_data(result, match)
         _store_dossier_cache(db, match, result)
         return {**result, "cache_hit": False}
 
@@ -277,5 +333,6 @@ def get_pre_match_dossier(match_id: int, db: Session = Depends(get_db)):
         "home_team": match.home_team, "away_team": match.away_team, "status": match.status,
     }
     _attach_editorial_research(result, match)
+    _attach_pitchapi_data(result, match)
     _store_dossier_cache(db, match, result)
     return {**result, "cache_hit": False}

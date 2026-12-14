@@ -1,0 +1,113 @@
+from app.collectors.pitchapi_provider import PitchAPIProvider
+
+
+class FakeResponse:
+    def __init__(self, data):
+        self._data = {"data": data}
+        self.status_code = 200
+    def raise_for_status(self):
+        return None
+    def json(self):
+        return self._data
+
+
+class FakeClient:
+    def __init__(self, **kwargs):
+        self.calls = []
+    def __enter__(self):
+        return self
+    def __exit__(self, *args):
+        return False
+    def get(self, url, params=None):
+        self.calls.append((url, params or {}))
+        if "/date/" in url:
+            day = url.rsplit("/", 1)[-1]
+            matches = []
+            if day == "2026-12-20":
+                matches = [{
+                    "id": "m_fixture1",
+                    "time_utc": "2026-12-20T19:45:00Z",
+                    "home_team": {"id": "t_inter", "name": "Inter"},
+                    "away_team": {"id": "t_juve", "name": "Juventus"},
+                    "league": {"id": "l_seriea", "name": "Serie A"},
+                }]
+            return FakeResponse({"matches": matches})
+        if url.endswith("/matches/m_fixture1/lineups"):
+            return FakeResponse({
+                "match_id": "m_fixture1",
+                "home_team": {"id": "t_inter", "name": "Inter"},
+                "away_team": {"id": "t_juve", "name": "Juventus"},
+                "home": {"formation": "3-5-2", "confirmed": False, "lineup_type": "lastStarting11",
+                         "coach": {"name": "Coach H"}, "starters": [{"name": "Player H", "shirt_number": "9", "position_id": 4}],
+                         "subs": []},
+                "away": {"formation": "4-3-3", "confirmed": True, "coach": {"name": "Coach A"},
+                         "starters": [{"name": "Player A", "shirt_number": "10", "position_id": 4}], "subs": []},
+            })
+        if url.endswith("/leagues/l_seriea/matches"):
+            return FakeResponse({"matches": [
+                {"id": "m_recent_home", "time_utc": "2026-12-14T19:45:00Z",
+                 "home_team": {"id": "t_inter", "name": "Inter"}, "away_team": {"id": "t_torino", "name": "Torino"},
+                 "score_home": 2, "score_away": 0},
+                {"id": "m_recent_away", "time_utc": "2026-12-15T19:45:00Z",
+                 "home_team": {"id": "t_milan", "name": "Milan"}, "away_team": {"id": "t_juve", "name": "Juventus"},
+                 "score_home": 1, "score_away": 1},
+            ]})
+        if url.endswith("/matches/m_recent_home/shots"):
+            return FakeResponse({"match_id": "m_recent_home", "periods": [{"period": "1H", "shots": [
+                {"team_id": "t_inter", "expected_goals": 0.3},
+                {"team_id": "t_torino", "expected_goals": 0.2},
+            ]}]})
+        if url.endswith("/matches/m_recent_away/shots"):
+            return FakeResponse({"match_id": "m_recent_away", "periods": [{"period": "1H", "shots": [
+                {"team_id": "t_milan", "expected_goals": 0.1},
+                {"team_id": "t_juve", "expected_goals": 0.4},
+            ]}]})
+        raise AssertionError(f"Unexpected URL: {url}")
+
+
+def test_pitchapi_maps_predicted_and_confirmed_lineups_and_recent_xg():
+    provider = PitchAPIProvider("free-test-key", client_factory=FakeClient)
+    result = provider.get_dossier({
+        "kickoff": "2026-12-20T19:45:00Z",
+        "home_team": "Inter", "away_team": "Juventus", "competition": "SA",
+    })
+
+    assert result["provider"] == "PitchAPI"
+    assert result["match_id"] == "m_fixture1"
+    assert result["lineups"]["status"] == "mixed"
+    assert result["lineups"]["teams"]["home"]["confirmed"] is False
+    assert result["lineups"]["teams"]["away"]["confirmed"] is True
+    assert result["lineups"]["teams"]["home"]["startXI"][0]["name"] == "Player H"
+
+    home = result["xg_data"]["teams"]["home"]
+    away = result["xg_data"]["teams"]["away"]
+    assert result["xg_data"]["status"] == "available"
+    assert home["matches_available"] == 1
+    assert home["avg_xg_for"] == 0.3
+    assert home["avg_xg_against"] == 0.2
+    assert away["avg_xg_for"] == 0.4
+    assert away["avg_xg_against"] == 0.1
+
+
+def test_pitchapi_rejects_ambiguous_or_unmatched_fixtures():
+    class EmptyClient(FakeClient):
+        def get(self, url, params=None):
+            if "/date/" in url:
+                return FakeResponse({"matches": []})
+            raise AssertionError(url)
+
+    provider = PitchAPIProvider("free-test-key", client_factory=EmptyClient)
+    import pytest
+    from app.collectors.pitchapi_provider import PitchAPIError
+
+    with pytest.raises(PitchAPIError, match="non ha trovato"):
+        provider.get_dossier({
+            "kickoff": "2026-12-20T19:45:00Z",
+            "home_team": "Inter", "away_team": "Juventus", "competition": "SA",
+        })
+
+
+def test_pitchapi_requires_a_server_side_key():
+    import pytest
+    with pytest.raises(ValueError, match="key is required"):
+        PitchAPIProvider("")
