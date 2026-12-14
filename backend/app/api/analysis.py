@@ -15,6 +15,43 @@ from app.models.dixon_coles import predict_match_probabilities
 router = APIRouter()
 
 
+def _complete_sisal_market_count(rows) -> int:
+    """Count complete unique Sisal 1X2 markets; ignore duplicates and aliases safely."""
+    grouped = {}
+    for row in rows:
+        outcome = str(row.selection or "").strip().upper()
+        outcome = {"1": "HOME", "X": "DRAW", "2": "AWAY"}.get(outcome, outcome)
+        if outcome not in {"HOME", "DRAW", "AWAY"}:
+            continue
+        key = (row.event_id, row.market, row.line)
+        outcomes = grouped.setdefault(key, {})
+        outcomes[outcome] = outcomes.get(outcome, 0) + 1
+    return sum(
+        1 for outcomes in grouped.values()
+        if set(outcomes) == {"HOME", "DRAW", "AWAY"}
+        and all(outcomes[key] == 1 for key in ("HOME", "DRAW", "AWAY"))
+    )
+
+
+def _walk_forward_calibration_passes(validation: dict) -> bool:
+    """Require robust chronological folds and positive skill against a simple baseline."""
+    if not isinstance(validation, dict):
+        return False
+    metrics = validation.get("aggregate_metrics") or validation.get("metrics") or {}
+    folds = validation.get("folds_completed", 1 if validation.get("status") == "chronological_holdout_research" else 0)
+    evaluated = metrics.get("matches_evaluated", validation.get("test_matches_evaluated", 0))
+    brier_skill = metrics.get("brier_skill_vs_uniform")
+    log_loss = metrics.get("log_loss")
+    baseline = metrics.get("uniform_baseline_log_loss")
+    return (
+        isinstance(folds, int) and not isinstance(folds, bool) and folds >= 3
+        and isinstance(evaluated, int) and evaluated >= 100
+        and isinstance(brier_skill, (int, float)) and brier_skill > 0
+        and isinstance(log_loss, (int, float))
+        and isinstance(baseline, (int, float)) and log_loss < baseline
+    )
+
+
 @router.get("/value-scanner")
 def value_scanner(db: Session = Depends(get_db)):
     """Explain every scanner prerequisite using persisted evidence; never emit unvalidated signals."""
@@ -40,20 +77,7 @@ def value_scanner(db: Session = Depends(get_db)):
     # Sisal is the only supported bookmaker by design. Count complete 1X2
     # markets (one unique HOME/DRAW/AWAY triple), not isolated quote rows.
     fresh_quotes = len(fresh_rows)
-    grouped_quotes = {}
-    for row in fresh_rows:
-        outcome = str(row.selection or "").strip().upper()
-        outcome = {"1": "HOME", "X": "DRAW", "2": "AWAY"}.get(outcome, outcome)
-        if outcome not in {"HOME", "DRAW", "AWAY"}:
-            continue
-        key = (row.event_id, row.market, row.line)
-        grouped_quotes.setdefault(key, {}).setdefault(outcome, 0)
-        grouped_quotes[key][outcome] += 1
-    complete_sisal_markets = sum(
-        1 for outcomes in grouped_quotes.values()
-        if set(outcomes) == {"HOME", "DRAW", "AWAY"}
-        and all(outcomes[key] == 1 for key in ("HOME", "DRAW", "AWAY"))
-    )
+    complete_sisal_markets = _complete_sisal_market_count(fresh_rows)
     model_run = (
         db.query(HistoricalModelRun)
         .order_by(HistoricalModelRun.trained_at.desc(), HistoricalModelRun.id.desc())
@@ -103,28 +127,15 @@ def value_scanner(db: Session = Depends(get_db)):
     ]
     # Walk-forward runs persist both metrics and fold coverage. Require multiple
     # chronological folds and performance better than the uniform 1X2 baseline.
-    validation = {}
-    if latest_backtest:
-        try:
-            validation = json.loads(latest_backtest.metrics_json or "{}")
-        except (TypeError, ValueError):
-            validation = {}
-    aggregate = validation.get("aggregate_metrics") or validation.get("metrics") or {}
-    folds = validation.get("folds_completed", 1 if latest_backtest and latest_backtest.status == "chronological_holdout_research" else 0)
-    evaluated = latest_backtest.test_matches_evaluated if latest_backtest else 0
-    brier_skill = aggregate.get("brier_skill_vs_uniform")
-    log_loss = aggregate.get("log_loss")
-    baseline_log_loss = aggregate.get("uniform_baseline_log_loss")
+    try:
+        validation = json.loads(latest_backtest.metrics_json or "{}") if latest_backtest else {}
+    except (TypeError, ValueError):
+        validation = {}
     calibration_pass = (
         latest_backtest is not None
-        and latest_backtest.status in {"expanding_window_walk_forward_research", "chronological_holdout_research"}
-        and evaluated >= 100
-        and folds >= 3
-        and isinstance(brier_skill, (int, float))
-        and brier_skill > 0
-        and isinstance(log_loss, (int, float))
-        and isinstance(baseline_log_loss, (int, float))
-        and log_loss < baseline_log_loss
+        and latest_backtest.status == "expanding_window_walk_forward_research"
+        and latest_backtest.test_matches_evaluated >= 100
+        and _walk_forward_calibration_passes(validation)
     )
     checks.append({
         "id": "calibration",
