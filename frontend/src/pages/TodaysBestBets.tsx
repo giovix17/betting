@@ -314,7 +314,7 @@ const TodaysBestBets = () => {
             </div>}
           </div>
         </article>)}
-        {!rows.length && <div className="empty-state"><p className="text-base font-semibold text-slate-300">{board?.items?.length ? 'Nessuna quota corrisponde ai filtri' : 'Nessuna quota Sisal recente disponibile'}</p><p className="mt-2">{board?.items?.length ? 'Prova ad ampliare l’intervallo di quote, cambiare competizione o rimuovere il filtro sui mercati completi.' : 'Sincronizza il feed. Se non arrivano prezzi freschi e con il flag Italia, il sistema non inventa alternative.'}</p></div>}
+        {!rows.length && <div className="empty-state"><p className="text-base font-semibold text-slate-300">{board?.feed_complete_for_italy === false ? 'Feed italiano incompleto: quote escluse' : board?.items?.length ? 'Nessuna quota corrisponde ai filtri' : 'Nessuna quota Sisal recente disponibile'}</p><p className="mt-2">{board?.feed_complete_for_italy === false ? 'Attendi una risposta completa del provider: le osservazioni parziali non vengono archiviate né utilizzate nei confronti.' : board?.items?.length ? 'Prova ad ampliare l’intervallo di quote, cambiare competizione o rimuovere il filtro sui mercati completi.' : 'Sincronizza il feed. Se non arrivano prezzi freschi e con il flag Italia, il sistema non inventa alternative.'}</p></div>}
       </div>
     </section>
     <section className="grid gap-4 lg:grid-cols-2">
