@@ -8,6 +8,7 @@ import {
   syncOpenFootballSerieAArchive,
   syncOpenFootballTopFiveArchive,
   prepareSerieAResearchEngine,
+  prepareTopFiveResearchModels,
   runHistoricalBacktest,
   getOddsAnalytics,
 } from '../services/api';
@@ -75,6 +76,7 @@ const Historical = () => {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [engineResult, setEngineResult] = useState<any>(null);
+  const [topFiveResult, setTopFiveResult] = useState<any>(null);
   const [performance, setPerformance] = useState<PerformanceAnalytics | null>(null);
   const [performanceError, setPerformanceError] = useState('');
 
@@ -219,6 +221,16 @@ const Historical = () => {
     }
   };
 
+  const handlePrepareTopFive = async () => {
+    setBusy(true); setError(''); setNotice(''); setTopFiveResult(null);
+    try {
+      const response = await prepareTopFiveResearchModels(250);
+      setTopFiveResult(response.data);
+      setNotice('Preparazione dei cinque modelli completata. Controlla separatamente i campionati pronti e quelli bloccati.');
+    } catch (err: any) {
+      setError(err?.response?.data?.detail ? JSON.stringify(err.response.data.detail) : err?.message ?? 'Preparazione top five non riuscita.');
+    } finally { setBusy(false); }
+  };
   const handleArchiveSync = async () => {
     if (competition !== 'SA') return;
     setBusy(true);
@@ -373,6 +385,18 @@ const Historical = () => {
             <p className="mt-1 text-sm leading-6 text-slate-400">Un'unica operazione: importa l'archivio pubblico CC0 se manca, esegue quattro finestre walk-forward e addestra il modello finale. Non usa provider a pagamento e non attiva pronostici automatici.</p>
           </div>
           <button type="button" onClick={handlePrepareEngine} disabled={busy} className="rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950 disabled:opacity-40">{busy ? 'Preparazione in corso…' : 'Avvia setup automatico'}</button>
+          <button type="button" onClick={handlePrepareTopFive} disabled={busy} className="ml-2 rounded-lg border border-cyan-600 px-4 py-2 text-sm font-semibold text-cyan-200 disabled:opacity-40">{busy ? 'Elaborazione…' : 'Prepara modelli top 5'}</button>
+          {topFiveResult && <div className="space-y-3 rounded-lg border border-cyan-900 bg-slate-950/70 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm"><strong className="text-white">Modelli pronti: {topFiveResult.competitions_ready}/5</strong><span className="text-xs text-slate-400">Soglia minima: {topFiveResult.minimum_matches_per_competition} risultati per campionato</span></div>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {(topFiveResult.results ?? []).map((item: any) => <div key={item.competition} className="rounded-md border border-slate-800 p-3 text-xs">
+                <div className="flex items-center justify-between gap-2"><strong className="text-white">{item.competition}</strong><span className={item.status === 'RESEARCH_MODEL_READY' ? 'text-emerald-300' : 'text-amber-300'}>{item.status === 'RESEARCH_MODEL_READY' ? 'Modello pronto' : item.status === 'INSUFFICIENT_DATA' ? 'Dati insufficienti' : 'Non disponibile'}</span></div>
+                <p className="mt-1 text-slate-400">{item.dataset?.matches ?? item.matches_available ?? 0} risultati · {item.dataset?.seasons ?? 0} stagioni</p>
+                {item.validation && <p className="mt-1 text-slate-300">Test: {item.validation.matches_evaluated} · Log loss: {Number(item.validation.log_loss).toFixed(4)} · Brier: {Number(item.validation.brier_score).toFixed(4)}</p>}
+                {item.reason && <p className="mt-1 text-amber-300">{item.reason}</p>}
+              </div>)}
+            </div><p className="text-xs leading-5 text-amber-300">{topFiveResult.policy}</p>
+          </div>}
           {engineResult && <div className="space-y-2 rounded-lg border border-slate-700 bg-slate-950/70 p-3 text-sm">
             <div className="font-semibold text-emerald-300">Modello di ricerca pronto · {engineResult.dataset?.matches ?? 0} risultati · {engineResult.model?.teams ?? 0} squadre</div>
             <div className="grid grid-cols-2 gap-2 text-xs text-slate-300 sm:grid-cols-4">
