@@ -16,7 +16,7 @@ router = APIRouter()
 
 
 def _complete_sisal_market_count(rows) -> int:
-    """Count complete unique Sisal 1X2 markets; ignore duplicates and aliases safely."""
+    """Count complete, time-coherent Sisal 1X2 markets using latest price per outcome."""
     grouped = {}
     for row in rows:
         outcome = str(row.selection or "").strip().upper()
@@ -25,12 +25,22 @@ def _complete_sisal_market_count(rows) -> int:
             continue
         key = (row.event_id, row.market, row.line)
         outcomes = grouped.setdefault(key, {})
-        outcomes[outcome] = outcomes.get(outcome, 0) + 1
-    return sum(
-        1 for outcomes in grouped.values()
-        if set(outcomes) == {"HOME", "DRAW", "AWAY"}
-        and all(outcomes[key] == 1 for key in ("HOME", "DRAW", "AWAY"))
-    )
+        previous = outcomes.get(outcome)
+        if previous is None or (row.fetched_at or datetime.min) > (previous.fetched_at or datetime.min):
+            outcomes[outcome] = row
+    complete = 0
+    for outcomes in grouped.values():
+        if set(outcomes) != {"HOME", "DRAW", "AWAY"}:
+            continue
+        observed = [
+            row.fetched_at.replace(tzinfo=None) if row.fetched_at and row.fetched_at.tzinfo else row.fetched_at
+            for row in outcomes.values()
+        ]
+        if any(value is None for value in observed):
+            continue
+        if (max(observed) - min(observed)).total_seconds() <= 300:
+            complete += 1
+    return complete
 
 
 def _walk_forward_calibration_passes(validation: dict) -> bool:
