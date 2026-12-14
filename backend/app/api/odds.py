@@ -536,6 +536,98 @@ def get_market_movement(
     }
 
 
+@router.get("/pre-match-depth")
+def get_sisal_pre_match_depth(db: Session = Depends(get_db)):
+    """Measure observed Sisal snapshot depth before kickoff; this is not CLV."""
+    rows = (
+        db.query(OddsSnapshot)
+        .filter(
+            OddsSnapshot.bookmaker == "sisal",
+            OddsSnapshot.playable_it.is_(True),
+            OddsSnapshot.commence_time.is_not(None),
+        )
+        .order_by(OddsSnapshot.fetched_at.desc())
+        .limit(50000)
+        .all()
+    )
+    windows = (("24h", 24 * 60 * 60), ("6h", 6 * 60 * 60), ("1h", 60 * 60), ("15m", 15 * 60))
+    league_events = defaultdict(lambda: defaultdict(lambda: {"events": set(), "snapshots": 0, "repeated_events": set()}))
+    events_with_kickoff = set()
+    events_without_pre_match = set()
+    post_kickoff_snapshots = 0
+    eligible_rows = 0
+
+    for row in rows:
+        if not _is_top_five_league(row.league) or not row.event_id or not row.commence_time or not row.fetched_at:
+            continue
+        eligible_rows += 1
+        event_key = (str(row.league), row.event_id)
+        events_with_kickoff.add(event_key)
+        seconds_to_kickoff = (row.commence_time - row.fetched_at).total_seconds()
+        if seconds_to_kickoff <= 0:
+            post_kickoff_snapshots += 1
+            continue
+        matched_window = False
+        for label, seconds in windows:
+            if seconds_to_kickoff <= seconds:
+                bucket = league_events[str(row.league)][label]
+                bucket["events"].add(row.event_id)
+                bucket["snapshots"] += 1
+                matched_window = True
+        if not matched_window:
+            # The observation exists, but it is more than 24h before kickoff.
+            pass
+
+    for league, window_data in league_events.items():
+        for label, bucket in window_data.items():
+            counts = defaultdict(int)
+            # Snapshot counts are retained above; distinct event coverage is the
+            # primary metric because many selections can belong to one fixture.
+            bucket["event_count"] = len(bucket["events"])
+
+    leagues = []
+    for league in sorted({str(row.league) for row in rows if _is_top_five_league(row.league)}):
+        metrics = {}
+        for label, _ in windows:
+            bucket = league_events[league][label]
+            metrics[label] = {
+                "events_with_observation": len(bucket["events"]),
+                "quote_snapshots": bucket["snapshots"],
+            }
+        leagues.append({"league": league, "windows": metrics})
+
+    all_events = set()
+    for window_data in league_events.values():
+        for _, bucket in window_data.items():
+            all_events.update((league, event_id) for event_id in bucket["events"])
+    for event_key in events_with_kickoff:
+        if not any(event_key[1] in league_events[event_key[0]][label]["events"] for label, _ in windows):
+            events_without_pre_match.add(event_key)
+
+    totals = {}
+    for label, _ in windows:
+        covered = set()
+        snapshot_count = 0
+        for league, window_data in league_events.items():
+            bucket = window_data[label]
+            covered.update((league, event_id) for event_id in bucket["events"])
+            snapshot_count += bucket["snapshots"]
+        totals[label] = {"events_with_observation": len(covered), "quote_snapshots": snapshot_count}
+
+    return {
+        "bookmaker": "sisal",
+        "events_with_kickoff": len(events_with_kickoff),
+        "events_without_pre_match_observation_within_24h": len(events_without_pre_match),
+        "post_kickoff_snapshots": post_kickoff_snapshots,
+        "eligible_snapshots_examined": eligible_rows,
+        "windows": totals,
+        "leagues": leagues,
+        "limit_applied": 50000,
+        "clv_available": False,
+        "methodology": "Conteggia soltanto snapshot Sisal giocabili con kickoff noto e osservazione precedente al calcio d'inizio. Le finestre sono cumulative (15m incluso in 1h, 6h e 24h). Non sono quote ufficiali di chiusura e non costituiscono CLV: manca un registro di puntate effettivamente piazzate con quota e timestamp.",
+    }
+
+
 @router.get("/{match_id}")
 def get_odds(match_id: int):
     if settings.DATA_MODE == "DISABLED":
