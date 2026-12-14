@@ -1,6 +1,7 @@
 """On-demand pre-match dossier with an explicit free-provider fallback."""
-from datetime import datetime, timezone
-from time import monotonic
+from datetime import datetime, timedelta, timezone
+import hashlib
+import json
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
@@ -13,13 +14,84 @@ from app.collectors.dossier_fallback import build_partial_dossier, competition_c
 from app.collectors.football_data_provider import FootballDataProvider
 from app.config import settings
 from app.database.db import get_db
-from app.database.models import Match, ProviderDailyUsage
+from app.database.models import DossierCache, Match, ProviderDailyUsage
 
 router = APIRouter()
-_CACHE: dict[int, tuple[float, dict]] = {}
 _CACHE_TTL = 6 * 60 * 60
 _MAX_DAILY_PROVIDER_CALLS = 70
 _PROVIDER_CALLS_PER_DOSSIER = 9
+
+
+
+def _match_signature(match: Match) -> str:
+    """Invalidate a cached dossier whenever fixture identity or kickoff changes."""
+    identity = {
+        "competition": match.competition,
+        "kickoff": match.kickoff.isoformat() if match.kickoff else None,
+        "home_team": match.home_team,
+        "away_team": match.away_team,
+        "status": match.status,
+    }
+    encoded = json.dumps(identity, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _get_cached_dossier(db: Session, match: Match, now: datetime | None = None) -> dict | None:
+    current = now or datetime.utcnow()
+    signature = _match_signature(match)
+    cached = db.query(DossierCache).filter(
+        DossierCache.match_id == match.id,
+        DossierCache.match_signature == signature,
+        DossierCache.expires_at > current,
+    ).first()
+    if cached is None:
+        return None
+    try:
+        payload = json.loads(cached.payload_json)
+    except (TypeError, ValueError):
+        db.delete(cached)
+        db.commit()
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _store_dossier_cache(db: Session, match: Match, payload: dict, now: datetime | None = None) -> None:
+    """Upsert one JSON dossier with a fixed TTL, shared by every backend instance."""
+    current = now or datetime.utcnow()
+    table = DossierCache.__table__
+    dialect = db.get_bind().dialect.name
+    if dialect == "postgresql":
+        insert_statement = pg_insert(table)
+    elif dialect == "sqlite":
+        insert_statement = sqlite_insert(table)
+    else:
+        raise HTTPException(status_code=503, detail="Database dialect does not support persistent dossier cache upserts.")
+
+    try:
+        serialized = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+        statement = insert_statement.values(
+            match_id=match.id,
+            match_signature=_match_signature(match),
+            payload_json=serialized,
+            expires_at=current + timedelta(seconds=_CACHE_TTL),
+            updated_at=current,
+        ).on_conflict_do_update(
+            index_elements=[table.c.match_id],
+            set_={
+                "match_signature": _match_signature(match),
+                "payload_json": serialized,
+                "expires_at": current + timedelta(seconds=_CACHE_TTL),
+                "updated_at": current,
+            },
+        )
+        db.execute(statement)
+        db.commit()
+    except (TypeError, ValueError) as exc:
+        db.rollback()
+        raise HTTPException(status_code=500, detail="Dossier response could not be serialized for persistent cache.") from exc
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(status_code=503, detail="Persistent dossier cache could not be updated.") from exc
 
 
 def _reserve_budget(db: Session, now: datetime | None = None) -> None:
@@ -135,15 +207,14 @@ def get_pre_match_dossier(match_id: int, db: Session = Depends(get_db)):
     match = db.query(Match).filter(Match.id == match_id).first()
     if match is None:
         raise HTTPException(status_code=404, detail="Partita non trovata nel calendario locale.")
-    cached = _CACHE.get(match_id)
-    now = monotonic()
-    if cached and now - cached[0] < _CACHE_TTL:
-        return {**cached[1], "cache_hit": True}
+    cached = _get_cached_dossier(db, match)
+    if cached is not None:
+        return {**cached, "cache_hit": True}
 
     # Do not fail the whole dossier when API-Football is not configured.
     if not settings.API_FOOTBALL_KEY:
         result = _fallback_dossier(match, "API_FOOTBALL_KEY non configurata")
-        _CACHE[match_id] = (now, result)
+        _store_dossier_cache(db, match, result)
         return {**result, "cache_hit": False}
 
     # A previous request may already have opened the account-wide circuit.
@@ -151,7 +222,7 @@ def get_pre_match_dossier(match_id: int, db: Session = Depends(get_db)):
     suspended, suspension_reason = ApiFootballProvider.suspension_state()
     if suspended:
         result = _fallback_dossier(match, suspension_reason or "Account API-Football sospeso")
-        _CACHE[match_id] = (now, result)
+        _store_dossier_cache(db, match, result)
         return {**result, "cache_hit": False}
 
     provider = ApiFootballProvider(settings.API_FOOTBALL_KEY)
@@ -194,5 +265,5 @@ def get_pre_match_dossier(match_id: int, db: Session = Depends(get_db)):
         "kickoff": match.kickoff.isoformat() if match.kickoff else None,
         "home_team": match.home_team, "away_team": match.away_team, "status": match.status,
     }
-    _CACHE[match_id] = (now, result)
+    _store_dossier_cache(db, match, result)
     return {**result, "cache_hit": False}

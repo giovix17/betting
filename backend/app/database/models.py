@@ -178,3 +178,20 @@ class ProviderDailyUsage(Base):
     provider = Column(String(80), nullable=False, index=True)
     usage_date = Column(String(10), nullable=False, index=True)
     calls = Column(Integer, nullable=False, default=0)
+
+
+
+class DossierCache(Base):
+    """Persistent shared cache for pre-match dossiers across workers and restarts."""
+
+    __tablename__ = "dossier_cache"
+    __table_args__ = (
+        UniqueConstraint("match_id", name="uq_dossier_cache_match_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    match_id = Column(Integer, nullable=False, index=True)
+    match_signature = Column(String(64), nullable=False, index=True)
+    payload_json = Column(Text, nullable=False)
+    expires_at = Column(DateTime, nullable=False, index=True)
+    updated_at = Column(DateTime, default=datetime.utcnow, nullable=False)
