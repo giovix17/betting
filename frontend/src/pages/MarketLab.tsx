@@ -75,14 +75,14 @@ const MarketLab = () => {
   const visible = useMemo(() => (data.markets ?? []).filter(row => {
     const selections = row.selections;
     const complete = Boolean(row.event_id && row.event)
-      && row.average_overround != null && Number.isFinite(Number(row.average_overround))
-      && row.minimum_overround != null && Number.isFinite(Number(row.minimum_overround))
-      && row.maximum_overround != null && Number.isFinite(Number(row.maximum_overround))
+      && row.average_overround != null && Number.isFinite(row.average_overround)
+      && row.minimum_overround != null && Number.isFinite(row.minimum_overround)
+      && row.maximum_overround != null && Number.isFinite(row.maximum_overround)
       && selections
       && (['HOME', 'DRAW', 'AWAY'] as const).every(key =>
-        Number.isFinite(Number(selections[key]?.best_odds)) && Number(selections[key]?.best_odds) > 1
+        Number.isFinite(selections[key]?.best_odds) && Number(selections[key]?.best_odds) > 1
         && selections[key]?.mean_fair_probability != null
-        && Number.isFinite(Number(selections[key]?.mean_fair_probability))
+        && Number.isFinite(selections[key]?.mean_fair_probability)
         && Number(selections[key]?.mean_fair_probability) >= 0
         && Number(selections[key]?.mean_fair_probability) <= 1
       );
