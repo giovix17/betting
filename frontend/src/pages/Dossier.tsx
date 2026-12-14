@@ -356,7 +356,7 @@ const Dossier = () => {
       </section>}
       {data.pitchapi?.active && <section className="rounded-xl border border-amber-900/60 bg-amber-950/20 p-3">
         <strong className="text-sm text-amber-200">Dati PitchAPI · uso descrittivo</strong>
-        <p className="mt-1 text-xs leading-5 text-amber-100/80">La documentazione del provider non autorizza l'integrazione del feed in prodotti betting. Formazioni, risultati e xG qui mostrati restano dati descrittivi: non sono utilizzati per generare segnali automatici. Verifica i termini e le autorizzazioni prima di qualsiasi uso betting o redistribuzione.</p>
+        <p className="mt-1 text-xs leading-5 text-amber-100/80">PitchAPI dichiara di non offrire un feed con licenza betting. I suoi termini consentono un ampio uso degli output API, ma non concedono diritti esclusivi sui dati di terze parti. Formazioni, risultati e xG qui mostrati sono descrittivi e non alimentano lo scanner; verifica i diritti applicabili prima di un'integrazione commerciale o redistribuzione.</p>
       </section>}
       <section className="panel space-y-3">
         <div><h2 className="section-title">Riepilogo rapido</h2><p className="mt-1 text-xs leading-5 text-slate-500">Prima di leggere i dettagli: la disponibilità delle informazioni non equivale a una previsione. Dati assenti non significano assenza di problemi o rosa completa.</p></div>
