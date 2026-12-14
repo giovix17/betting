@@ -195,3 +195,17 @@ class DossierCache(Base):
     payload_json = Column(Text, nullable=False)
     expires_at = Column(DateTime, nullable=False, index=True)
     updated_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class ProviderMonthlyUsage(Base):
+    """Persistent monthly reservations for providers with a fixed monthly allowance."""
+
+    __tablename__ = "provider_monthly_usage"
+    __table_args__ = (
+        UniqueConstraint("provider", "usage_month", name="uq_provider_monthly_usage"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    provider = Column(String(80), nullable=False, index=True)
+    usage_month = Column(String(7), nullable=False, index=True)
+    calls = Column(Integer, nullable=False, default=0)
