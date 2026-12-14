@@ -226,3 +226,28 @@ def test_sisal_odds_probe_budget_stops_before_monthly_free_plan_ceiling():
         assert db.query(ProviderDailyUsage).filter_by(provider="odds_aggregator").count() == 0
 
     engine.dispose()
+
+
+def test_data_status_exposes_pitchapi_configuration_and_daily_budget(monkeypatch):
+    from datetime import datetime
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.database.models import Base, ProviderDailyUsage
+
+    monkeypatch.setattr(operations.settings, "PITCHAPI_API_KEY", "configured-pitchapi-key")
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    usage_date = datetime.utcnow().date().isoformat()
+    with Session(engine) as db:
+        db.add(ProviderDailyUsage(provider="pitchapi", usage_date=usage_date, calls=45))
+        db.commit()
+        result = operations.get_data_status(db)
+
+    provider = result["providers"]["pitchapi"]
+    assert provider["status"] == "configured_not_probed"
+    assert provider["credential_configured"] is True
+    assert provider["quota_policy"]["calls_reserved_today"] == 45
+    assert provider["quota_policy"]["calls_reserved_per_dossier"] == 15
+    assert provider["quota_policy"]["application_daily_call_budget"] == 3000
+    assert "not" in provider["licensing_note"].lower()
+    engine.dispose()
