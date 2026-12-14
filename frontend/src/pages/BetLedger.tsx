@@ -2,8 +2,14 @@ import React, { FormEvent, useCallback, useEffect, useState } from 'react';
 import { createBetLedgerEntry, getBetLedger, getBetLedgerAnalytics, getArchivedSisalEvents, settleBetLedgerEntry } from '../services/api';
 
 const localDateTime = (date: Date) => {
+  if (!Number.isFinite(date.getTime())) return '';
   const offset = date.getTimezoneOffset();
   return new Date(date.getTime() - offset * 60000).toISOString().slice(0, 16);
+};
+const formatArchiveDate = (value?: string) => {
+  if (!value) return 'Orario n/d';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? 'Orario non valido' : date.toLocaleString('it-IT', { timeZone: 'Europe/Rome' });
 };
 
 const BetLedger = () => {
@@ -49,8 +55,18 @@ const BetLedger = () => {
 
   useEffect(() => { void refresh(); }, [refresh]);
 
+  const validOdds = Number.isFinite(Number(odds)) && Number(odds) > 1 && Number(odds) <= 1000;
+  const validStake = Number.isFinite(Number(stake)) && Number(stake) > 0 && Number(stake) <= 100000;
+  const validLine = !line.trim() || Number.isFinite(Number(line));
+  const validPlacedAt = !placedAt || Number.isFinite(new Date(placedAt).getTime());
+  const validKickoff = !kickoff || Number.isFinite(new Date(kickoff).getTime());
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (!validOdds || !validStake || !validLine || !validPlacedAt || !validKickoff) {
+      setError('Controlla quota, importo, linea e date: i valori devono essere numerici e validi.');
+      return;
+    }
     setBusy(true); setError(''); setNotice('');
     try {
       await createBetLedgerEntry({
@@ -90,7 +106,7 @@ const BetLedger = () => {
     }
     setEvent(item.event ?? '');
     setLeague(item.league || league);
-    setKickoff(item.commence_time ? localDateTime(new Date(item.commence_time)) : '');
+    setKickoff(item.commence_time && Number.isFinite(new Date(item.commence_time).getTime()) ? localDateTime(new Date(item.commence_time)) : '');
     const first = item.selections?.find((quote: any) => quote.market === '1x2' || quote.market === 'h2h');
     if (first) {
       setMarket(first.market);
@@ -133,7 +149,7 @@ const BetLedger = () => {
     <form onSubmit={submit} className="panel space-y-4">
       <div><h2 className="section-title">Registra una giocata realmente piazzata</h2><p className="mt-1 text-xs text-slate-500">Seleziona una partita dall’archivio per compilare i dati automaticamente. Per eventi non archiviati, apri l’inserimento manuale.</p></div>
       <div className="space-y-4">
-        <label className="field-label">Partita dall’archivio Sisal<select aria-label="Partita dall’archivio Sisal" className="field-input" value={eventId} onChange={e=>selectArchivedEvent(e.target.value)}><option value="">Seleziona una partita già archiviata</option>{archivedEvents.map(item=><option key={item.event_id} value={item.event_id}>{item.event} · {item.league} · {new Date(item.commence_time).toLocaleString("it-IT")}</option>)}</select><small className="text-xs text-slate-500">Selezionando una partita vengono compilati evento, campionato e calcio d’inizio senza nuove chiamate API.</small></label>
+        <label className="field-label">Partita dall’archivio Sisal<select aria-label="Partita dall’archivio Sisal" className="field-input" value={eventId} onChange={e=>selectArchivedEvent(e.target.value)}><option value="">Seleziona una partita già archiviata</option>{archivedEvents.map(item=><option key={item.event_id} value={item.event_id}>{item.event} · {item.league} · {formatArchiveDate(item.commence_time)}</option>)}</select><small className="text-xs text-slate-500">Selezionando una partita vengono compilati evento, campionato e calcio d’inizio senza nuove chiamate API.</small></label>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="field-label">Mercato<select className="field-input" value={market} onChange={e=>{const value=e.target.value;setMarket(value);const found=selectedArchivedEvent?.selections?.find((x:any)=>x.market===value);const next=found?.selection || (value==='1x2'||value==='h2h'?'HOME':value==='over_under'||value==='totals'?'OVER 2.5':'YES');setSelection(next);setOdds(found ? String(found.odds) : '');setLine(found?.line == null ? '' : String(found.line));}}> <option value="1x2">1X2</option><option value="h2h">H2H</option><option value="over_under">Over / Under</option><option value="totals">Totals</option><option value="btts">Goal / No Goal</option></select></label>
           <label className="field-label">Esito<select className="field-input" value={selection} onChange={e=>{const value=e.target.value;setSelection(value);const quote=selectedArchivedEvent?.selections?.find((x:any)=>x.market===market&&x.selection===value);if(quote){setOdds(String(quote.odds));setLine(quote.line == null ? '' : String(quote.line));}else if(selectedArchivedEvent){setOdds('');setLine('');}}}>{(availableSelections.length?availableSelections.map((x:any)=>x.selection):(market==='1x2'||market==='h2h'?['HOME','DRAW','AWAY']:market==='over_under'||market==='totals'?['OVER 2.5','UNDER 2.5']:['YES','NO'])).map((x:any)=><option key={x}>{x}</option>)}</select></label>
@@ -154,7 +170,7 @@ const BetLedger = () => {
           <p className="mt-2 text-xs text-slate-500">Per registrare una giocata non presente nell’archivio, inserisci manualmente ID evento e nome partita. Il record deve restare riconciliabile con un evento reale.</p>
         </details>
       </div>
-      <button className="btn-primary" type="submit" disabled={busy || !eventId.trim() || !event.trim() || !(Number(odds)>1) || !(Number(stake)>0)}>{busy?'Salvataggio…':'Registra giocata'}</button>
+      <button className="btn-primary" type="submit" disabled={busy || !eventId.trim() || !event.trim() || !validOdds || !validStake || !validLine || !validPlacedAt || !validKickoff}>{busy?'Salvataggio…':'Registra giocata'}</button>
     </form>
 
     <section className="panel space-y-4">
