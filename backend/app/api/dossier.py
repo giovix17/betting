@@ -47,6 +47,24 @@ def _match_signature(match: Match) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def _cache_ttl_for_match(match: Match, now: datetime | None = None) -> int:
+    """Refresh near-kickoff dossiers more often so predicted lineups do not stay stale."""
+    current = now or datetime.utcnow()
+    kickoff = match.kickoff
+    if current.tzinfo is not None:
+        current = current.astimezone(timezone.utc).replace(tzinfo=None)
+    if kickoff is None:
+        return _CACHE_TTL
+    if kickoff.tzinfo is not None:
+        kickoff = kickoff.astimezone(timezone.utc).replace(tzinfo=None)
+    hours_to_kickoff = abs((kickoff - current).total_seconds()) / 3600
+    if hours_to_kickoff <= 3:
+        return 10 * 60
+    if hours_to_kickoff <= 24:
+        return 30 * 60
+    return _CACHE_TTL
+
+
 def _get_cached_dossier(db: Session, match: Match, now: datetime | None = None) -> dict | None:
     current = now or datetime.utcnow()
     signature = _match_signature(match)
@@ -84,14 +102,14 @@ def _store_dossier_cache(db: Session, match: Match, payload: dict, now: datetime
             match_id=match.id,
             match_signature=_match_signature(match),
             payload_json=serialized,
-            expires_at=current + timedelta(seconds=_CACHE_TTL),
+            expires_at=current + timedelta(seconds=_cache_ttl_for_match(match, current)),
             updated_at=current,
         ).on_conflict_do_update(
             index_elements=[table.c.match_id],
             set_={
                 "match_signature": _match_signature(match),
                 "payload_json": serialized,
-                "expires_at": current + timedelta(seconds=_CACHE_TTL),
+                "expires_at": current + timedelta(seconds=_cache_ttl_for_match(match, current)),
                 "updated_at": current,
             },
         )
