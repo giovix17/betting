@@ -40,6 +40,8 @@ def _complete_sisal_market_count(rows) -> int:
             continue
         if getattr(row, "playable_it", True) is not True or getattr(row, "is_stale", False):
             continue
+        if getattr(row, "suspension_known", False) is not True:
+            continue
         country = str(getattr(row, "bookmaker_country", "IT") or "").upper()
         if country not in {"IT", "ITALY"} or getattr(row, "derived_from", None) is not None:
             continue
@@ -149,6 +151,7 @@ def value_scanner(db: Session = Depends(get_db)):
             OddsSnapshot.derived_from.is_(None),
             OddsSnapshot.bookmaker_country.in_(["IT", "ITALY"]),
             OddsSnapshot.playable_it.is_(True),
+            OddsSnapshot.suspension_known.is_(True),
             OddsSnapshot.odds > 1,
         )
         .all()
