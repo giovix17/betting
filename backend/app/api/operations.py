@@ -207,13 +207,13 @@ def get_data_status(db: Session = Depends(get_db)):
         mode_enabled=settings.DATA_MODE == "LIVE",
     )
     odds_provider = _provider_state(True, bool(settings.ODDS_API_KEY))
+    last_probe = _LAST_PROBE_SUMMARY
     api_football_provider = _provider_state(True, bool(settings.API_FOOTBALL_KEY))
     api_football_probe = (last_probe or {}).get("api_football", {})
     if api_football_probe.get("status") == "reachable":
         api_football_provider = "reachable"
     elif api_football_probe.get("status") == "error":
         api_football_provider = "error"
-    last_probe = _LAST_PROBE_SUMMARY
 
     warnings = []
     if settings.DATA_MODE == "MOCK":
