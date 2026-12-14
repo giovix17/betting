@@ -124,8 +124,8 @@ def create_bet(payload: BetCreate, db: Session = Depends(get_db)):
         .filter(
             OddsSnapshot.event_id == payload.event_id,
             OddsSnapshot.bookmaker == "sisal",
-            OddsSnapshot.market == payload.market,
-            OddsSnapshot.selection == payload.selection,
+            OddsSnapshot.market == payload.market.strip().lower(),
+            OddsSnapshot.selection == (payload.selection.strip().upper() if payload.market.strip().lower() in {"1x2", "h2h", "match_winner"} else payload.selection.strip()),
         )
         .order_by(OddsSnapshot.fetched_at.desc())
         .first()
@@ -137,7 +137,7 @@ def create_bet(payload: BetCreate, db: Session = Depends(get_db)):
         event=payload.event.strip(),
         league=payload.league.strip() if payload.league else (snapshot.league if snapshot else None),
         market=payload.market.strip(),
-        selection=payload.selection.strip(),
+        selection=(payload.selection.strip().upper() if payload.market.strip().lower() in {"1x2", "h2h", "match_winner"} else payload.selection.strip()),
         line=payload.line,
         bookmaker="sisal",
         odds=float(payload.odds),
@@ -155,7 +155,7 @@ def create_bet(payload: BetCreate, db: Session = Depends(get_db)):
 
 @router.get("")
 def list_bets(
-    status: str | None = Query(default=None, pattern="^(open|won|lost|void)$"),
+    status: str | None = Query(default=None, regex="^(open|won|lost|void)$"),
     limit: int = Query(default=100, ge=1, le=500),
     db: Session = Depends(get_db),
 ):
