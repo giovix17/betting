@@ -168,3 +168,61 @@ def test_probe_sanitizes_invalid_api_football_key(monkeypatch):
     assert "secret-value" not in str(result)
     assert "do not expose token material" not in str(result)
     engine.dispose()
+
+
+
+def test_sisal_odds_probe_budget_persists_daily_and_monthly_caps():
+    from datetime import datetime
+    import pytest
+    from fastapi import HTTPException
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.api.operations import _reserve_sisal_odds_probe_budget
+    from app.database.models import Base, ProviderDailyUsage, ProviderMonthlyUsage
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    now = datetime(2026, 12, 14, 12, 0)
+    with Session(engine) as db:
+        for expected in range(1, 16):
+            result = _reserve_sisal_odds_probe_budget(db, now)
+            assert result["daily_calls_reserved"] == expected
+            assert result["monthly_calls_reserved"] == expected
+        with pytest.raises(HTTPException) as exc:
+            _reserve_sisal_odds_probe_budget(db, now)
+        assert exc.value.status_code == 429
+        assert db.query(ProviderDailyUsage).filter_by(provider="odds_aggregator").one().calls == 15
+        assert db.query(ProviderMonthlyUsage).filter_by(provider="odds_aggregator").one().calls == 15
+
+        # A new UTC day resets the daily budget but retains the monthly total.
+        next_day = datetime(2026, 12, 15, 0, 1)
+        next_result = _reserve_sisal_odds_probe_budget(db, next_day)
+        assert next_result["daily_calls_reserved"] == 1
+        assert next_result["monthly_calls_reserved"] == 16
+
+    engine.dispose()
+
+
+def test_sisal_odds_probe_budget_stops_before_monthly_free_plan_ceiling():
+    from datetime import datetime
+    import pytest
+    from fastapi import HTTPException
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.api.operations import _reserve_sisal_odds_probe_budget
+    from app.database.models import Base, ProviderMonthlyUsage
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    now = datetime(2026, 12, 14, 12, 0)
+    with Session(engine) as db:
+        db.add(ProviderMonthlyUsage(provider="odds_aggregator", usage_month="2026-12", calls=450))
+        db.commit()
+        with pytest.raises(HTTPException) as exc:
+            _reserve_sisal_odds_probe_budget(db, now)
+        assert exc.value.status_code == 429
+        assert "450" in str(exc.value.detail)
+        assert db.query(ProviderMonthlyUsage).filter_by(provider="odds_aggregator").one().calls == 450
+        assert db.query(ProviderDailyUsage).filter_by(provider="odds_aggregator").count() == 0
+
+    engine.dispose()
