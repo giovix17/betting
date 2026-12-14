@@ -202,3 +202,4 @@ def test_pitchapi_season_summary_builds_recent_form_splits_table_and_h2h():
     assert result["head_to_head"][0]["home_goals"] == 2
     assert result["standings"][0]["team"] == "Home FC"
     assert result["standings"][0]["goal_difference"] == 1
+    assert "ricostruita" in result["standings_methodology"].lower()
