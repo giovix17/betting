@@ -8,7 +8,7 @@ type Quote = {
   age_seconds?: number | null; is_stale?: boolean; playable_it?: boolean;
   source?: string; fetched_at?: string; bookmaker_country?: string; derived_from?: string | null; scope?: string; period?: string;
 };
-type BoardResponse = { items?: Quote[]; returned?: number; fetched_at?: string; source?: string; mock?: boolean; license_notice?: string; rate_limit_remaining?: string | null };
+type BoardResponse = { items?: Quote[]; returned?: number; fetched_at?: string; generated_at?: string | null; source?: string; mock?: boolean; license_notice?: string; rate_limit_remaining?: string | null; feed_complete_for_italy?: boolean; partial_sources?: string[]; feed_warning?: string };
 type MarketFilter = 'ALL' | '1X2' | 'TOTALS' | 'BTTS';
 type AnalysisProfile = 'ALL' | 'PRUDENT' | 'BALANCED' | 'INTERESTING' | 'HIGH' | 'EXTREME' | 'AVOID';
 type MarketRow = Quote & { fairProbability: number | null; fairOdds: number | null };
@@ -159,7 +159,7 @@ const TodaysBestBets = () => {
     // Strict identity: records without provider event ID or kickoff are excluded.
     // Age is advanced locally from fetched_at, so a tab left open cannot keep displaying stale prices as fresh.
     const all = (board?.items || []).filter(item =>
-      Boolean(item.event_id?.trim()) && validTimestamp(item.commence_time) && Date.parse(item.commence_time ?? '') > clockNow && item.bookmaker?.toLowerCase() === 'sisal' && !item.derived_from &&
+      board?.feed_complete_for_italy !== false && Boolean(item.event_id?.trim()) && validTimestamp(item.commence_time) && Date.parse(item.commence_time ?? '') > clockNow && item.bookmaker?.toLowerCase() === 'sisal' && !item.derived_from &&
       isTopFiveLeague(item.league) && item.playable_it === true && item.is_stale === false &&
       Boolean(item.bookmaker_country && ['IT', 'ITALY'].includes(item.bookmaker_country.toUpperCase())) &&
       (!item.scope || item.scope === 'match') && (!item.period || item.period === 'full_time') &&
@@ -229,7 +229,7 @@ const TodaysBestBets = () => {
   const invalidRange = (minValue !== null && (!Number.isFinite(minValue) || minValue < 1.01))
     || (maxValue !== null && (!Number.isFinite(maxValue) || maxValue < 1.01))
     || (minValue !== null && maxValue !== null && minValue > maxValue);
-  const rejectedRecords = (board?.items || []).filter(item => !item.event_id?.trim() || !validTimestamp(item.commence_time) || Date.parse(item.commence_time ?? '') <= clockNow || item.bookmaker?.toLowerCase() !== 'sisal' || Boolean(item.derived_from) || !isTopFiveLeague(item.league) || item.is_stale !== false || item.age_seconds === null || item.age_seconds === undefined || !Number.isFinite(Number(item.age_seconds)) || Number(item.age_seconds) < 0 || Number(item.age_seconds) + boardAgeSeconds > 900 || !boardFresh || item.playable_it !== true || (!item.bookmaker_country || !['IT', 'ITALY'].includes(item.bookmaker_country.toUpperCase()))).length;
+  const rejectedRecords = (board?.items || []).filter(item => board?.feed_complete_for_italy === false || !item.event_id?.trim() || !validTimestamp(item.commence_time) || Date.parse(item.commence_time ?? '') <= clockNow || item.bookmaker?.toLowerCase() !== 'sisal' || Boolean(item.derived_from) || !isTopFiveLeague(item.league) || item.is_stale !== false || item.age_seconds === null || item.age_seconds === undefined || !Number.isFinite(Number(item.age_seconds)) || Number(item.age_seconds) < 0 || Number(item.age_seconds) + boardAgeSeconds > 900 || !boardFresh || item.playable_it !== true || (!item.bookmaker_country || !['IT', 'ITALY'].includes(item.bookmaker_country.toUpperCase()))).length;
   const events = new Set(rows.map(item => eventKey(item))).size;
   const completeMarkets = new Set(rows.filter(item => item.fairProbability !== null).map(item => marketGroupKey(item))).size;
   const fmtPct = (value: number | null) => value === null ? 'Non calcolabile' : `${(value * 100).toFixed(1)}%`;
@@ -254,6 +254,7 @@ const TodaysBestBets = () => {
     {isDemoMode && <div className="notice-warning">Preview demo: la sezione non interroga il provider e non mostra quote sintetiche come opportunità reali.</div>}
     {error && <div role="alert" className="notice-warning">{error} {board?.items?.length ? 'Le osservazioni precedenti restano consultabili solo finché non superano la soglia di freschezza.' : ''}</div>}
     {board && !boardFresh && <div role="status" className="notice-warning">Il feed visualizzato ha superato i 15 minuti o non dispone di un timestamp affidabile. Le quote non vengono più mostrate come attuali: aggiorna il feed per ottenere nuove osservazioni.</div>}
+    {board?.feed_complete_for_italy === false && <div role="alert" className="notice-warning">Feed italiano incompleto: {board.feed_warning ?? 'il provider segnala una risposta parziale'} ({(board.partial_sources ?? []).join(', ') || 'sorgente non specificata'}). Le quote di questa risposta non vengono mostrate come confrontabili né archiviate; le osservazioni precedenti sono state marcate obsolete.</div>}
     <section className="rounded-2xl border border-amber-900/60 bg-amber-950/20 p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-wider text-amber-300">Controllo integrità · attivo</p><h2 className="mt-1 text-lg font-semibold text-white">Nessuna giocata promossa senza modello calibrato</h2></div><span className="pill-warning">SEGNALI BLOCCATI</span></div>
       <p className="mt-2 text-sm leading-6 text-slate-300">Le quote sono osservazioni restituite dal provider aggregatore: non confermano che il prezzo sia ancora eseguibile presso l'operatore. La probabilità no-vig rimuove il margine quando sono presenti tutti gli esiti distinti dello stesso evento, bookmaker, mercato e linea; non è una previsione indipendente. Finché calibrazione e backtest cronologico non superano i controlli, vantaggio stimato e affidabilità del modello restano non disponibili.</p>
