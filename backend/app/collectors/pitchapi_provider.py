@@ -189,7 +189,7 @@ class PitchAPIProvider:
                 item_away = item.get("away_team") or {}
                 if team_id not in {self._team_id(item_home), self._team_id(item_away)}:
                     continue
-                played_at = self._as_datetime(item.get("time_utc"))
+                played_at = self._as_datetime(item.get("time_utc") or item.get("date"))
                 if played_at is None or played_at >= kickoff:
                     continue
                 if item.get("score_home") is None or item.get("score_away") is None:
