@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { isDemoMode } from '../services/api';
 import { Link, useLocation } from 'react-router-dom';
 
@@ -19,6 +19,7 @@ const researchNav = [
 const Layout = ({ children, onLogout }: LayoutProps) => {
   const location = useLocation();
   const researchActive = researchNav.some(item => location.pathname.startsWith(item.to));
+  const researchMenu = useRef<HTMLDetailsElement>(null);
   return <div className="min-h-screen bg-[#080d18] text-slate-100">
     <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-[#080d18]/95 backdrop-blur-xl">
       <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-4 px-4 py-3 sm:px-6">
@@ -36,10 +37,10 @@ const Layout = ({ children, onLogout }: LayoutProps) => {
           const active = item.to === '/' ? location.pathname === '/' : item.to === '/dossier' ? location.pathname.startsWith('/dossier') || location.pathname.startsWith('/match/') : location.pathname.startsWith(item.to);
           return <Link key={item.to} to={item.to} aria-current={active ? 'page' : undefined} className={`flex shrink-0 items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-medium transition ${active ? 'bg-cyan-400 text-slate-950 shadow-lg shadow-cyan-950/30' : 'text-slate-400 hover:bg-slate-800/80 hover:text-white'}`}><span aria-hidden="true">{item.icon}</span>{item.label}</Link>;
         })}
-        <details className="relative ml-auto shrink-0">
+        <details ref={researchMenu} className="relative ml-auto shrink-0">
           <summary className={`cursor-pointer list-none rounded-xl px-3.5 py-2.5 text-sm font-medium transition hover:bg-slate-800 hover:text-white ${researchActive ? 'bg-slate-800 text-white' : 'text-slate-400'}`}>Ricerca e gestione <span aria-hidden="true">⌄</span></summary>
           <div className="absolute right-0 top-full z-40 mt-2 w-72 rounded-2xl border border-slate-700 bg-[#111a2b] p-2 shadow-2xl">
-            {researchNav.map(item => <Link key={item.to} to={item.to} className={`block rounded-xl px-3 py-2.5 transition hover:bg-slate-800 ${location.pathname.startsWith(item.to) ? 'bg-cyan-400/10 text-cyan-200' : 'text-slate-200'}`}><span className="block text-sm font-medium">{item.label}</span><span className="mt-0.5 block text-[11px] text-slate-500">{item.description}</span></Link>)}
+            {researchNav.map(item => <Link key={item.to} to={item.to} onClick={() => { if (researchMenu.current) researchMenu.current.open = false; }} className={`block rounded-xl px-3 py-2.5 transition hover:bg-slate-800 ${location.pathname.startsWith(item.to) ? 'bg-cyan-400/10 text-cyan-200' : 'text-slate-200'}`}><span className="block text-sm font-medium">{item.label}</span><span className="mt-0.5 block text-[11px] text-slate-500">{item.description}</span></Link>)}
           </div>
         </details>
       </nav>
