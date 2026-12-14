@@ -385,3 +385,25 @@ def test_sisal_feed_excludes_prices_copied_from_another_bookmaker(monkeypatch):
     result = SisalOddsFeed(api_key="test-key").get_odds(markets="1x2", limit=10)
 
     assert result["items"] == []
+
+
+def test_sisal_feed_requires_explicit_italian_bookmaker_country(monkeypatch):
+    now = datetime.now(timezone.utc).isoformat()
+    payload = {"odds": [{
+        "event_id": "country-unknown",
+        "event": "Roma - Lazio",
+        "league": "Serie A",
+        "market": "1x2",
+        "bookmakers": [{
+            "key": "sisal", "playable_it": True,
+            "last_update": now, "outcomes": {"HOME": 2.0},
+        }],
+    }]}
+
+    def fake_get(url, params, headers, timeout):
+        return httpx.Response(200, json=payload, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr("app.collectors.sisal_odds_feed.httpx.get", fake_get)
+    result = SisalOddsFeed(api_key="test-key").get_odds(markets="1x2", limit=10)
+
+    assert result["items"] == []
