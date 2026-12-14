@@ -1,4 +1,4 @@
-from collections import defaultdict
+from collections import OrderedDict, defaultdict
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 import math
@@ -21,7 +21,10 @@ router = APIRouter()
 # The live odds provider has a finite monthly quota. Cache successful responses,
 # including empty ones, for the configured TTL to avoid repeated upstream calls
 # when the dashboard refreshes or several panels request the same market.
-_ODDS_RESPONSE_CACHE: dict[tuple, dict] = {}
+# Process-local cache is deliberately bounded. Persistent snapshots remain the
+# source of truth; this cache only reduces repeated upstream calls per worker.
+ODDS_RESPONSE_CACHE_MAX_ENTRIES = 32
+_ODDS_RESPONSE_CACHE: OrderedDict[tuple, dict] = OrderedDict()
 _ODDS_RESPONSE_CACHE_LOCK = threading.Lock()
 
 
@@ -66,13 +69,19 @@ def _get_cached_odds_response(key: tuple, now: float | None = None) -> dict | No
     current = time.monotonic() if now is None else now
     ttl = settings.ODDS_TTL
     with _ODDS_RESPONSE_CACHE_LOCK:
+        # Opportunistically remove expired entries so rarely requested keys do
+        # not accumulate forever in long-lived workers.
+        expired = [
+            cache_key for cache_key, entry in _ODDS_RESPONSE_CACHE.items()
+            if max(0.0, current - entry["stored_at"]) >= ttl
+        ]
+        for cache_key in expired:
+            _ODDS_RESPONSE_CACHE.pop(cache_key, None)
         cached = _ODDS_RESPONSE_CACHE.get(key)
         if cached is None:
             return None
         age = max(0.0, current - cached["stored_at"])
-        if age >= ttl:
-            _ODDS_RESPONSE_CACHE.pop(key, None)
-            return None
+        _ODDS_RESPONSE_CACHE.move_to_end(key)
         payload = deepcopy(cached["payload"])
     payload["cache_hit"] = True
     payload["cache_age_seconds"] = round(age, 1)
@@ -83,7 +92,17 @@ def _get_cached_odds_response(key: tuple, now: float | None = None) -> dict | No
 def _store_odds_response(key: tuple, payload: dict, now: float | None = None) -> None:
     current = time.monotonic() if now is None else now
     with _ODDS_RESPONSE_CACHE_LOCK:
+        ttl = settings.ODDS_TTL
+        expired = [
+            cache_key for cache_key, entry in _ODDS_RESPONSE_CACHE.items()
+            if max(0.0, current - entry["stored_at"]) >= ttl
+        ]
+        for cache_key in expired:
+            _ODDS_RESPONSE_CACHE.pop(cache_key, None)
         _ODDS_RESPONSE_CACHE[key] = {"stored_at": current, "payload": deepcopy(payload)}
+        _ODDS_RESPONSE_CACHE.move_to_end(key)
+        while len(_ODDS_RESPONSE_CACHE) > ODDS_RESPONSE_CACHE_MAX_ENTRIES:
+            _ODDS_RESPONSE_CACHE.popitem(last=False)
 
 
 def _snapshot_key(event_id: str, bookmaker: str, market: str, selection: str, line: float | None):
