@@ -355,6 +355,176 @@ async def sync_openfootball_serie_a_archive(db: Session = Depends(get_db)):
     }
 
 
+
+OPENFOOTBALL_TOP_FIVE_FILES = {
+    "SA": "it.1.json",
+    "PL": "en.1.json",
+    "BL1": "de.1.json",
+    "PD": "es.1.json",
+    "FL1": "fr.1.json",
+}
+
+
+@router.post("/import-openfootball-top-five-archive")
+async def sync_openfootball_top_five_archive(
+    start_year: int = Query(2018, ge=2000, le=2100),
+    end_year: int | None = Query(None, ge=2000, le=2100),
+    db: Session = Depends(get_db),
+):
+    """Import CC0 completed results for the five major European leagues.
+
+    Downloads one compact football.json file per league and season, limits
+    concurrency, fingerprints sources, and bulk-deduplicates before one commit.
+    Missing source seasons are reported instead of being silently fabricated.
+    """
+    final_year = end_year if end_year is not None else datetime.utcnow().year
+    if final_year < start_year or final_year > datetime.utcnow().year:
+        raise HTTPException(status_code=422, detail="end_year must be between start_year and the current year.")
+
+    jobs = []
+    for year in range(start_year, final_year + 1):
+        folder = f"{year}-{str(year + 1)[-2:]}"
+        season_label = f"{year}-{year + 1}"
+        for competition, filename in OPENFOOTBALL_TOP_FIVE_FILES.items():
+            url = (
+                "https://raw.githubusercontent.com/openfootball/football.json/master/"
+                + folder + "/" + filename
+            )
+            jobs.append((competition, season_label, folder, url))
+
+    semaphore = asyncio.Semaphore(8)
+
+    async def fetch_one(client, job):
+        async with semaphore:
+            try:
+                response = await client.get(job[3])
+                return response
+            except httpx.HTTPError as exc:
+                return exc
+
+    try:
+        async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
+            responses = await asyncio.gather(
+                *(fetch_one(client, job) for job in jobs)
+            )
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="OpenFootball could not be reached.") from exc
+
+    season_labels = {job[1] for job in jobs}
+    existing = {
+        row[0] for row in db.query(HistoricalMatch.fingerprint).filter(
+            HistoricalMatch.competition.in_(list(OPENFOOTBALL_TOP_FIVE_FILES)),
+            HistoricalMatch.season.in_(season_labels),
+        ).all()
+    }
+
+    pending = []
+    imported = []
+    unavailable = []
+    total_valid = 0
+    total_skipped = 0
+    total_rejected = 0
+    total_duplicates = 0
+
+    for job, response in zip(jobs, responses):
+        competition, season_label, folder, url = job
+        if isinstance(response, Exception):
+            unavailable.append({"competition": competition, "season": season_label, "reason": "upstream request failed"})
+            continue
+        if response.status_code == 404:
+            unavailable.append({"competition": competition, "season": season_label, "reason": "source file not found"})
+            continue
+        if response.status_code >= 400:
+            unavailable.append({"competition": competition, "season": season_label, "reason": f"upstream HTTP {response.status_code}"})
+            continue
+        if len(response.content) > MAX_CSV_BYTES:
+            unavailable.append({"competition": competition, "season": season_label, "reason": "source file exceeds 10 MB safety limit"})
+            continue
+        try:
+            rows, errors, skipped = parse_openfootball_json(response.text)
+        except ValueError:
+            unavailable.append({"competition": competition, "season": season_label, "reason": "invalid source JSON"})
+            continue
+        if not rows:
+            unavailable.append({"competition": competition, "season": season_label, "reason": "no completed results in source"})
+            continue
+
+        content_hash = hashlib.sha256(response.content).hexdigest()
+        source = f"openfootball/football.json CC0-1.0 sha256:{content_hash}"
+        inserted = 0
+        duplicates = 0
+        for row in rows:
+            fingerprint = match_fingerprint(competition, season_label, row)
+            if fingerprint in existing:
+                duplicates += 1
+                continue
+            existing.add(fingerprint)
+            pending.append(HistoricalMatch(
+                fingerprint=fingerprint,
+                competition=competition,
+                season=season_label,
+                match_date=row["date"],
+                home_team=row["home_team"],
+                away_team=row["away_team"],
+                home_goals=row["home_goals"],
+                away_goals=row["away_goals"],
+                source=source,
+            ))
+            inserted += 1
+
+        total_valid += len(rows)
+        total_skipped += skipped
+        total_rejected += len(errors)
+        total_duplicates += duplicates
+        imported.append({
+            "competition": competition,
+            "season": season_label,
+            "source_season_folder": folder,
+            "valid_rows": len(rows),
+            "inserted": inserted,
+            "duplicates": duplicates,
+            "rejected_rows": len(errors),
+            "unplayed_fixtures_skipped": skipped,
+            "sha256": content_hash,
+            "source_url": url,
+        })
+
+    if not imported:
+        db.rollback()
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "message": "No top-five OpenFootball datasets could be imported.",
+                "unavailable_datasets": unavailable,
+            },
+        )
+
+    try:
+        if pending:
+            db.add_all(pending)
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Top-five archive import conflicted with another import; retry safely.") from exc
+
+    return {
+        "competitions_requested": list(OPENFOOTBALL_TOP_FIVE_FILES),
+        "seasons_requested": final_year - start_year + 1,
+        "datasets_requested": len(jobs),
+        "datasets_imported": len(imported),
+        "total_valid_rows": total_valid,
+        "total_inserted": len(pending),
+        "total_duplicates": total_duplicates,
+        "total_rejected_rows": total_rejected,
+        "total_unplayed_fixtures_skipped": total_skipped,
+        "datasets": imported,
+        "unavailable_datasets": unavailable,
+        "source": "openfootball/football.json",
+        "license": "CC0-1.0",
+        "message": "Only completed full-time scores were imported. Coverage is reported per competition and season; no missing results were synthesized.",
+    }
+
+
 @router.get("/summary")
 def historical_summary(db: Session = Depends(get_db)):
     grouped = (
