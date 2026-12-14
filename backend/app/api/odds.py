@@ -536,19 +536,6 @@ def get_market_movement(
     }
 
 
-@router.get("/{match_id}")
-def get_odds(match_id: int):
-    if settings.DATA_MODE == "DISABLED":
-        return {"items": [], "data_mode": "DISABLED", "message": "No odds provider is configured."}
-    if settings.DATA_MODE == "LIVE":
-        raise HTTPException(status_code=501, detail="Use /api/odds/board for the configured Sisal IT odds feed.")
-    return {
-        "items": MockOddsProvider().get_odds(match_id),
-        "data_mode": "MOCK",
-        "warning": "Synthetic demo odds only. Never use for betting decisions.",
-    }
-
-
 @router.get("/pre-match-depth")
 def get_sisal_pre_match_depth(db: Session = Depends(get_db)):
     """Measure observed Sisal snapshot depth before kickoff; this is not CLV."""
@@ -638,4 +625,17 @@ def get_sisal_pre_match_depth(db: Session = Depends(get_db)):
         "limit_applied": 50000,
         "clv_available": False,
         "methodology": "Conteggia soltanto snapshot Sisal giocabili con kickoff noto e osservazione precedente al calcio d'inizio. Le finestre sono cumulative (15m incluso in 1h, 6h e 24h). Non sono quote ufficiali di chiusura e non costituiscono CLV: manca un registro di puntate effettivamente piazzate con quota e timestamp.",
+    }
+
+
+@router.get("/{match_id}")
+def get_odds(match_id: int):
+    if settings.DATA_MODE == "DISABLED":
+        return {"items": [], "data_mode": "DISABLED", "message": "No odds provider is configured."}
+    if settings.DATA_MODE == "LIVE":
+        raise HTTPException(status_code=501, detail="Use /api/odds/board for the configured Sisal IT odds feed.")
+    return {
+        "items": MockOddsProvider().get_odds(match_id),
+        "data_mode": "MOCK",
+        "warning": "Synthetic demo odds only. Never use for betting decisions.",
     }
