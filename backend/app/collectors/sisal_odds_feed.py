@@ -137,13 +137,28 @@ class SisalOddsFeed:
         if payload.get("mock") is True or response.headers.get("X-Odss-Mock") == "1":
             raise ValueError("Synthetic odds response rejected by the live adapter")
 
-        fetched_at = datetime.now(timezone.utc).isoformat()
+        fetched_at_dt = datetime.now(timezone.utc)
+        fetched_at = fetched_at_dt.isoformat()
+        generated_at = _provider_timestamp(payload.get("generated_at"))
+        # A served snapshot can outlive a kickoff. Exclude events that had
+        # already started when the provider generated the snapshot OR when
+        # this application received it.
+        pre_match_reference_at = max(
+            generated_at or fetched_at_dt,
+            fetched_at_dt,
+        )
         normalized = []
         deduplicated = {}
         requested_books = {value.strip().lower() for value in self.bookmakers.split(",") if value.strip()}
 
         for row in payload.get("odds", []):
-            if not row.get("event_id") or not _is_top_five_league(row.get("league")):
+            kickoff = _provider_timestamp(row.get("commence_time"))
+            if (
+                not row.get("event_id")
+                or not _is_top_five_league(row.get("league"))
+                or kickoff is None
+                or kickoff <= pre_match_reference_at
+            ):
                 continue
             for book in row.get("bookmakers", []):
                 book_key = str(book.get("key", "")).strip().lower()
@@ -238,6 +253,8 @@ class SisalOddsFeed:
             "source": "odss-api.com",
             "bookmaker_filter": self.bookmakers,
             "fetched_at": fetched_at,
+            "generated_at": generated_at.isoformat() if generated_at else None,
+            "pre_match_reference_at": pre_match_reference_at.isoformat(),
             "count": payload.get("count", len(normalized)),
             "returned": len(normalized),
             "offset": payload.get("offset", 0),
