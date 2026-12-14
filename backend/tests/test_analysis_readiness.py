@@ -77,6 +77,7 @@ def test_quote_fixture_matching_requires_ordered_teams_competition_and_kickoff()
     )
 
     assert _quote_matches_fixture(quote, [fixture]) is True
+    assert _quote_matches_fixture(quote, [fixture, fixture]) is False
 
     wrong_order = SimpleNamespace(**{**fixture.__dict__, "home_team": "Lazio", "away_team": "Roma"})
     wrong_league = SimpleNamespace(**{**fixture.__dict__, "competition": "PL"})
