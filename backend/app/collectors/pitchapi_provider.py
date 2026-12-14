@@ -171,6 +171,130 @@ class PitchAPIProvider:
             shots.extend(period.get("shots") or [])
         return shots
 
+    @staticmethod
+    def _season_summary(matches: list[dict], home: dict, away: dict, kickoff: datetime) -> dict:
+        """Build transparent current-season form, splits, table and H2H from played results."""
+        home_id, away_id = PitchAPIProvider._team_id(home), PitchAPIProvider._team_id(away)
+        if not home_id or not away_id:
+            return {}
+        by_team: dict[str, list[dict]] = {home_id: [], away_id: []}
+        table: dict[str, dict] = {}
+        h2h = []
+        normalized = []
+        for item in matches:
+            h, a = item.get('home_team') or {}, item.get('away_team') or {}
+            hid, aid = PitchAPIProvider._team_id(h), PitchAPIProvider._team_id(a)
+            played_at = PitchAPIProvider._as_datetime(item.get('time_utc') or item.get('date'))
+            try:
+                hg, ag = int(item.get('score_home')), int(item.get('score_away'))
+            except (TypeError, ValueError):
+                continue
+            if not hid or not aid or played_at is None or played_at >= kickoff:
+                continue
+            if hg < 0 or ag < 0:
+                continue
+            normalized.append((played_at, item, hid, aid, hg, ag, h, a))
+        normalized.sort(key=lambda row: row[0], reverse=True)
+        for played_at, item, hid, aid, hg, ag, h, a in normalized:
+            for team_id, team, opponent, gf, ga, venue in (
+                (hid, h, a, hg, ag, 'Casa'), (aid, a, h, ag, hg, 'Trasferta'),
+            ):
+                if team_id not in by_team:
+                    by_team[team_id] = []
+                result = 'W' if gf > ga else 'D' if gf == ga else 'L'
+                by_team[team_id].append({
+                    'date': played_at.date().isoformat(), 'opponent': opponent.get('name'),
+                    'venue': venue, 'goals_for': gf, 'goals_against': ga, 'result': result,
+                })
+                row = table.setdefault(team_id, {
+                    'team': team.get('name'), 'team_id': team_id, 'played': 0, 'won': 0,
+                    'drawn': 0, 'lost': 0, 'goals_for': 0, 'goals_against': 0,
+                    'goal_difference': 0, 'points': 0, '_form': [],
+                })
+                row['played'] += 1
+                row['goals_for'] += gf
+                row['goals_against'] += ga
+                row['won'] += int(result == 'W')
+                row['drawn'] += int(result == 'D')
+                row['lost'] += int(result == 'L')
+                row['points'] += 3 if result == 'W' else 1 if result == 'D' else 0
+                row['_form'].append(result)
+            if {hid, aid} == {home_id, away_id}:
+                h2h.append({
+                    'date': played_at.date().isoformat(), 'home': h.get('name'), 'away': a.get('name'),
+                    'home_goals': hg, 'away_goals': ag,
+                })
+
+        def summarize(rows: list[dict]) -> dict:
+            count = len(rows)
+            wins = sum(row['result'] == 'W' for row in rows)
+            draws = sum(row['result'] == 'D' for row in rows)
+            losses = sum(row['result'] == 'L' for row in rows)
+            gf = sum(row['goals_for'] for row in rows)
+            ga = sum(row['goals_against'] for row in rows)
+            totals = [row['goals_for'] + row['goals_against'] for row in rows]
+            pct = lambda n: round(n / count * 100, 1) if count else None
+            return {
+                'played': count, 'wins': wins, 'draws': draws, 'losses': losses,
+                'points': wins * 3 + draws, 'goals_for': gf, 'goals_against': ga,
+                'avg_goals_for': round(gf / count, 2) if count else None,
+                'avg_goals_against': round(ga / count, 2) if count else None,
+                'form': ''.join(row['result'] for row in rows),
+                'over_15_pct': pct(sum(value >= 2 for value in totals)),
+                'over_25_pct': pct(sum(value >= 3 for value in totals)),
+                'over_35_pct': pct(sum(value >= 4 for value in totals)),
+                'btts_pct': pct(sum(row['goals_for'] > 0 and row['goals_against'] > 0 for row in rows)),
+                'clean_sheet_pct': pct(sum(row['goals_against'] == 0 for row in rows)),
+            }
+
+        def team_stats(team_id: str) -> dict:
+            rows = by_team.get(team_id, [])
+            home_rows = [row for row in rows if row['venue'] == 'Casa']
+            away_rows = [row for row in rows if row['venue'] == 'Trasferta']
+            def counts(sample: list[dict], key: str) -> int:
+                return sum(row['result'] == key for row in sample)
+            def goals(sample: list[dict], key: str) -> int:
+                return sum(row['goals_for' if key == 'for' else 'goals_against'] for row in sample)
+            def avg(sample: list[dict], key: str) -> float | None:
+                return round(goals(sample, key) / len(sample), 2) if sample else None
+            return {
+                'fixtures': {
+                    'played': {'total': len(rows), 'home': len(home_rows), 'away': len(away_rows)},
+                    'wins': {'total': counts(rows, 'W'), 'home': counts(home_rows, 'W'), 'away': counts(away_rows, 'W')},
+                    'draws': {'total': counts(rows, 'D'), 'home': counts(home_rows, 'D'), 'away': counts(away_rows, 'D')},
+                    'loses': {'total': counts(rows, 'L'), 'home': counts(home_rows, 'L'), 'away': counts(away_rows, 'L')},
+                },
+                'goals': {
+                    'for': {'total': {'total': goals(rows, 'for')}, 'average': {'total': avg(rows, 'for'), 'home': avg(home_rows, 'for'), 'away': avg(away_rows, 'for')}},
+                    'against': {'total': {'total': goals(rows, 'against')}, 'average': {'total': avg(rows, 'against'), 'home': avg(home_rows, 'against'), 'away': avg(away_rows, 'against')}},
+                },
+                'clean_sheet': {'total': sum(row['goals_against'] == 0 for row in rows)},
+                'failed_to_score': {'total': sum(row['goals_for'] == 0 for row in rows)},
+                'form': ''.join(row['result'] for row in rows[:5]),
+            }
+
+        standings = []
+        for row in table.values():
+            item = {key: value for key, value in row.items() if key != '_form'}
+            item['form'] = ''.join(row['_form'][:5])
+            standings.append(item)
+        standings.sort(key=lambda row: (-row['points'], -row['goal_difference'] if 'goal_difference' in row else -(row['goals_for']-row['goals_against']), -row['goals_for'], str(row['team'] or '')))
+        for rank, row in enumerate(standings, start=1):
+            row['rank'] = rank
+            row['goal_difference'] = row['goals_for'] - row['goals_against']
+        form = {}
+        for side, team_id in (('home', home_id), ('away', away_id)):
+            rows = by_team.get(team_id, [])
+            form[side] = {
+                'available': bool(rows), 'matches': rows[:10],
+                'last_5': summarize(rows[:5]), 'last_10': summarize(rows[:10]),
+            }
+        h2h.sort(key=lambda row: row['date'], reverse=True)
+        return {
+            'team_statistics': {'home': team_stats(home_id), 'away': team_stats(away_id)},
+            'recent_form': form, 'standings': standings, 'head_to_head': h2h[:10],
+            'source': 'PitchAPI · risultati della stagione corrente e della stessa competizione',
+        }
     def _recent_xg(self, client: httpx.Client, fixture: dict, kickoff: datetime) -> dict:
         league_id = (fixture.get("league") or {}).get("id")
         home = fixture.get("home_team") or {}
@@ -187,6 +311,7 @@ class PitchAPIProvider:
                     "note": f"Archivio partite PitchAPI non disponibile: {exc}"}
 
         all_matches = payload["data"].get("matches") or []
+        season_data = self._season_summary(all_matches, home, away, kickoff)
         selected = {}
         for side, team_id in (("home", home_id), ("away", away_id)):
             rows = []
@@ -283,6 +408,7 @@ class PitchAPIProvider:
             ) else "unavailable",
             "teams": team_results,
             "note": "Medie xG/xGA calcolate dai tiri delle ultime partite concluse disponibili. Il campione effettivo è indicato per squadra; non è una previsione del match.",
+            "season_data": season_data,
         }
 
     def get_dossier(self, match: dict) -> dict:
