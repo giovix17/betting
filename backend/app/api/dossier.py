@@ -214,13 +214,22 @@ def _attach_pitchapi_data(result: dict, match: Match, db: Session) -> dict:
     existing_lineups = result.get("lineups") or {}
     if pitch_lineups.get("status") in {"available", "predicted", "mixed", "partial"} and existing_lineups.get("status") != "available":
         result["lineups"] = pitch_lineups
-        coverage["lineups"] = pitch_lineups.get("status") in {"available", "predicted", "mixed"}
+        # A partial lineup is still real evidence for one side; represent the
+        # completeness in lineups.status rather than hiding the entire section.
+        coverage["lineups"] = pitch_lineups.get("status") in {"available", "predicted", "mixed", "partial"} and any(
+            bool((pitch_lineups.get("teams") or {}).get(side, {}).get("startXI"))
+            for side in ("home", "away")
+        )
     elif pitch_lineups.get("status") == "unavailable":
         warnings.append(pitch_lineups.get("note") or "PitchAPI non ha restituito le formazioni.")
     xg_data = data.get("xg_data") or {}
     result["xg_data"] = xg_data
-    coverage["xg"] = xg_data.get("status") == "available"
-    if xg_data.get("status") != "available":
+    # Partial xG is useful if the actual sample size is shown per team.
+    coverage["xg"] = xg_data.get("status") in {"available", "partial"} and any(
+        int(((xg_data.get("teams") or {}).get(side) or {}).get("matches_available") or 0) > 0
+        for side in ("home", "away")
+    )
+    if xg_data.get("status") not in {"available", "partial"}:
         warnings.append(xg_data.get("note") or "Campione xG PitchAPI incompleto o non disponibile.")
     return result
 
@@ -333,7 +342,6 @@ def get_pre_match_dossier(match_id: int, db: Session = Depends(get_db)):
     # Do not fail the whole dossier when API-Football is not configured.
     if not settings.API_FOOTBALL_KEY:
         result = _fallback_dossier(match, "API_FOOTBALL_KEY non configurata")
-        _attach_editorial_research(result, match)
         _attach_pitchapi_data(result, match, db)
         _store_dossier_cache(db, match, result)
         return {**result, "cache_hit": False}
@@ -388,7 +396,6 @@ def get_pre_match_dossier(match_id: int, db: Session = Depends(get_db)):
         "kickoff": match.kickoff.isoformat() if match.kickoff else None,
         "home_team": match.home_team, "away_team": match.away_team, "status": match.status,
     }
-    _attach_editorial_research(result, match)
     _attach_pitchapi_data(result, match, db)
     _store_dossier_cache(db, match, result)
     return {**result, "cache_hit": False}
