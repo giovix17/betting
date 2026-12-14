@@ -27,7 +27,6 @@ def test_sisal_feed_normalizes_only_requested_bookmaker_and_playable_prices(monk
                     "family": "flutter",
                     "country": "IT",
                     "is_exchange": False,
-                    "derived_from": "pokerstars",
                     "playable_it": True,
                     "outcomes": {"HOME": 2.1, "DRAW": 3.2, "AWAY": 3.4},
                     "suspended": ["AWAY"],
@@ -62,7 +61,7 @@ def test_sisal_feed_normalizes_only_requested_bookmaker_and_playable_prices(monk
     assert all(item["bookmaker"] == "sisal" for item in result["items"])
     assert all(item["is_stale"] is False for item in result["items"])
     assert all(item["bookmaker_country"] == "IT" for item in result["items"])
-    assert all(item["derived_from"] == "pokerstars" for item in result["items"])
+    assert all(item["derived_from"] is None for item in result["items"])
     assert result["rate_limit_remaining"] == "42"
 
 
@@ -361,3 +360,26 @@ def test_snapshot_identity_separates_scope_and_period():
 
     assert full_time != first_half
     assert full_time != team_total
+
+
+def test_sisal_feed_excludes_prices_copied_from_another_bookmaker(monkeypatch):
+    now = datetime.now(timezone.utc).isoformat()
+    payload = {"odds": [{
+        "event_id": "copied-sisal",
+        "event": "Roma - Lazio",
+        "league": "Serie A",
+        "market": "1x2",
+        "bookmakers": [{
+            "key": "sisal", "playable_it": True, "country": "IT",
+            "derived_from": "pokerstars", "last_update": now,
+            "outcomes": {"HOME": 2.0, "DRAW": 3.2, "AWAY": 4.0},
+        }],
+    }]}
+
+    def fake_get(url, params, headers, timeout):
+        return httpx.Response(200, json=payload, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr("app.collectors.sisal_odds_feed.httpx.get", fake_get)
+    result = SisalOddsFeed(api_key="test-key").get_odds(markets="1x2", limit=10)
+
+    assert result["items"] == []
