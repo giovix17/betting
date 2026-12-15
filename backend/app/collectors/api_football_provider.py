@@ -401,12 +401,22 @@ class ApiFootballProvider:
         lineup_by_team = {}
         for item in lineups:
             team = item.get("team") or {}
+            team_id = team.get("id")
+            side = (
+                "home" if team_id is not None and str(team_id) == str(home.get("id"))
+                else "away" if team_id is not None and str(team_id) == str(away.get("id"))
+                else None
+            )
+            # The dossier contract and frontend are keyed by home/away, never
+            # by provider-specific numeric IDs. Ignore unrelated/ambiguous teams.
+            if side is None:
+                continue
             starters = [
                 {"number": p.get("number"), "name": (p.get("player") or {}).get("name"),
                  "position": (p.get("player") or {}).get("pos")}
                 for p in (item.get("startXI") or [])
             ]
-            lineup_by_team[str(team.get("id"))] = {
+            lineup_by_team[side] = {
                 "team": team.get("name"),
                 "formation": item.get("formation"),
                 "coach": (item.get("coach") or {}).get("name"),
