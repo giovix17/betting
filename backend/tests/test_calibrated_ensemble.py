@@ -81,7 +81,7 @@ def test_calibrated_ensemble_tunes_on_validation_and_scores_untouched_test(monke
     assert result["partitions"]["test"]["matches_evaluated"] == 30
     assert result["partitions"]["test"]["metrics"]["matches_evaluated"] == 30
     assert 0 <= result["selected_parameters"]["dixon_coles_weight"] <= 1
-    assert 0.65 <= result["selected_parameters"]["temperature"] <= 1.4
+    assert 0.7 <= result["selected_parameters"]["temperature"] <= 1.5
     assert result["value_scanner_enabled"] is False
 
 
