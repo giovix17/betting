@@ -447,8 +447,8 @@ const Historical = () => {
               {busy ? 'Calibrazione…' : 'Valuta ensemble + calibrazione'}
             </button>
           </div>
-          <p className="text-xs leading-5 text-slate-500">Il secondo test usa tre periodi disgiunti: 60% training, 20% validation per selezionare pesi e temperatura, 20% test finale intatto. Richiede almeno 60 risultati e più giornate distinte.</p>
-          {activeDataset && activeDataset.matches < 60 && <p className="text-xs text-slate-500">Per l'ensemble calibrato servono almeno 150 risultati; il numero effettivo richiesto può essere maggiore se alcune squadre non sono presenti nel training.</p>}
+          <p className="text-xs leading-5 text-slate-500">Il secondo test usa tre periodi disgiunti: 60% training, 20% validation per selezionare pesi e temperatura, 20% test finale intatto. Richiede almeno 150 risultati e più giornate distinte.</p>
+          {activeDataset && activeDataset.matches < 150 && <p className="text-xs text-slate-500">Per l'ensemble calibrato servono almeno 150 risultati; il numero effettivo richiesto può essere maggiore se alcune squadre non sono presenti nel training.</p>}
         </div>
       </section>
 
