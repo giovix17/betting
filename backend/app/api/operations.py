@@ -3,7 +3,7 @@
 Secret values are never returned. Provider reachability is only marked after a
 real upstream response succeeds; demo/mock data never enters this endpoint.
 """
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from threading import Lock
 from time import monotonic
 from zoneinfo import ZoneInfo
@@ -152,12 +152,19 @@ def _save_odds_observations(db: Session, items: list[dict], fetched_at: datetime
         if not _observation_changed(latest_by_key.get(key), item):
             skipped += 1
             continue
-        kickoff = None
-        if item.get("commence_time"):
-            try:
-                kickoff = datetime.fromisoformat(item["commence_time"].replace("Z", "+00:00")).replace(tzinfo=None)
-            except (TypeError, ValueError):
-                kickoff = None
+        raw_kickoff = item.get("commence_time")
+        try:
+            kickoff = datetime.fromisoformat(str(raw_kickoff).replace("Z", "+00:00"))
+            # Database timestamps are stored naive UTC; converting before
+            # dropping tzinfo avoids silently shifting non-UTC kickoffs.
+            if kickoff.tzinfo is None:
+                kickoff = kickoff.replace(tzinfo=timezone.utc)
+            kickoff = kickoff.astimezone(timezone.utc).replace(tzinfo=None)
+        except (TypeError, ValueError):
+            # A quote without a parseable kickoff cannot be safely joined to
+            # a fixture or used for closing-line calculations.
+            skipped += 1
+            continue
         pending.append(OddsSnapshot(
             event_id=str(event_id),
             event=item.get("event") or "Unknown event",
