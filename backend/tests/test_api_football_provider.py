@@ -407,3 +407,58 @@ def test_find_fixture_explains_competition_mismatch_separately(monkeypatch):
         assert "UEFA Champions League" in str(exc)
     else:
         raise AssertionError("A fixture from a different competition must not be accepted")
+
+
+
+def test_lineup_coverage_requires_eleven_starters_for_both_teams(monkeypatch):
+    """Team placeholders or partial XIs must never appear as confirmed lineups."""
+    provider = ApiFootballProvider("not-a-real-key")
+    monkeypatch.setattr(provider, "_find_fixture", lambda match: {
+        "fixture": {"id": 123, "date": "2026-12-15T20:00:00+01:00", "status": {"long": "Not Started"}},
+        "league": {"id": 135, "name": "Serie A", "season": 2026},
+        "teams": {"home": {"id": 1, "name": "Roma"}, "away": {"id": 2, "name": "Milan"}},
+    })
+    def optional(endpoint, params):
+        if endpoint == "fixtures/lineups":
+            return [
+                {"team": {"id": 1, "name": "Roma"}, "formation": "4-3-3",
+                 "startXI": [{"player": {"name": f"Roma {i}", "pos": "D"}} for i in range(11)]},
+                {"team": {"id": 2, "name": "Milan"}, "formation": "4-2-3-1",
+                 "startXI": [{"player": {"name": f"Milan {i}", "pos": "D"}} for i in range(10)]},
+            ], None
+        if endpoint == "fixtures":
+            return [], None
+        return [], None
+    monkeypatch.setattr(provider, "_optional", optional)
+    result = provider.get_dossier({
+        "kickoff": "2026-12-15T19:00:00+00:00",
+        "home_team": "Roma", "away_team": "Milan", "competition": "Serie A",
+    })
+    assert result["lineups"]["status"] == "partial"
+    assert result["coverage"]["lineups"] is False
+    assert result["lineups"]["teams"]["home"]["confirmed"] is True
+    assert result["lineups"]["teams"]["away"]["confirmed"] is False
+
+
+def test_lineup_team_placeholders_without_starters_are_not_available(monkeypatch):
+    provider = ApiFootballProvider("not-a-real-key")
+    monkeypatch.setattr(provider, "_find_fixture", lambda match: {
+        "fixture": {"id": 123, "date": "2026-12-15T20:00:00+01:00", "status": {"long": "Not Started"}},
+        "league": {"id": 135, "name": "Serie A", "season": 2026},
+        "teams": {"home": {"id": 1, "name": "Roma"}, "away": {"id": 2, "name": "Milan"}},
+    })
+    def optional(endpoint, params):
+        if endpoint == "fixtures/lineups":
+            return [
+                {"team": {"id": 1, "name": "Roma"}, "formation": None, "startXI": []},
+                {"team": {"id": 2, "name": "Milan"}, "formation": None, "startXI": []},
+            ], None
+        return [], None
+    monkeypatch.setattr(provider, "_optional", optional)
+    result = provider.get_dossier({
+        "kickoff": "2026-12-15T19:00:00+00:00",
+        "home_team": "Roma", "away_team": "Milan", "competition": "Serie A",
+    })
+    assert result["lineups"]["status"] == "not_returned"
+    assert result["coverage"]["lineups"] is False
+    assert not any(team["confirmed"] for team in result["lineups"]["teams"].values())
