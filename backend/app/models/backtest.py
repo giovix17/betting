@@ -263,7 +263,7 @@ def run_walk_forward_backtest(matches, n_splits=4, initial_train_fraction=0.6):
 
 def chronological_train_validation_test_split(
     matches, train_fraction=0.6, validation_fraction=0.2,
-    min_train_matches=30, min_validation_matches=5, min_test_matches=5,
+    min_train_matches=60, min_validation_matches=30, min_test_matches=30,
 ):
     """Split unique match dates into disjoint past-only train/validation/test blocks."""
     if not 0.5 <= train_fraction <= 0.75:
@@ -334,7 +334,7 @@ def _apply_ensemble_calibration(dc_rows, poisson_rows, dc_weight, temperature):
 
 def run_calibrated_ensemble_backtest(
     matches, train_fraction=0.6, validation_fraction=0.2,
-    min_train_matches=30, min_validation_matches=5, min_test_matches=5,
+    min_train_matches=60, min_validation_matches=30, min_test_matches=30,
 ):
     """Fit on train, tune blend/temperature on validation, score once on untouched test.
 
@@ -365,10 +365,10 @@ def run_calibrated_ensemble_backtest(
 
     best = None
     # Validation-only tuning: no test outcome is read until parameters are fixed.
-    for weight_step in range(21):
-        weight = weight_step / 20
-        for temperature_step in range(16):
-            temperature = 0.65 + temperature_step * 0.05
+    for weight_step in range(11):
+        weight = weight_step / 10
+        for temperature_step in range(9):
+            temperature = 0.7 + temperature_step * 0.1
             probabilities = _apply_ensemble_calibration(val_dc, val_poisson, weight, temperature)
             loss = evaluate_1x2(val_actuals, probabilities)["log_loss"]
             candidate = (loss, abs(weight - 0.5), abs(temperature - 1.0), weight, temperature)
