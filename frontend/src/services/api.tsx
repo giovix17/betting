@@ -19,9 +19,9 @@ const demoOdds = [
   { event_id: 'demo-evt-2', event: 'North City vs South Athletic', league: 'DEMO LEAGUE', market: '1x2', selection: 'HOME', odds: 2.45, bookmaker: 'sisal', bookmaker_country: 'IT', derived_from: 'synthetic-demo', playable_it: false, age_seconds: 70, is_stale: false, last_update: demoStamp(2) },
   { event_id: 'demo-evt-2', event: 'North City vs South Athletic', league: 'DEMO LEAGUE', market: '1x2', selection: 'DRAW', odds: 3.10, bookmaker: 'sisal', bookmaker_country: 'IT', derived_from: 'synthetic-demo', playable_it: false, age_seconds: 70, is_stale: false, last_update: demoStamp(2) },
   { event_id: 'demo-evt-2', event: 'North City vs South Athletic', league: 'DEMO LEAGUE', market: '1x2', selection: 'AWAY', odds: 2.95, bookmaker: 'sisal', bookmaker_country: 'IT', derived_from: 'synthetic-demo', playable_it: false, age_seconds: 70, is_stale: false, last_update: demoStamp(2) },
-  { event_id: 'demo-evt-2', event: 'North City vs South Athletic', league: 'DEMO LEAGUE', market: '1x2', selection: 'HOME', odds: 2.50, bookmaker: 'bet365', bookmaker_country: 'GB', derived_from: 'synthetic-demo', playable_it: false, age_seconds: 85, is_stale: false, last_update: demoStamp(3) },
-  { event_id: 'demo-evt-2', event: 'North City vs South Athletic', league: 'DEMO LEAGUE', market: '1x2', selection: 'DRAW', odds: 3.00, bookmaker: 'bet365', bookmaker_country: 'GB', derived_from: 'synthetic-demo', playable_it: false, age_seconds: 85, is_stale: false, last_update: demoStamp(3) },
-  { event_id: 'demo-evt-2', event: 'North City vs South Athletic', league: 'DEMO LEAGUE', market: '1x2', selection: 'AWAY', odds: 2.90, bookmaker: 'bet365', bookmaker_country: 'GB', derived_from: 'synthetic-demo', playable_it: false, age_seconds: 85, is_stale: false, last_update: demoStamp(3) },
+  { event_id: 'demo-evt-2', event: 'North City vs South Athletic', league: '1x2', selection: 'HOME', odds: 2.50, bookmaker: 'bet365', bookmaker_country: 'GB', derived_from: 'synthetic-demo', playable_it: false, age_seconds: 85, is_stale: false, last_update: demoStamp(3) },
+  { event_id: 'demo-evt-2', event: 'North City vs South Athletic', league: '1x2', selection: 'DRAW', odds: 3.00, bookmaker: 'bet365', bookmaker_country: 'GB', derived_from: 'synthetic-demo', playable_it: false, age_seconds: 85, is_stale: false, last_update: demoStamp(3) },
+  { event_id: 'demo-evt-2', event: 'North City vs South Athletic', league: '1x2', selection: 'AWAY', odds: 2.90, bookmaker: 'bet365', bookmaker_country: 'GB', derived_from: 'synthetic-demo', playable_it: false, age_seconds: 85, is_stale: false, last_update: demoStamp(3) },
 ];
 const demoMarkets = [
   { event_id: 'demo-evt-1', event: 'Demo FC vs Sample United', league: 'DEMO LEAGUE', market: '1x2', line: null, complete_bookmakers: 2, average_overround: 0.0468, minimum_overround: 0.0450, maximum_overround: 0.0485, selections: {
@@ -67,6 +67,20 @@ const api = axios.create({ baseURL: apiBaseUrl, timeout: 60000, withCredentials:
 const authApi = axios.create({ baseURL: apiOrigin, timeout: 60000, withCredentials: true });
 attachSession(api);
 attachSession(authApi);
+
+// A protected API request returning 401 means the signed session is no longer valid.
+// Clear the cached bearer token and notify the app shell so it can return to login.
+api.interceptors.response.use(
+  response => response,
+  error => {
+    if (!isDemoMode && error?.response?.status === 401 && typeof window !== 'undefined') {
+      writeSessionToken(null);
+      window.dispatchEvent(new Event('betting:session-expired'));
+    }
+    return Promise.reject(error);
+  },
+);
+
 // /health is public and does not need a session cookie. Keeping this probe
 // credential-free avoids unnecessary credentialed-CORS coupling.
 const healthApi = axios.create({ baseURL: apiOrigin, timeout: 60000, withCredentials: false });
