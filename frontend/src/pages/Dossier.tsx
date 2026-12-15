@@ -181,9 +181,9 @@ function FormationBoard({team}:{team:any}){
   const outfield=players.filter((_:any,i:number)=>i!==keeperIndex);
   let offset=0;
   const rows=lineCounts.map((count:number)=>{const row=outfield.slice(offset,offset+count);offset+=count;return row;});
-  const canReconstruct=lineCounts.length>0&&players.length>0&&players.length<=11;
+  const canReconstruct=lineCounts.length>0&&players.length===11;
   const complete=players.length===11&&rows.every((row:any[],i:number)=>row.length===lineCounts[i]);
-  const status=team?.confirmed?'Formazione ufficiale':'Formazione prevista';
+  const status=team?.confirmed?'Formazione ufficiale':team?.predicted?'Formazione prevista':players.length===11?'XI ricevuto · conferma non verificata':players.length>0?'XI parziale':'Formazione non disponibile';
   const positionNote=explicitKeeperIndex>=0?'portiere identificato dal ruolo':'primo titolare assunto portiere';
   return <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 sm:p-4">
     <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><div className="font-semibold text-white">{team?.team??'Squadra'}</div><div className="text-xs text-slate-500">{team?.coach?`Allenatore: ${team.coach} · `:''}{status}</div></div><div className="text-lg font-bold text-cyan-300">{formation||'Modulo n/d'}</div></div>
