@@ -271,3 +271,41 @@ def test_data_status_exposes_pitchapi_configuration_and_daily_budget(monkeypatch
     assert any("copiati da altri bookmaker" in warning for warning in result["warnings"])
     assert any("paese di licenza IT verificato" in warning for warning in result["warnings"])
     engine.dispose()
+
+
+def test_saved_odds_kickoff_is_normalized_to_utc_and_invalid_timestamp_is_rejected():
+    from datetime import datetime, timezone
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.api.operations import _save_odds_observations
+    from app.database.models import Base, OddsSnapshot
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    items = [
+        {
+            "event_id": "utc-normalized", "event": "Roma - Milan", "league": "Serie A",
+            "commence_time": "2026-12-15T20:00:00+01:00",
+            "market": "1x2", "selection": "HOME", "bookmaker": "sisal",
+            "odds": 2.1, "playable_it": True, "is_stale": False,
+            "last_update": "2026-12-15T18:55:00+00:00", "source": "odss-api.com",
+        },
+        {
+            "event_id": "bad-timestamp", "event": "Inter - Juventus", "league": "Serie A",
+            "commence_time": "not-a-date",
+            "market": "1x2", "selection": "HOME", "bookmaker": "sisal",
+            "odds": 2.0, "playable_it": True, "is_stale": False,
+            "last_update": "2026-12-15T18:55:00+00:00", "source": "odss-api.com",
+        },
+    ]
+    with Session(engine) as db:
+        inserted, skipped = _save_odds_observations(
+            db, items, datetime(2026, 12, 15, 19, 0)
+        )
+        db.commit()
+        saved = db.query(OddsSnapshot).one()
+        assert inserted == 1
+        assert skipped == 1
+        assert saved.event_id == "utc-normalized"
+        assert saved.commence_time == datetime(2026, 12, 15, 19, 0)
+    engine.dispose()
