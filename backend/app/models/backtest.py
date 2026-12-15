@@ -48,10 +48,24 @@ def evaluate_1x2(actual_rows, probability_rows, bins=5):
     confidence_rows = []
 
     for actual, predicted in zip(actual_rows, probability_rows):
-        actual_index = 0 if actual["home_goals"] > actual["away_goals"] else (
-            1 if actual["home_goals"] == actual["away_goals"] else 2
+        try:
+            home_goals = float(actual["home_goals"])
+            away_goals = float(actual["away_goals"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError("actual goal counts must be numeric, non-negative integers") from exc
+        if (
+            not isfinite(home_goals) or not isfinite(away_goals)
+            or home_goals < 0 or away_goals < 0
+            or not home_goals.is_integer() or not away_goals.is_integer()
+        ):
+            raise ValueError("actual goal counts must be finite non-negative integers")
+        actual_index = 0 if home_goals > away_goals else (
+            1 if home_goals == away_goals else 2
         )
-        probabilities = [float(predicted[key]) for key in OUTCOME_KEYS]
+        try:
+            probabilities = [float(predicted[key]) for key in OUTCOME_KEYS]
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError("predicted probabilities must include home_win, draw and away_win") from exc
         if any(not isfinite(value) or value < 0 or value > 1 for value in probabilities):
             raise ValueError("predicted 1X2 probabilities must be finite and bounded between zero and one")
         if abs(sum(probabilities) - 1.0) > 1e-6:
