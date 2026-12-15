@@ -12,6 +12,7 @@ import {
   prepareSerieAResearchEngine,
   prepareTopFiveResearchModels,
   runHistoricalBacktest,
+  runCalibratedEnsembleBacktest,
   getOddsAnalytics,
 } from '../services/api';
 
@@ -74,6 +75,7 @@ const Historical = () => {
   const [summary, setSummary] = useState<Summary>({ datasets: [], total_matches: 0 });
   const [importResult, setImportResult] = useState('');
   const [backtest, setBacktest] = useState<BacktestResult | null>(null);
+  const [calibratedBacktest, setCalibratedBacktest] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -143,6 +145,22 @@ const Historical = () => {
       setNotice('Backtest completato: il modello è stato addestrato solo sul periodo precedente alla data di cutoff.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Backtest non disponibile. Controlla copertura e storico importato.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCalibratedBacktest = async () => {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    setCalibratedBacktest(null);
+    try {
+      const response = await runCalibratedEnsembleBacktest(competition, season);
+      setCalibratedBacktest(response.data);
+      setNotice('Ensemble calibrato su validation e valutato su un test cronologico separato.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Ensemble calibrato non disponibile. Verifica numero di giornate, copertura e convergenza.');
     } finally {
       setBusy(false);
     }
@@ -421,12 +439,47 @@ const Historical = () => {
           <div className="rounded-lg border border-amber-900/70 bg-amber-950/20 p-3 text-sm text-amber-200">
             Il test misura la qualità delle probabilità 1X2. Non calcola ROI, non simula puntate e non dimostra redditività futura.
           </div>
-          <button type="button" onClick={handleBacktest} disabled={busy || !activeDataset || activeDataset.matches < 40} className="rounded-lg bg-violet-500 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40">
-            {busy ? 'Calcolo…' : 'Esegui backtest cronologico'}
-          </button>
-          {activeDataset && activeDataset.matches < 40 && <p className="text-xs text-slate-500">Servono almeno 40 risultati per iniziare il backtest.</p>}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={handleBacktest} disabled={busy || !activeDataset || activeDataset.matches < 40} className="rounded-lg bg-violet-500 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40">
+              {busy ? 'Calcolo…' : 'Esegui backtest cronologico'}
+            </button>
+            <button type="button" onClick={handleCalibratedBacktest} disabled={busy || !activeDataset || activeDataset.matches < 60} className="rounded-lg border border-cyan-600 px-4 py-2 text-sm font-semibold text-cyan-200 disabled:cursor-not-allowed disabled:opacity-40">
+              {busy ? 'Calibrazione…' : 'Valuta ensemble + calibrazione'}
+            </button>
+          </div>
+          <p className="text-xs leading-5 text-slate-500">Il secondo test usa tre periodi disgiunti: 60% training, 20% validation per selezionare pesi e temperatura, 20% test finale intatto. Richiede almeno 60 risultati e più giornate distinte.</p>
+          {activeDataset && activeDataset.matches < 60 && <p className="text-xs text-slate-500">Per l'ensemble calibrato servono almeno 60 risultati; il numero effettivo richiesto può essere maggiore se alcune squadre non sono presenti nel training.</p>}
         </div>
       </section>
+
+      {calibratedBacktest && (
+        <section className="space-y-4 rounded-xl border border-cyan-800/70 bg-slate-900 p-5">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-cyan-300">Ensemble Poisson + Dixon-Coles · ricerca</p>
+            <h2 className="mt-1 text-xl font-semibold text-white">Validazione a tre partizioni</h2>
+            <p className="mt-1 text-xs text-slate-400">Training: {calibratedBacktest.partitions.training.matches} · Validation: {calibratedBacktest.partitions.validation.matches_evaluated} · Test intatto: {calibratedBacktest.partitions.test.matches_evaluated}</p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Metric label="Peso Dixon-Coles" value={(Number(calibratedBacktest.selected_parameters.dixon_coles_weight) * 100).toFixed(0) + '%'} />
+            <Metric label="Peso Poisson" value={(Number(calibratedBacktest.selected_parameters.poisson_weight) * 100).toFixed(0) + '%'} />
+            <Metric label="Temperatura" value={Number(calibratedBacktest.selected_parameters.temperature).toFixed(2)} />
+            <Metric label="Log loss test" value={Number(calibratedBacktest.partitions.test.metrics.log_loss).toFixed(4)} />
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <Metric label="Brier test" value={Number(calibratedBacktest.partitions.test.metrics.brier_score).toFixed(4)} />
+            <Metric label="Brier skill" value={(Number(calibratedBacktest.partitions.test.metrics.brier_skill_vs_uniform) * 100).toFixed(1) + '%'} />
+            <Metric label="Errore calibrazione" value={Number(calibratedBacktest.partitions.test.metrics.top_class_expected_calibration_error).toFixed(4)} />
+            <Metric label="Accuracy test" value={(Number(calibratedBacktest.partitions.test.metrics.accuracy) * 100).toFixed(1) + '%'} />
+          </div>
+          <div className="rounded-lg bg-slate-800 p-3 text-xs leading-5 text-slate-300">
+            <p>Training: {calibratedBacktest.partitions.training.from} → {calibratedBacktest.partitions.training.to}</p>
+            <p>Validation: {calibratedBacktest.partitions.validation.from} → {calibratedBacktest.partitions.validation.to}</p>
+            <p>Test: {calibratedBacktest.partitions.test.from} → {calibratedBacktest.partitions.test.to}</p>
+            <p className="mt-2 text-amber-200">Il peso e la temperatura sono scelti esclusivamente sulla validation. La stima della generalizzazione è quella del test finale, non quella della validation.</p>
+          </div>
+          <p className="text-xs leading-5 text-amber-200">{calibratedBacktest.warning}</p>
+        </section>
+      )}
 
       {backtest && (
         <section className="space-y-4 rounded-xl border border-violet-800/70 bg-slate-900 p-5">
