@@ -35,7 +35,12 @@ function LoginScreen({ onLogin }: { onLogin: (password: string) => Promise<void>
 function App() {
   const [authenticated, setAuthenticated] = useState(false);
   const [checking, setChecking] = useState(true);
-  useEffect(() => { getSession().then(() => setAuthenticated(true)).catch(() => setAuthenticated(false)).finally(() => setChecking(false)); }, []);
+  useEffect(() => {
+    const handleExpiredSession = () => setAuthenticated(false);
+    window.addEventListener('betting:session-expired', handleExpiredSession);
+    getSession().then(() => setAuthenticated(true)).catch(() => setAuthenticated(false)).finally(() => setChecking(false));
+    return () => window.removeEventListener('betting:session-expired', handleExpiredSession);
+  }, []);
   async function handleLogin(password: string) { await login(password); setAuthenticated(true); }
   async function handleLogout() { try { await logout(); } finally { setAuthenticated(false); } }
   if (checking) return <main className="min-h-screen flex items-center justify-center bg-[#0d1117] text-sm text-gray-400">Verifica della sessione…</main>;
