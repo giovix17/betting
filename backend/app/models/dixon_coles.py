@@ -129,7 +129,7 @@ def fit_dixon_coles(matches, xi=0.0065, max_iterations=2_000):
             initial,
             method="L-BFGS-B",
             bounds=bounds,
-            options={"maxiter": max(max_iterations, 5000), "ftol": 1e-9, "gtol": 1e-6, "maxls": 50},
+            options={"maxiter": max_iterations, "ftol": 1e-9, "gtol": 1e-6, "maxls": 50},
         )
         if np.isfinite(candidate.fun) and np.all(np.isfinite(candidate.x)):
             results.append(candidate)
