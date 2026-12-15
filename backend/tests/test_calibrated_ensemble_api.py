@@ -65,3 +65,13 @@ def test_calibrated_ensemble_endpoint_persists_test_partition_metrics(monkeypatc
     assert db.saved.test_matches_evaluated == 29
     assert db.saved.cutoff_date == datetime(2025, 1, 10)
     assert db.saved.status == "chronological_train_validation_test_research"
+
+
+def test_calibrated_ensemble_route_is_registered_under_historical_api():
+    from app.main import app
+
+    assert any(
+        route.path == "/api/historical/calibrated-ensemble"
+        and "POST" in (getattr(route, "methods", None) or set())
+        for route in app.routes
+    )
