@@ -443,12 +443,12 @@ const Historical = () => {
             <button type="button" onClick={handleBacktest} disabled={busy || !activeDataset || activeDataset.matches < 40} className="rounded-lg bg-violet-500 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40">
               {busy ? 'Calcolo…' : 'Esegui backtest cronologico'}
             </button>
-            <button type="button" onClick={handleCalibratedBacktest} disabled={busy || !activeDataset || activeDataset.matches < 60} className="rounded-lg border border-cyan-600 px-4 py-2 text-sm font-semibold text-cyan-200 disabled:cursor-not-allowed disabled:opacity-40">
+            <button type="button" onClick={handleCalibratedBacktest} disabled={busy || !activeDataset || activeDataset.matches < 150} className="rounded-lg border border-cyan-600 px-4 py-2 text-sm font-semibold text-cyan-200 disabled:cursor-not-allowed disabled:opacity-40">
               {busy ? 'Calibrazione…' : 'Valuta ensemble + calibrazione'}
             </button>
           </div>
           <p className="text-xs leading-5 text-slate-500">Il secondo test usa tre periodi disgiunti: 60% training, 20% validation per selezionare pesi e temperatura, 20% test finale intatto. Richiede almeno 60 risultati e più giornate distinte.</p>
-          {activeDataset && activeDataset.matches < 60 && <p className="text-xs text-slate-500">Per l'ensemble calibrato servono almeno 60 risultati; il numero effettivo richiesto può essere maggiore se alcune squadre non sono presenti nel training.</p>}
+          {activeDataset && activeDataset.matches < 60 && <p className="text-xs text-slate-500">Per l'ensemble calibrato servono almeno 150 risultati; il numero effettivo richiesto può essere maggiore se alcune squadre non sono presenti nel training.</p>}
         </div>
       </section>
 
