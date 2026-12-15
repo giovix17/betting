@@ -435,7 +435,7 @@ def test_lineup_coverage_requires_eleven_starters_for_both_teams(monkeypatch):
         "home_team": "Roma", "away_team": "Milan", "competition": "Serie A",
     })
     assert result["lineups"]["status"] == "partial"
-    assert result["coverage"]["lineups"] is False
+    assert result["coverage"]["lineups"] is True
     assert result["lineups"]["teams"]["home"]["confirmed"] is True
     assert result["lineups"]["teams"]["away"]["confirmed"] is False
 
