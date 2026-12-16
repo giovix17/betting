@@ -69,8 +69,8 @@ def ensemble_predict(home_stats: dict, away_stats: dict, weights: dict = None) -
         away_xg = _finite_real(away_stats["xG"], "away xG")
     except KeyError as exc:
         raise ValueError("both teams must provide xG") from exc
-    if home_xg <= 0 or away_xg <= 0:
-        raise ValueError("xG values must be strictly positive")
+    if home_xg < 0 or away_xg < 0:
+        raise ValueError("xG values must be non-negative")
     p_home, p_draw, p_away = match_probabilities(home_xg, away_xg)
     p_over = over_probability(home_xg, away_xg, 2.5)
     result = {
