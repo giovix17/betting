@@ -40,3 +40,39 @@ def test_top_five_coverage_reports_observed_rows_without_inventing_missing_leagu
         assert premier_league["status"] == "no_data"
         assert premier_league["seasons"] == []
     engine.dispose()
+
+
+def test_historical_archive_audit_flags_duplicates_name_variants_gaps_and_extreme_scores():
+    from app.api.historical_coverage import historical_archive_audit
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        db.add_all([
+            HistoricalMatch(
+                fingerprint="c" * 64, competition="SA", season="2024-2025",
+                match_date=datetime(2024, 8, 17), home_team="Inter", away_team="Juventus",
+                home_goals=2, away_goals=1, source="source-a",
+            ),
+            HistoricalMatch(
+                fingerprint="d" * 64, competition="SA", season="2024-2025",
+                match_date=datetime(2024, 8, 17), home_team="INTER", away_team="Juventus",
+                home_goals=2, away_goals=1, source="source-b",
+            ),
+            HistoricalMatch(
+                fingerprint="e" * 64, competition="SA", season="2024-2025",
+                match_date=datetime(2024, 10, 1), home_team="AC Milan", away_team="Roma",
+                home_goals=11, away_goals=0, source="source-a",
+            ),
+        ])
+        db.commit()
+        result = historical_archive_audit(db)
+        checks = result["checks"]
+        assert result["records_audited"] == 3
+        assert checks["duplicate_fixture_identity"]["count"] == 1
+        assert checks["team_name_variants_after_basic_normalization"]["count"] >= 1
+        assert checks["extreme_score_over_10_goals"]["count"] == 1
+        assert checks["observed_date_gaps_over_21_days"]["count"] == 1
+        assert len(checks["source_distribution"]) == 2
+        assert "read-only" in result["policy"]
+    engine.dispose()
