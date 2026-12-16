@@ -10,7 +10,7 @@ All endpoints are private and registered under `/api/intelligence`.
 - Provider fixture IDs are retained as input context but are not treated as equivalent to local database IDs. Matching is read-only and never creates links.
 
 ## Prediction Archive
-- `POST /predictions/archive` stores a 1X2 probability snapshot, model name/version/run, provenance list and input hash.
+- `POST /predictions/archive-from-evaluation/{match_id}` captures the actual available research evaluation from the stored model and fixture, including model-run ID, model JSON digest, fixture source/timestamp and derived input hash. This is the preferred capture path; if the model evaluation is unavailable, the endpoint fails closed.\n- `POST /predictions/archive` remains available for explicitly documented external/manual model snapshots.
 - Probabilities must be finite, in [0,1], and sum to 1 within 0.001.
 - A deterministic fingerprint makes identical submissions idempotent.
 - `GET /predictions/archive` is read-only.
