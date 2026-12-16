@@ -11,6 +11,7 @@ import BetLedger from './pages/BetLedger';
 import Settings from './pages/Settings';
 import Historical from './pages/Historical';
 import QuoteCenter from './pages/QuoteCenter';
+import IntelligenceCenter from './pages/IntelligenceCenter';
 import { getSession, login, logout } from './services/api';
 
 function LoginScreen({ onLogin }: { onLogin: (password: string) => Promise<void> }) {
@@ -58,6 +59,7 @@ function App() {
     <Route path="/bet-ledger" element={<BetLedger />} />
     <Route path="/settings" element={<Settings />} />
     <Route path="/historical" element={<Historical />} />
+    <Route path="/intelligence" element={<IntelligenceCenter />} />
     <Route path="*" element={<Navigate to="/" replace />} />
   </Routes></Layout></HashRouter>;
 }
