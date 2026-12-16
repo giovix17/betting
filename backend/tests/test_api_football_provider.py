@@ -462,3 +462,9 @@ def test_lineup_team_placeholders_without_starters_are_not_available(monkeypatch
     assert result["lineups"]["status"] == "not_returned"
     assert result["coverage"]["lineups"] is False
     assert not any(team["confirmed"] for team in result["lineups"]["teams"].values())
+
+
+def test_api_football_team_normalization_handles_frosinone_and_lazio_variants():
+    assert ApiFootballProvider._norm("Frosinone Calcio") == ApiFootballProvider._norm("Frosinone")
+    assert ApiFootballProvider._norm("SS Lazio") == ApiFootballProvider._norm("Lazio")
+    assert ApiFootballProvider._norm("Lazio Calcio") == ApiFootballProvider._norm("Lazio")

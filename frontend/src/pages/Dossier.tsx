@@ -273,9 +273,25 @@ const Dossier = () => {
       recent_form: data.fallback?.active ? 'Forma recente da risultati (ultime 5/10)' : 'Forma ultime 10 partite',
       xg: 'Expected goals (xG)',
     };
-    return Object.entries(labels).map(([key, label]) => ({
-      key, label, available: data.coverage?.[key] === true,
-    }));
+    return Object.entries(labels).map(([key, label]) => {
+      const available = data.coverage?.[key] === true;
+      if (key !== 'recent_form') return { key, label, available, partial: false, detail: '' };
+      const sampleSize = (side: 'home' | 'away') => {
+        const form = data.recent_form?.[side] ?? {};
+        const matchCount = Array.isArray(form.matches) ? form.matches.length : 0;
+        const last5 = Number(form.last_5?.played ?? 0);
+        const last10 = Number(form.last_10?.played ?? 0);
+        return Math.max(matchCount, last5, last10, 0);
+      };
+      const homeSample = sampleSize('home');
+      const awaySample = sampleSize('away');
+      const detail = available ? `Casa ${homeSample}/10 · Trasferta ${awaySample}/10` : '';
+      return {
+        key, label, available,
+        partial: available && (homeSample < 10 || awaySample < 10),
+        detail,
+      };
+    });
   }, [data]);
   const coverageCount = coverageItems.filter(item => item.available).length;
   const fallbackHomeResults = data?.recent_form?.home?.matches?.length ?? 0;
@@ -384,7 +400,7 @@ const Dossier = () => {
           <div className="text-right"><div className="text-2xl font-bold tabular-nums text-white">{coverageCount}/{coverageItems.length}</div><div className="text-xs text-slate-500">sezioni con dati reali</div></div>
         </div>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {coverageItems.map(item => <div key={item.key} className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2.5"><span className="text-xs text-slate-300">{item.label}</span><span className={`text-[11px] font-semibold ${item.available ? 'text-emerald-300' : 'text-amber-300'}`}>{item.available ? 'Presente' : 'Non disponibile'}</span></div>)}
+          {coverageItems.map(item => <div key={item.key} className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2.5"><div><div className="text-xs text-slate-300">{item.label}</div>{item.detail && <div className="mt-1 text-[10px] text-slate-500">{item.detail}</div>}</div><span className={`text-[11px] font-semibold ${!item.available ? 'text-amber-300' : item.partial ? 'text-sky-300' : 'text-emerald-300'}`}>{!item.available ? 'Non disponibile' : item.partial ? 'Parziale' : 'Presente'}</span></div>)}
         </div>
         <p className="text-[11px] text-slate-500">Le sezioni non presenti vengono escluse dall’analisi: non sono stimate né considerate valori pari a zero.</p>
         {(data.coverage?.warnings ?? []).length > 0 && <details className="rounded-lg border border-amber-900/50 bg-amber-950/10 p-3"><summary className="cursor-pointer text-xs font-semibold text-amber-300">Dettagli sulle sezioni mancanti ({data.coverage!.warnings!.length})</summary><ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-amber-200">{data.coverage!.warnings!.map((warning:string,index:number) => <li key={index}>{warning}</li>)}</ul></details>}

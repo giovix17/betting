@@ -33,6 +33,7 @@ def _team_key(value: str | None) -> str:
         "sassuolocalcio": "sassuolo", "empolifc": "empoli",
         "uslecce": "lecce", "acmonza": "monza", "monza1912": "monza",
         "uscremonese": "cremonese",
+        "frosinonecalcio": "frosinone", "sslazio": "lazio", "laziocalcio": "lazio",
     }
     if key in aliases:
         return aliases[key]

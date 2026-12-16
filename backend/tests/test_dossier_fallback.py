@@ -134,3 +134,11 @@ def test_pitchapi_only_fallback_does_not_claim_editorial_injury_coverage(monkeyp
     assert "editoriale" not in result["source"].lower()
     assert "nessuna fonte alternativa verificata" in result["injuries"]["note"].lower()
     assert any("Indisponibili non disponibili" in warning for warning in result["coverage"]["warnings"])
+
+
+def test_frosinone_and_lazio_provider_names_are_reconciled():
+    from app.collectors.dossier_fallback import _team_key
+
+    assert _team_key("Frosinone Calcio") == _team_key("Frosinone")
+    assert _team_key("SS Lazio") == _team_key("Lazio")
+    assert _team_key("Lazio Calcio") == _team_key("Lazio")
