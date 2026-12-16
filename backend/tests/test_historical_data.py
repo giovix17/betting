@@ -72,3 +72,30 @@ def test_historical_import_deduplicates_inside_batch_and_against_database():
         db.commit()
         assert db.query(HistoricalMatch).count() == 1
     engine.dispose()
+
+
+def test_large_historical_import_deduplicates_across_query_chunks():
+    from datetime import datetime, timedelta
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.api.historical import _persist_historical_rows
+    from app.database.models import Base, HistoricalMatch
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    rows = [{
+        "date": datetime(2025, 1, 1) + timedelta(days=index),
+        "home_team": f"Home {index}",
+        "away_team": f"Away {index}",
+        "home_goals": index % 4,
+        "away_goals": (index + 1) % 4,
+    } for index in range(501)]
+    with Session(engine) as db:
+        inserted, duplicates = _persist_historical_rows(db, "SA", "2024-2025", rows[:500], "seed")
+        assert (inserted, duplicates) == (500, 0)
+        db.commit()
+        inserted, duplicates = _persist_historical_rows(db, "SA", "2024-2025", rows, "large-import")
+        assert (inserted, duplicates) == (1, 500)
+        db.commit()
+        assert db.query(HistoricalMatch).count() == 501
+    engine.dispose()
