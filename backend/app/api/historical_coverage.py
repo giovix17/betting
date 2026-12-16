@@ -114,6 +114,7 @@ def top_five_model_calibration(db: Session = Depends(get_db)):
         model = latest_model.get(code)
         metrics = {}
         fold_results = []
+        payload = {}
         if validation:
             try:
                 payload = json.loads(validation.metrics_json)
