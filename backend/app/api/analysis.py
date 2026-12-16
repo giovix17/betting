@@ -294,6 +294,18 @@ def value_scanner(db: Session = Depends(get_db)):
         "required": "Almeno 3 fold cronologici, 100 partite, Brier skill > 0 e log loss migliore della baseline uniforme",
         "detail": "Le metriche out-of-sample superano i controlli minimi di baseline; resta necessaria la validazione economica con quote storiche Sisal." if calibration_pass else "La validazione walk-forward non supera ancora i requisiti minimi. Il sistema può mostrare analisi esplorative, ma non deve emettere value bet.",
     })
+    # A predictive backtest is not an economic betting backtest. Until the
+    # platform stores chronologically aligned, executable Sisal prices for
+    # every out-of-sample prediction and computes ROI/CLV after settlement,
+    # technical readiness must never be confused with betting readiness.
+    checks.append({
+        "id": "economic_backtest",
+        "label": "Backtest economico con quote Sisal storiche",
+        "status": "fail",
+        "observed": 0,
+        "required": "Previsioni out-of-sample collegate a quote Sisal realmente osservate prima del calcio d'inizio, esiti verificati, ROI e CLV",
+        "detail": "Non è ancora disponibile una validazione economica completa che colleghi ogni previsione out-of-sample a una quota Sisal eseguibile osservata al momento corretto e a un esito verificato. Brier e Log Loss, da soli, non dimostrano un vantaggio economico.",
+    })
     ready = all(item["status"] == "pass" for item in checks)
     return {
         "items": [],
@@ -318,6 +330,7 @@ def value_scanner(db: Session = Depends(get_db)):
         "safety": {
             "signals_emitted": False,
             "model_calibration_confirmed": False,
+            "economic_edge_confirmed": False,
             "note": "Nessun suggerimento di puntata viene generato da questa diagnostica.",
         },
     }
