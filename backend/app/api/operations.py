@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from app.collectors.api_football_provider import ApiFootballAccountSuspended, ApiFootballInvalidKey, ApiFootballProvider
 from app.collectors.football_data_provider import FootballDataProvider
 from app.collectors.sisal_odds_feed import SisalOddsFeed
+from app.collectors.provider_registry import build_provider_registry
 from app.config import settings
 from app.database.db import get_db
 from app.database.models import HistoricalMatch, Match, OddsSnapshot, ProviderDailyUsage, ProviderMonthlyUsage
@@ -192,6 +193,53 @@ def _save_odds_observations(db: Session, items: list[dict], fetched_at: datetime
     if pending:
         db.add_all(pending)
     return len(pending), skipped
+
+
+def _persist_fixture_observations(db: Session, items: list[dict]) -> int:
+    """Persist fixtures with provider provenance and absolute UTC timestamps."""
+    saved = 0
+    for item in items:
+        required = ("id", "competition", "kickoff", "home_team", "away_team")
+        if any(item.get(key) in (None, "") for key in required):
+            continue
+        kickoff = item["kickoff"]
+        if isinstance(kickoff, str):
+            try:
+                kickoff = datetime.fromisoformat(kickoff.replace("Z", "+00:00"))
+            except ValueError:
+                continue
+        if not isinstance(kickoff, datetime):
+            continue
+        if kickoff.tzinfo is None:
+            kickoff = kickoff.replace(tzinfo=timezone.utc)
+        kickoff = kickoff.astimezone(timezone.utc).replace(tzinfo=None)
+        source_updated_at = item.get("source_updated_at")
+        if isinstance(source_updated_at, str):
+            try:
+                source_updated_at = datetime.fromisoformat(source_updated_at.replace("Z", "+00:00"))
+            except ValueError:
+                source_updated_at = None
+        if isinstance(source_updated_at, datetime):
+            if source_updated_at.tzinfo is None:
+                source_updated_at = source_updated_at.replace(tzinfo=timezone.utc)
+            source_updated_at = source_updated_at.astimezone(timezone.utc).replace(tzinfo=None)
+        else:
+            source_updated_at = None
+        values = {
+            "id": int(item["id"]),
+            "competition": str(item["competition"]),
+            "season": item.get("season"),
+            "date": kickoff.replace(hour=0, minute=0, second=0, microsecond=0),
+            "kickoff": kickoff,
+            "home_team": str(item["home_team"]),
+            "away_team": str(item["away_team"]),
+            "status": str(item.get("status") or "unknown"),
+            "source": str(item.get("source") or "unknown")[:120],
+            "source_updated_at": source_updated_at,
+        }
+        db.merge(Match(**values))
+        saved += 1
+    return saved
 
 
 def _safe_provider_error(exc: Exception) -> dict:
@@ -465,6 +513,7 @@ def get_data_status(db: Session = Depends(get_db)):
     return {
         "generated_at": now.isoformat() + "Z",
         "data_mode": settings.DATA_MODE,
+        "provider_registry": build_provider_registry(settings, last_probe),
         "providers": {
             "fixtures_and_results": {
                 "provider": "football-data.org v4",
@@ -592,19 +641,12 @@ def probe_live_data(db: Session = Depends(get_db)):
                 api_key=settings.FOOTBALL_DATA_API_KEY,
                 competitions=settings.FOOTBALL_DATA_COMPETITIONS,
             ).get_matches(target_date, date_to)
-            for item in result["items"]:
-                values = {
-                    key: value for key, value in item.items()
-                    if key in {"id", "competition", "season", "date", "kickoff", "home_team", "away_team", "status"}
-                }
-                if values.get("kickoff") and values["kickoff"].tzinfo:
-                    values["kickoff"] = values["kickoff"].replace(tzinfo=None)
-                db.merge(Match(**values))
+            matches_persisted = _persist_fixture_observations(db, result["items"])
             db.commit()
             report["fixtures_and_results"] = {
                 "status": "reachable",
                 "matches_received": len(result["items"]),
-                "matches_persisted": len(result["items"]),
+                "matches_persisted": matches_persisted,
                 "source": "football-data.org",
                 "requested_date": target_date.isoformat(),
                 "requested_date_to": date_to.isoformat(),
