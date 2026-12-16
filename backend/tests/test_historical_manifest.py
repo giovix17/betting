@@ -94,3 +94,33 @@ def test_manifest_audit_rejects_invalid_dates_scores_and_identical_teams():
                 audit_against_fixture_manifest(_payload([fixture]), db)
             assert error.value.status_code == 422
     engine.dispose()
+
+
+def test_manifest_audit_uses_only_manually_verified_team_aliases():
+    from app.api.team_identity import TeamIdentityCreate, TeamAliasCreate, create_team_identity, create_team_alias
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        team = create_team_identity(TeamIdentityCreate(
+            competition="SA", canonical_name="Internazionale Milano"
+        ), db)["team"]
+        create_team_alias(TeamAliasCreate(
+            team_identity_id=team["id"],
+            alias_name="Inter",
+            source_name="Verified club registry",
+            verification_note="Manually cross-checked against the club's official identity.",
+        ), db)
+        db.add(HistoricalMatch(
+            fingerprint="d" * 64, competition="SA", season="2024-2025",
+            match_date=datetime(2024, 8, 17), home_team="Inter", away_team="Juventus",
+            home_goals=2, away_goals=1, source="dataset-a",
+        ))
+        db.commit()
+        result = audit_against_fixture_manifest(_payload([
+            {"date": "2024-08-17", "home_team": "Internazionale Milano", "away_team": "Juventus", "home_goals": 2, "away_goals": 1},
+        ]), db)
+        assert result["matched_fixture_identities"] == 1
+        assert result["missing_fixtures"]["count"] == 0
+        assert result["unexpected_observed_fixtures"]["count"] == 0
+    engine.dispose()
