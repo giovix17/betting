@@ -1,244 +1,76 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { getCalendar, getStandings } from '../services/api';
+import { getCalendar } from '../services/api';
 
-type MatchItem = {
-  id: number;
-  competition?: string;
-  competition_code?: string;
-  kickoff?: string;
-  home_team: string;
-  away_team: string;
-  status?: string;
-  home_score?: number | null;
-  away_score?: number | null;
-  matchday?: number | null;
+type MatchItem = { id: number; competition?: string; competition_code?: string; kickoff?: string; home_team: string; away_team: string; status?: string; matchday?: number | null };
+type CalendarResponse = { items?: MatchItem[]; source?: string; data_mode?: string; is_stale?: boolean; warning?: string; message?: string };
+const TZ = 'Europe/Rome';
+const parsedDate = (value?: string) => { if (!value) return null; const d = new Date(value); return Number.isNaN(d.getTime()) ? null : d; };
+const dayKey = (value?: string) => { const d = parsedDate(value); return d ? new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d) : 'unknown'; };
+const dayLabel = (value?: string) => { const d = parsedDate(value); return d ? new Intl.DateTimeFormat('it-IT', { weekday: 'long', day: 'numeric', month: 'long', timeZone: TZ }).format(d) : 'Data non disponibile'; };
+const timeLabel = (value?: string) => { const d = parsedDate(value); return d ? new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit', timeZone: TZ }).format(d) : '—'; };
+const statusOf = (value?: string) => {
+ const key = (value || '').toUpperCase();
+ if (['IN_PLAY','PAUSED','LIVE'].includes(key)) return 'LIVE';
+ if (['FINISHED','AWARDED'].includes(key)) return 'FINISHED';
+ if (['POSTPONED','SUSPENDED','CANCELLED'].includes(key)) return 'POSTPONED';
+ return 'UPCOMING';
+};
+const statusLabel = (value?: string) => ({ LIVE: 'In corso', FINISHED: 'Terminata', POSTPONED: 'Rinviata', UPCOMING: 'Programmata' }[statusOf(value)] || 'Programmata');
+const exportCsv = (items: MatchItem[]) => {
+ const safe = (v: unknown) => { const s = String(v ?? ''); return '"' + (/^[=+\-@\t\r]/.test(s) ? "'" + s : s).replace(/"/g, '""') + '"'; };
+ const rows = [['data_ora','competizione','casa','trasferta','stato','giornata'].map(safe).join(';'), ...items.map(m => [parsedDate(m.kickoff)?.toLocaleString('it-IT', { timeZone: TZ }) ?? '', m.competition ?? '', m.home_team, m.away_team, statusLabel(m.status), m.matchday ?? ''].map(safe).join(';'))];
+ const url = URL.createObjectURL(new Blob(['\uFEFF' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+ const a = document.createElement('a'); a.href = url; a.download = 'calendario-partite.csv'; document.body.appendChild(a); a.click(); a.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 
-const ITALY_TZ = 'Europe/Rome';
-const validDate = (value?: string) => {
-  if (!value) return null;
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
-};
-const formatDay = (value?: string) => {
-  const parsed = validDate(value);
-  return parsed ? new Intl.DateTimeFormat('it-IT', { weekday: 'long', day: '2-digit', month: 'long', timeZone: ITALY_TZ }).format(parsed) : 'Data non disponibile';
-};
-const formatKickoff = (value?: string) => {
-  const parsed = validDate(value);
-  return parsed ? new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit', timeZone: ITALY_TZ }).format(parsed) : 'Orario n/d';
-};
-const statusLabel = (status?: string) => {
-  const key = (status ?? '').toUpperCase();
-  if (['FINISHED', 'AWARDED'].includes(key)) return 'Terminata';
-  if (['IN_PLAY', 'PAUSED', 'LIVE'].includes(key)) return 'In corso';
-  if (['POSTPONED', 'SUSPENDED'].includes(key)) return 'Rinviata / sospesa';
-  if (['CANCELLED'].includes(key)) return 'Annullata';
-  return 'Programmata';
-};
+function MatchRow({ match, favorite, onFavorite }: { match: MatchItem; favorite: boolean; onFavorite: () => void }) {
+ return <article className="match-list-row">
+  <div className="match-list-time"><strong>{timeLabel(match.kickoff)}</strong><span>{match.matchday ? 'Giornata ' + match.matchday : statusLabel(match.status)}</span></div>
+  <div className="match-list-teams"><strong>{match.home_team}</strong><span>—</span><strong>{match.away_team}</strong><small>{match.competition || match.competition_code || 'Competizione non indicata'}</small></div>
+  <button type="button" className={favorite ? 'match-favorite match-favorite-active' : 'match-favorite'} aria-label={favorite ? 'Rimuovi dai preferiti' : 'Aggiungi ai preferiti'} aria-pressed={favorite} onClick={onFavorite}>{favorite ? '★' : '☆'}</button>
+  <Link to={'/dossier?matchId=' + match.id} className="match-open-link">Analizza <span>↗</span></Link>
+ </article>;
+}
 
-const exportMatchesCsv = (matches: MatchItem[]) => {
-  const columns = ['data_ora_italiana', 'competizione', 'squadra_casa', 'squadra_trasferta', 'stato', 'giornata'];
-  const escapeCsv = (value: unknown) => {
-    const raw = String(value ?? '');
-    const safe = ['=', '+', '-', '@', '\t', '\r'].includes(raw.charAt(0)) ? "'" + raw : raw;
-    return `"${safe.replace(/"/g, '""')}"`;
-  };
-  const rows = matches.map(match => [
-    validDate(match.kickoff) ? validDate(match.kickoff)!.toLocaleString('it-IT', { timeZone: ITALY_TZ }) : '',
-    match.competition ?? '', match.home_team, match.away_team, statusLabel(match.status), match.matchday ?? '',
-  ].map(escapeCsv).join(';'));
-  const csv = '\uFEFF' + [columns.map(escapeCsv).join(';'), ...rows].join('\r\n');
-  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `betting-matches-${new Date().toISOString().slice(0, 10)}.csv`;
-  document.body.appendChild(link); link.click(); link.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-};
-
-const Matches = () => {
-  const [matches, setMatches] = useState<MatchItem[]>([]);
-  const [days, setDays] = useState(7);
-  const [search, setSearch] = useState('');
-  const [competition, setCompetition] = useState('ALL');
-  const [statusFilter, setStatusFilter] = useState('ALL');
-  const [favoriteOnly, setFavoriteOnly] = useState(false);
-  const [favoriteIds, setFavoriteIds] = useState<number[]>(() => {
-    try {
-      const parsed: unknown = JSON.parse(window.localStorage.getItem('betting_favorite_matches') || '[]');
-      return Array.isArray(parsed) ? parsed.filter((value): value is number => Number.isSafeInteger(value) && value > 0) : [];
-    } catch { return []; }
-  });
-  const [loadingMatches, setLoadingMatches] = useState(false);
-  const [calendarError, setCalendarError] = useState('');
-  const [calendarStale, setCalendarStale] = useState(false);
-  const [calendarMeta, setCalendarMeta] = useState<{ date_from?: string; date_to?: string; source?: string; coverage_note?: string; diagnostics?: any }>({});
-  const [lastRefresh, setLastRefresh] = useState('');
-  const [standingsCode, setStandingsCode] = useState('');
-  const [standings, setStandings] = useState<any>(null);
-  const [standingsLoading, setStandingsLoading] = useState(false);
-  const [standingsError, setStandingsError] = useState('');
-
-  const loadCalendar = useCallback(async () => {
-    setLoadingMatches(true);
-    setCalendarError('');
-    try {
-      const response = await getCalendar(days);
-      const items = (response.data.items ?? []) as MatchItem[];
-      setMatches(items);
-      setCalendarMeta(response.data);
-      setCalendarStale(response.data?.is_stale === true || response.data?.data_mode === 'STALE_CACHE');
-      setLastRefresh(new Date().toLocaleTimeString('it-IT', { timeZone: ITALY_TZ }));
-    } catch (error: any) {
-      setCalendarStale(true);
-      setCalendarError(error?.response?.data?.detail ?? error?.message ?? 'Calendario non raggiungibile. I dati precedenti restano visibili se disponibili.');
-    } finally {
-      setLoadingMatches(false);
-    }
-  }, [days]);
-
-  useEffect(() => { try { window.localStorage.setItem('betting_favorite_matches', JSON.stringify(favoriteIds)); } catch { /* Favorites remain usable for the current session when storage is unavailable. */ } }, [favoriteIds]);
-  const toggleFavorite = (id: number) => setFavoriteIds(current => current.includes(id) ? current.filter(value => value !== id) : [...current, id]);
-
-  useEffect(() => { void loadCalendar(); }, [loadCalendar]);
-
-  const competitions = useMemo(
-    () => Array.from(new Set(matches.map(item => item.competition).filter(Boolean) as string[])).sort(),
-    [matches],
-  );
-  const competitionEntries = useMemo(() => {
-    const byCode = new Map<string, string>();
-    matches.forEach(item => {
-      if (item.competition_code) byCode.set(item.competition_code, item.competition ?? item.competition_code);
-    });
-    return Array.from(byCode, ([code, name]) => ({ code, name })).sort((a, b) => a.name.localeCompare(b.name));
-  }, [matches]);
-  useEffect(() => {
-    if (!standingsCode && competitionEntries.length) setStandingsCode(competitionEntries[0].code);
-  }, [competitionEntries, standingsCode]);
-  const loadStandings = async () => {
-    if (!standingsCode) return;
-    setStandingsLoading(true);
-    setStandingsError('');
-    try {
-      const response = await getStandings(standingsCode);
-      setStandings(response.data);
-    } catch (error: any) {
-      setStandings(null);
-      setStandingsError(error?.response?.data?.detail ?? error?.message ?? 'Classifica non disponibile.');
-    } finally {
-      setStandingsLoading(false);
-    }
-  };
-  const visibleMatches = useMemo(() => matches
-    .filter(match => competition === 'ALL' || match.competition === competition)
-    .filter(match => !search || `${match.home_team} ${match.away_team} ${match.competition ?? ''}`.toLowerCase().includes(search.toLowerCase()))
-    .filter(match => {
-      const status = (match.status ?? '').toUpperCase();
-      if (statusFilter === 'UPCOMING') return !['FINISHED', 'AWARDED', 'IN_PLAY', 'PAUSED', 'LIVE', 'POSTPONED', 'SUSPENDED', 'CANCELLED'].includes(status);
-      if (statusFilter === 'LIVE') return ['IN_PLAY', 'PAUSED', 'LIVE'].includes(status);
-      if (statusFilter === 'FINISHED') return ['FINISHED', 'AWARDED'].includes(status);
-      if (statusFilter === 'POSTPONED') return ['POSTPONED', 'SUSPENDED', 'CANCELLED'].includes(status);
-      return true;
-    })
-    .filter(match => !favoriteOnly || favoriteIds.includes(match.id))
-    .sort((a, b) => (a.kickoff ?? '').localeCompare(b.kickoff ?? '')),
-  [matches, competition, search, statusFilter, favoriteOnly, favoriteIds]);
-
-
-  return <div className="space-y-6">
-    <section className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-cyan-400">Live football workspace</p>
-        <h1 className="mt-2 text-3xl font-bold tracking-tight text-white">Centro Partite</h1>
-        <p className="mt-2 max-w-3xl text-sm text-slate-400">Calendario dei campionati effettivamente disponibili, con priorità alle cinque principali leghe europee. Apri una partita per consultare il dossier; i prezzi osservati sono raccolti nel Centro Quote.</p>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <button className="rounded-lg border border-slate-700 px-4 py-2 text-sm text-slate-200 hover:bg-slate-800" onClick={() => void loadCalendar()} disabled={loadingMatches}>{loadingMatches ? 'Carico calendario…' : 'Aggiorna partite'}</button>
-        <button className="rounded-lg border border-slate-700 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-40" onClick={() => exportMatchesCsv(visibleMatches)} disabled={!visibleMatches.length} title="Esporta il calendario filtrato">Esporta CSV</button>
-        <button className={`rounded-lg border px-4 py-2 text-sm font-medium transition ${favoriteOnly ? 'border-amber-500/60 bg-amber-500/10 text-amber-200' : 'border-slate-700 text-slate-300 hover:bg-slate-800'}`} onClick={() => setFavoriteOnly(value => !value)} aria-pressed={favoriteOnly}>★ {favoriteOnly ? 'Mostra tutte' : `Preferiti (${favoriteIds.length})`}</button>
-      </div>
-    </section>
-
-    <section className="grid gap-3 sm:grid-cols-3">
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4"><div className="text-xs text-slate-500">Partite nel periodo</div><div className="mt-2 text-3xl font-bold tabular-nums">{matches.length}</div><div className="mt-1 text-xs text-slate-500">{calendarMeta.date_from ?? '—'} → {calendarMeta.date_to ?? '—'}</div></div>
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4"><div className="text-xs text-slate-500">Preferiti salvati</div><div className="mt-2 text-3xl font-bold tabular-nums">{favoriteIds.length}</div><div className="mt-1 text-xs text-slate-500">Memorizzati su questo browser</div></div>
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-4"><div className="text-xs text-slate-500">Ultimo aggiornamento calendario</div><div className="mt-2 text-xl font-bold tabular-nums">{lastRefresh || '—'}</div><div className="mt-1 text-xs text-slate-500">Fonte: {calendarMeta.source ?? 'non indicata'}</div></div>
-    </section>
-
-    {calendarError && <div role="alert" className="rounded-xl border border-amber-800/70 bg-amber-950/30 p-4 text-sm text-amber-200">{calendarError}</div>}
-    {calendarStale && matches.length > 0 && <div role="status" className="rounded-xl border border-amber-900/50 bg-amber-950/20 px-4 py-3 text-xs text-amber-200">Stai visualizzando l’ultima copia disponibile del calendario. Ricontrolla orari e stato delle partite prima di usarli.</div>}
-
-    <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-4 sm:p-5">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-        <div><h2 className="text-lg font-semibold text-white">Programma delle partite</h2><p className="mt-1 text-xs text-slate-500">Fuso orario: Europe/Rome · ordinamento per calcio d'inizio</p></div>
-        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-          <label className="text-xs text-slate-400">Periodo<select className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" value={days} onChange={event => setDays(Number(event.target.value))}><option value={3}>Prossimi 3 giorni</option><option value={7}>Prossimi 7 giorni</option><option value={14}>Prossimi 14 giorni</option></select></label>
-          <label className="text-xs text-slate-400">Campionato<select className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" value={competition} onChange={event => setCompetition(event.target.value)}><option value="ALL">Tutti i campionati</option>{competitions.map(value => <option key={value} value={value}>{value}</option>)}</select></label>
-          <label className="text-xs text-slate-400">Cerca squadra<input className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-600" value={search} onChange={event => setSearch(event.target.value)} placeholder="Es. Inter, Roma…" /></label>
-        </div>
-        <details className="mt-3 rounded-xl border border-slate-800 bg-slate-950/40 p-3">
-          <summary className="cursor-pointer text-xs font-semibold text-slate-300">Filtri avanzati · stato partita</summary>
-          <div className="mt-3 grid gap-3 sm:grid-cols-1">
-            <label className="text-xs text-slate-400">Stato partita<select className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" value={statusFilter} onChange={event => setStatusFilter(event.target.value)}><option value="ALL">Tutti gli stati</option><option value="UPCOMING">Programmate</option><option value="LIVE">In corso</option><option value="FINISHED">Terminate</option><option value="POSTPONED">Rinviate / annullate</option></select></label>
-          </div>
-        </details>
-      </div>
-
-      <div className="mt-4 space-y-3">
-        {loadingMatches && !matches.length && <div className="rounded-xl border border-slate-800 p-8 text-center text-sm text-slate-400">Caricamento calendario reale…</div>}
-        {!loadingMatches && !calendarError && !visibleMatches.length && <div className="rounded-xl border border-dashed border-slate-700 p-8 text-center"><div className="text-base font-semibold text-white">Nessuna partita trovata nel periodo</div><p className="mt-2 text-sm text-slate-400">La fonte gratuita potrebbe non coprire tutte le competizioni o non avere ancora il calendario aggiornato. Prova ad ampliare il periodo o controlla la copertura della chiave.</p>{calendarMeta.diagnostics && <p className="mt-3 text-xs text-slate-500">Richiesti {calendarMeta.diagnostics.competitions_requested?.join(', ')} · ricevuti {calendarMeta.diagnostics.upstream_match_count ?? 0} · validi {calendarMeta.diagnostics.normalized_match_count ?? 0}</p>}</div>}
-        {visibleMatches.map(match => {
-          return <article key={match.id} className="rounded-2xl border border-slate-800 bg-[#0b1220] p-4 sm:p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
-              <div className="flex flex-wrap items-center gap-2"><span className="rounded-md bg-slate-800 px-2 py-1 text-xs font-medium text-slate-300">{match.competition ?? 'Competizione n/d'}</span>{match.matchday ? <span className="text-xs text-slate-500">Giornata {match.matchday}</span> : null}<span className="text-xs text-slate-500">{statusLabel(match.status)}</span></div>
-              <div className="text-right"><div className="text-sm font-bold text-cyan-300">{formatKickoff(match.kickoff)}</div><div className="text-xs capitalize text-slate-500">{formatDay(match.kickoff)}</div></div>
-              <button onClick={() => toggleFavorite(match.id)} aria-label={favoriteIds.includes(match.id) ? 'Rimuovi dai preferiti' : 'Aggiungi ai preferiti'} aria-pressed={favoriteIds.includes(match.id)} className={`rounded-lg border px-2.5 py-2 text-xs transition ${favoriteIds.includes(match.id) ? 'border-amber-500/50 bg-amber-500/10 text-amber-200' : 'border-slate-700 text-slate-500 hover:text-amber-200'}`}>{favoriteIds.includes(match.id) ? '★ Salvata' : '☆ Salva'}</button>
-            </div>
-            <div className="grid items-center gap-3 py-4 md:grid-cols-[1fr_auto_1fr]">
-              <div className="text-lg font-semibold text-white md:text-right">{match.home_team}</div>
-              <div className="text-center text-xs font-semibold uppercase tracking-widest text-slate-600">{match.status?.toLowerCase() === 'finished' && match.home_score != null ? <span className="text-xl tabular-nums text-white">{match.home_score} – {match.away_score ?? '—'}</span> : 'VS'}</div>
-              <div className="text-lg font-semibold text-white">{match.away_team}</div>
-            </div>
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-3 text-[11px] text-slate-500">
-              <span>Calendario · fonte {calendarMeta.source ?? 'non indicata'}</span>
-              <Link to={`/dossier?matchId=${match.id}`} className="font-semibold text-cyan-300 hover:text-cyan-200">Apri analisi partita →</Link>
-            </div>
-          </article>;
-        })}
-      </div>
-    </section>
-
-    <section className="rounded-2xl border border-slate-800 bg-slate-900/50 p-4 sm:p-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div><h2 className="text-lg font-semibold text-white">Classifiche e forma · consultazione facoltativa</h2><p className="mt-1 text-xs text-slate-500">Dati ufficiali della competizione dal piano gratuito football-data.org. Caricamento su richiesta, cache locale di sei ore.</p></div>
-        <div className="flex flex-wrap gap-2">
-          <select aria-label="Competizione classifica" className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white" value={standingsCode} onChange={event => { setStandingsCode(event.target.value); setStandings(null); }}><option value="">Seleziona competizione</option>{competitionEntries.map(item => <option key={item.code} value={item.code}>{item.name}</option>)}</select>
-          <button onClick={() => void loadStandings()} disabled={!standingsCode || standingsLoading} className="rounded-lg bg-slate-700 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-600 disabled:opacity-50">{standingsLoading ? 'Caricamento…' : 'Carica classifica'}</button>
-        </div>
-      </div>
-      {standingsError && <p role="alert" className="mt-3 rounded-lg bg-amber-950/30 p-3 text-sm text-amber-200">{standingsError}</p>}
-      {standings && <div className="mt-4 overflow-x-auto">
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><strong className="text-sm text-white">{standings.competition}</strong><span className="text-xs text-slate-500">{standings.cache_hit ? 'Cache · ' : ''}Aggiornata {standings.fetched_at ? new Date(standings.fetched_at).toLocaleString('it-IT') : 'n/d'}</span></div>
-        <table className="w-full min-w-[720px] text-left text-xs">
-          <thead className="border-b border-slate-700 text-slate-500"><tr><th className="px-2 py-2">#</th><th className="px-2 py-2">Squadra</th><th className="px-2 py-2">PG</th><th className="px-2 py-2">V</th><th className="px-2 py-2">N</th><th className="px-2 py-2">P</th><th className="px-2 py-2">GF-GS</th><th className="px-2 py-2">DR</th><th className="px-2 py-2">PT</th><th className="px-2 py-2">Forma</th></tr></thead>
-          <tbody>{(standings.table ?? []).map((row: any) => <tr key={row.position + '-' + row.team} className="border-b border-slate-800/70 last:border-0"><td className="px-2 py-2 tabular-nums text-slate-400">{row.position ?? '—'}</td><td className="px-2 py-2 font-medium text-slate-200">{row.team ?? '—'}</td><td className="px-2 py-2 tabular-nums">{row.played ?? '—'}</td><td className="px-2 py-2 tabular-nums">{row.won ?? '—'}</td><td className="px-2 py-2 tabular-nums">{row.drawn ?? '—'}</td><td className="px-2 py-2 tabular-nums">{row.lost ?? '—'}</td><td className="px-2 py-2 tabular-nums">{row.goals_for ?? '—'}-{row.goals_against ?? '—'}</td><td className="px-2 py-2 tabular-nums">{row.goal_difference ?? '—'}</td><td className="px-2 py-2 font-bold tabular-nums text-white">{row.points ?? '—'}</td><td className="px-2 py-2 font-mono text-cyan-300">{row.form ?? 'n/d'}</td></tr>)}</tbody>
-        </table>
-      </div>}
-      {!standings && !standingsError && <p className="mt-3 text-sm text-slate-500">Seleziona una competizione e carica la classifica. La richiesta non parte automaticamente e non consuma chiamate ad ogni apertura del Match Center.</p>}
-    </section>
-
-    <section className="rounded-2xl border border-slate-800 bg-slate-900/40 p-4 sm:p-5">
-      <h2 className="font-semibold text-white">Copertura informativa: cosa sappiamo davvero</h2>
-      <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-xl bg-slate-950/70 p-3"><div className="text-xs text-emerald-300">Disponibile</div><div className="mt-1 text-sm font-medium">Calendario, orario, competizione e risultati</div><p className="mt-1 text-xs text-slate-500">football-data.org · piano gratuito, dati talvolta ritardati.</p></div>
-        <div className="rounded-xl bg-slate-950/70 p-3"><div className="text-xs text-emerald-300">Se il feed restituisce dati</div><div className="mt-1 text-sm font-medium">Quote 1X2 e bookmaker</div><p className="mt-1 text-xs text-slate-500">ODSS è un aggregatore indipendente, non API ufficiale Sisal.</p></div>
-        <div className="rounded-xl bg-slate-950/70 p-3"><div className="text-xs text-amber-300">Non coperto dalla fonte attuale</div><div className="mt-1 text-sm font-medium">Formazioni, indisponibili e xG</div><p className="mt-1 text-xs text-slate-500">Non verranno mostrati valori inventati o ricostruiti.</p></div>
-        <div className="rounded-xl bg-slate-950/70 p-3"><div className="text-xs text-amber-300">Da integrare</div><div className="mt-1 text-sm font-medium">Forma recente e statistiche squadra</div><p className="mt-1 text-xs text-slate-500">Richiede endpoint aggiuntivi o dataset pubblici con licenza compatibile.</p></div>
-      </div>
-    </section>
-  </div>;
-};
-
-export default Matches;
+export default function Matches() {
+ const [data, setData] = useState<CalendarResponse>({});
+ const [days, setDays] = useState(7);
+ const [search, setSearch] = useState('');
+ const [competition, setCompetition] = useState('ALL');
+ const [status, setStatus] = useState('ALL');
+ const [favoritesOnly, setFavoritesOnly] = useState(false);
+ const [favorites, setFavorites] = useState<number[]>(() => { try { const v = JSON.parse(localStorage.getItem('betting_favorite_matches') || '[]'); return Array.isArray(v) ? v.filter((x: any) => Number.isSafeInteger(x) && x > 0) : []; } catch { return []; } });
+ const [loading, setLoading] = useState(false);
+ const [error, setError] = useState('');
+ const refresh = useCallback(async () => { setLoading(true); setError(''); try { const r = await getCalendar(days); setData(r.data); } catch (e: any) { setError(e?.response?.data?.detail || e?.message || 'Calendario non disponibile.'); } finally { setLoading(false); } }, [days]);
+ useEffect(() => { void refresh(); }, [refresh]);
+ useEffect(() => { try { localStorage.setItem('betting_favorite_matches', JSON.stringify(favorites)); } catch { /* Browser storage unavailable. */ } }, [favorites]);
+ const competitions = useMemo(() => Array.from(new Set((data.items || []).map(x => x.competition).filter(Boolean) as string[])).sort((a,b) => a.localeCompare(b, 'it')), [data]);
+ const rows = useMemo(() => (data.items || []).filter(m => {
+   const term = search.trim().toLocaleLowerCase('it');
+   const text = (m.home_team + ' ' + m.away_team + ' ' + (m.competition || '')).toLocaleLowerCase('it');
+   return (!term || text.includes(term)) && (competition === 'ALL' || m.competition === competition) && (status === 'ALL' || statusOf(m.status) === status) && (!favoritesOnly || favorites.includes(m.id));
+ }).sort((a,b) => (a.kickoff || '').localeCompare(b.kickoff || '')), [data, search, competition, status, favoritesOnly, favorites]);
+ const groups = useMemo(() => { const map = new Map<string, MatchItem[]>(); rows.forEach(m => { const key = dayKey(m.kickoff); map.set(key, [...(map.get(key) || []), m]); }); return Array.from(map.entries()); }, [rows]);
+ const toggleFavorite = (id: number) => setFavorites(current => current.includes(id) ? current.filter(x => x !== id) : [...current, id]);
+ const stale = data.is_stale === true || data.data_mode === 'STALE_CACHE';
+ const liveCount = rows.filter(m => statusOf(m.status) === 'LIVE').length;
+ return <div className="space-y-6">
+  <header className="flex flex-wrap items-end justify-between gap-4"><div><p className="eyebrow">Match centre / calendario</p><h1 className="page-title">Partite</h1><p className="mt-2 max-w-2xl text-sm text-slate-400">Cerca gli incontri dei cinque principali campionati. Apri una partita per consultare il dossier e la copertura informativa.</p></div><div className="flex gap-2"><button className="btn-secondary" onClick={() => exportCsv(rows)} disabled={!rows.length}>Esporta CSV</button><button className="btn-primary" onClick={() => void refresh()} disabled={loading}>{loading ? 'Aggiornamento…' : 'Aggiorna'}</button></div></header>
+  {error && <div role="alert" className="notice-warning">{error}</div>}
+  {stale && <div role="status" className="notice-warning">Calendario in cache: controlla orari e stato prima dell'uso.</div>}
+  {data.warning && <div role="status" className="notice-warning">{data.warning}</div>}
+  <section className="match-toolbar">
+   <label className="match-search"><span aria-hidden="true">⌕</span><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Cerca squadra o competizione…" aria-label="Cerca squadra o competizione" /></label>
+   <select className="field-input match-filter" value={competition} onChange={e => setCompetition(e.target.value)} aria-label="Campionato"><option value="ALL">Tutti i campionati</option>{competitions.map(c => <option key={c} value={c}>{c}</option>)}</select>
+   <select className="field-input match-filter" value={days} onChange={e => setDays(Number(e.target.value))} aria-label="Periodo"><option value={3}>3 giorni</option><option value={7}>7 giorni</option><option value={14}>14 giorni</option></select>
+   <button className={favoritesOnly ? 'match-filter-button active' : 'match-filter-button'} onClick={() => setFavoritesOnly(v => !v)} aria-pressed={favoritesOnly}>★ Preferiti {favorites.length ? '(' + favorites.length + ')' : ''}</button>
+  </section>
+  <div className="flex flex-wrap items-center justify-between gap-3"><div className="flex flex-wrap gap-1.5">{[['ALL','Tutte'],['UPCOMING','Programmate'],['LIVE','Live'],['FINISHED','Terminate'],['POSTPONED','Rinviate']].map(([value,label]) => <button key={value} onClick={() => setStatus(value)} className={status === value ? 'match-status-tab active' : 'match-status-tab'}>{label}</button>)}</div><span className="text-xs text-slate-500">{rows.length} incontri · {liveCount} live · fonte {data.source || 'non indicata'}</span></div>
+  <section className="workspace-surface overflow-hidden">
+   {loading && !data.items?.length ? <div className="empty-state m-4">Caricamento calendario…</div> : !groups.length ? <div className="empty-state m-4"><strong className="block text-slate-300">{data.items?.length ? 'Nessun risultato' : 'Calendario vuoto'}</strong><span className="mt-2 block">{data.items?.length ? 'Modifica i filtri per visualizzare altri incontri.' : 'Non sono disponibili partite nel periodo selezionato.'}</span></div> : groups.map(([key,items]) => <div key={key}><div className="match-day-heading"><strong>{dayLabel(items[0]?.kickoff)}</strong><span>{items.length} {items.length === 1 ? 'partita' : 'partite'}</span></div>{items.map(match => <MatchRow key={match.id} match={match} favorite={favorites.includes(match.id)} onFavorite={() => toggleFavorite(match.id)} />)}</div>)}
+  </section>
+  <p className="text-xs text-slate-600">Orari in Europe/Rome. La disponibilità dipende dalla copertura del provider; i dati in cache sono segnalati e non vengono presentati come aggiornati.</p>
+ </div>;
+}
