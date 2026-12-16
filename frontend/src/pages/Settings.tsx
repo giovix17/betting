@@ -228,6 +228,9 @@ const Settings = () => {
       </div>
     </section>
 
+    <details className="panel">
+      <summary className="cursor-pointer list-none text-sm font-semibold text-slate-200">Dettagli tecnici <span className="ml-2 text-xs font-normal text-slate-500">Provider, quote, provenienza e avvisi · Apri</span></summary>
+      <div className="mt-4 space-y-4">
     <section className="panel">
       <h2 className="section-title">Fonti dati e stato operativo</h2>
       <p className="mt-1 text-xs text-slate-500">“Configurato · non verificato” significa che la credenziale esiste, non che il provider sia raggiungibile o abbia restituito dati.</p>
@@ -289,6 +292,8 @@ const Settings = () => {
       <p className="mt-2 text-sm text-slate-400">Le API key devono restare nelle variabili d'ambiente del servizio backend Render. Non inserirle qui, nel repository o in richieste di supporto. Per ruotarle, aggiorna il secret nel provider e poi la variabile sul backend.</p>
       <p className="mt-3 text-xs text-slate-500">Ultimo controllo: {checked || '—'}.</p>
     </section>
+      </div>
+    </details>
   </div>;
 };
 
