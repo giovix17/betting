@@ -421,6 +421,89 @@ def get_sisal_archive_coverage(db: Session = Depends(get_db)):
     }
 
 
+@router.get("/archive-board")
+def get_sisal_odds_archive_board(
+    league: str | None = Query(default=None, max_length=100),
+    markets: str = Query(default="1x2,ou,btts", max_length=500),
+    limit: int = Query(default=5000, ge=1, le=5000),
+    db: Session = Depends(get_db),
+):
+    """Read the latest persisted Sisal observations without contacting the provider or spending quota."""
+    now = datetime.utcnow()
+    allowed_markets = {part.strip().lower() for part in markets.split(",") if part.strip()}
+    query = db.query(OddsSnapshot).filter(
+        OddsSnapshot.bookmaker == "sisal",
+        OddsSnapshot.derived_from.is_(None),
+        OddsSnapshot.bookmaker_country.in_(["IT", "ITALY"]),
+        OddsSnapshot.playable_it.is_(True),
+        OddsSnapshot.commence_time.is_not(None),
+        OddsSnapshot.commence_time > now,
+    )
+    if league:
+        query = query.filter(OddsSnapshot.league == league)
+    rows = query.order_by(OddsSnapshot.fetched_at.desc()).limit(25000).all()
+    latest = {}
+    for row in rows:
+        if not _is_top_five_league(row.league):
+            continue
+        if allowed_markets and row.market.lower() not in allowed_markets:
+            continue
+        key = (row.event_id, row.bookmaker, row.market, row.selection, row.line, row.scope, row.period)
+        latest.setdefault(key, row)
+
+    items = []
+    for row in latest.values():
+        age_seconds = None
+        if row.last_update:
+            try:
+                updated = datetime.fromisoformat(str(row.last_update).replace("Z", "+00:00"))
+                if updated.tzinfo is None:
+                    updated = updated.replace(tzinfo=timezone.utc)
+                age_seconds = (datetime.now(timezone.utc) - updated.astimezone(timezone.utc)).total_seconds()
+            except (TypeError, ValueError):
+                age_seconds = None
+        elif row.age_seconds is not None and row.fetched_at is not None:
+            age_seconds = float(row.age_seconds) + max(0.0, (now - row.fetched_at).total_seconds())
+        stale = bool(row.is_stale) or age_seconds is None or age_seconds < -120 or age_seconds > 900
+        items.append({
+            "event_id": row.event_id,
+            "event": row.event,
+            "league": row.league,
+            "commence_time": row.commence_time.isoformat() + "Z" if row.commence_time else None,
+            "market": row.market,
+            "line": row.line,
+            "scope": row.scope or "match",
+            "period": row.period or "full_time",
+            "selection": row.selection,
+            "bookmaker": row.bookmaker,
+            "bookmaker_country": row.bookmaker_country,
+            "derived_from": row.derived_from,
+            "suspension_known": bool(row.suspension_known),
+            "playable_it": bool(row.playable_it),
+            "odds": float(row.odds),
+            "last_update": row.last_update,
+            "age_seconds": max(0.0, age_seconds) if age_seconds is not None else None,
+            "is_stale": stale,
+            "source": row.source,
+            "fetched_at": row.fetched_at.isoformat() + "Z" if row.fetched_at else None,
+        })
+    items.sort(key=lambda item: (item["commence_time"] or "", item["event_id"], item["market"], item["selection"]))
+    latest_fetch = max((row.fetched_at for row in latest.values() if row.fetched_at), default=None)
+    return {
+        "items": items[:limit],
+        "count": len(items[:limit]),
+        "returned": len(items[:limit]),
+        "source": "stored_sisal_odds_snapshots",
+        "fetched_at": latest_fetch.isoformat() + "Z" if latest_fetch else None,
+        "generated_at": now.isoformat() + "Z",
+        "feed_complete_for_italy": True,
+        "archive_read": True,
+        "provider_calls": 0,
+        "license_notice": "Osservazioni già archiviate da un aggregatore indipendente. Non sono un feed ufficiale Sisal; verifica sempre prezzo e disponibilità sul bookmaker.",
+        "methodology": "Lettura locale dell'ultima osservazione salvata per evento, mercato, selezione e linea. Nessuna richiesta al provider e nessun consumo di quota.",
+    }
+
+
 @router.get("/board")
 def get_sisal_odds_board(
     league: str | None = Query(default=None, max_length=100),
