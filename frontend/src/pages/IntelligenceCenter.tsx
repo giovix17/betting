@@ -1,6 +1,6 @@
 import React, { FormEvent, useCallback, useEffect, useState } from 'react';
 import {
-  matchFixtureEvidence, getPredictionArchive, archivePredictionSnapshot, archiveResearchEvaluation,
+  matchFixtureEvidence, getAvailableResearchFixtures, getPredictionArchive, archivePredictionSnapshot, archiveResearchEvaluation,
   recordPredictionOutcome, getDataQualityOverview, getValidationComparisons,
   getPerformanceOverview,
 } from '../services/api';
@@ -17,6 +17,8 @@ const IntelligenceCenter = () => {
   const [performance, setPerformance] = useState<any>(null);
   const [validations, setValidations] = useState<any[]>([]);
   const [predictions, setPredictions] = useState<any[]>([]);
+  const [availableFixtures, setAvailableFixtures] = useState<any[]>([]);
+  const [selectedFixtureId, setSelectedFixtureId] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -40,7 +42,6 @@ const IntelligenceCenter = () => {
   const [provenance, setProvenance] = useState('');
   const [inputHash, setInputHash] = useState('');
   const [saving, setSaving] = useState(false);
-  const [sourceMatchId, setSourceMatchId] = useState('');
   const [archivingEvaluation, setArchivingEvaluation] = useState(false);
   const [outcomeSource, setOutcomeSource] = useState('football-data.org');
   const [outcomeReference, setOutcomeReference] = useState('');
@@ -50,8 +51,9 @@ const IntelligenceCenter = () => {
     const results = await Promise.allSettled([
       getDataQualityOverview(), getPerformanceOverview(),
       getValidationComparisons(undefined, 100), getPredictionArchive(undefined, 100),
+      getAvailableResearchFixtures(undefined, 21, 150),
     ]);
-    const labels = ['qualità dati', 'performance', 'validazioni', 'archivio previsioni'];
+    const labels = ['qualità dati', 'performance', 'validazioni', 'archivio previsioni', 'fixture disponibili'];
     const failures: string[] = [];
     results.forEach((result, index) => {
       if (result.status === 'fulfilled') {
@@ -59,6 +61,13 @@ const IntelligenceCenter = () => {
         if (index === 1) setPerformance(result.value.data);
         if (index === 2) setValidations(result.value.data.items || []);
         if (index === 3) setPredictions(result.value.data.items || []);
+        if (index === 4) {
+          const fixtures = result.value.data.items || [];
+          setAvailableFixtures(fixtures);
+          setSelectedFixtureId(current => current && fixtures.some((item:any) => String(item.match_id) === current)
+            ? current
+            : String(fixtures.find((item:any) => item.evaluation_status === 'READY_FOR_RESEARCH')?.match_id || fixtures[0]?.match_id || ''));
+        }
       } else failures.push(labels[index]);
     });
     if (failures.length) setError('Sezioni non raggiungibili: ' + failures.join(', ') + '. Le altre informazioni restano disponibili.');
@@ -101,8 +110,8 @@ const IntelligenceCenter = () => {
   };
 
   const archiveLatestEvaluation = async () => {
-    const id = Number(sourceMatchId);
-    if (!Number.isInteger(id) || id <= 0) { setError('Inserisci un ID fixture valido.'); return; }
+    const id = Number(selectedFixtureId);
+    if (!Number.isInteger(id) || id <= 0) { setError('Seleziona una fixture reale disponibile.'); return; }
     setArchivingEvaluation(true); setError(''); setNotice('');
     try {
       const result = await archiveResearchEvaluation(id);
@@ -164,7 +173,16 @@ const IntelligenceCenter = () => {
       <div className="rounded-lg border border-cyan-900/60 bg-cyan-950/10 p-3">
         <p className="text-sm font-semibold text-slate-100">Acquisizione diretta dal modello</p>
         <p className="mt-1 text-xs text-slate-500">Inserisci l'ID della fixture salvata: il backend richiama la valutazione Dixon-Coles effettiva, acquisisce probabilità, run del modello, hash del modello e provenienza fixture. Non devi ricopiare le probabilità.</p>
-        <div className="mt-3 flex flex-wrap gap-2"><input type="number" min="1" className="field-input max-w-48" value={sourceMatchId} onChange={e=>setSourceMatchId(e.target.value)} placeholder="ID fixture"/><button type="button" className="btn-secondary" disabled={archivingEvaluation || !sourceMatchId} onClick={()=>void archiveLatestEvaluation()}>{archivingEvaluation ? 'Acquisizione…' : 'Archivia valutazione reale'}</button></div>
+        <div className="mt-3 grid gap-2 md:grid-cols-[minmax(0,1fr)_auto]">
+          <label className="field-label">Partita reale nel calendario
+            <select className="field-input mt-1" value={selectedFixtureId} onChange={e=>setSelectedFixtureId(e.target.value)}>
+              <option value="">Seleziona una fixture…</option>
+              {availableFixtures.map((item:any)=><option key={item.match_id} value={item.match_id}>{item.competition_label} · {item.home_team} – {item.away_team} · {item.kickoff ? new Date(item.kickoff).toLocaleString('it-IT') : 'orario N/D'} · {item.evaluation_status === 'READY_FOR_RESEARCH' ? 'modello disponibile' : item.evaluation_status === 'MODEL_NOT_TRAINED' ? 'modello non addestrato' : 'mappatura da verificare'}</option>)}
+            </select>
+          </label>
+          <div className="flex items-end"><button type="button" className="btn-secondary" disabled={archivingEvaluation || !selectedFixtureId || availableFixtures.find((item:any)=>String(item.match_id)===selectedFixtureId)?.evaluation_status !== 'READY_FOR_RESEARCH'} onClick={()=>void archiveLatestEvaluation()}>{archivingEvaluation ? 'Acquisizione…' : 'Archivia valutazione reale'}</button></div>
+        </div>
+        <p className="mt-2 text-xs text-slate-500">{availableFixtures.length ? availableFixtures.length + ' fixture reali nei prossimi 21 giorni.' : 'Nessuna fixture reale disponibile nei prossimi 21 giorni. Verifica prima il calendario e la preparazione dei modelli.'} I modelli sono separati per campionato; la selezione si abilita solo quando modello e squadre sono verificabili.</p>
       </div>
       <details className="rounded-lg border border-slate-800 p-3"><summary className="cursor-pointer text-xs font-semibold text-slate-300">Archivia uno snapshot manuale (solo se hai già una previsione documentata)</summary>
       <form onSubmit={savePrediction} className="mt-3 grid gap-3 md:grid-cols-3">
