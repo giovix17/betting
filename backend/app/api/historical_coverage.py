@@ -250,7 +250,7 @@ def historical_archive_audit(db: Session = Depends(get_db)):
     alias_candidates.sort(key=lambda item: (-item["similarity"], item["competition"], item["candidate_a"]))
     season_window_outliers = []
     for row in rows:
-        match = re.fullmatch(r"(20\\d{2})-(?:(20\\d{2})|(\\d{2}))", str(row.season or ""))
+        match = re.fullmatch(r"(20\d{2})-(?:(20\d{2})|(\d{2}))", str(row.season or ""))
         if not match:
             continue
         start_year = int(match.group(1))
