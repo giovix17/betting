@@ -156,10 +156,18 @@ const Settings = () => {
   const stored = data.stored_data ?? {};
   const providers = data.providers ?? {};
   const capabilities = data.capabilities ?? {};
+  const historicalSourceGroups = (data.historical_sources ?? []).reduce((groups, item) => {
+    const name = item.source.replace(/\\s+sha256:[a-f0-9]+/i, '').trim();
+    groups[name] = (groups[name] ?? 0) + item.records;
+    return groups;
+  }, {} as Record<string, number>);
+  const backendOk = health.status === 'ok';
+  const liveVerified = capabilities.provider_reachability_verified === true;
+  const modelReady = capabilities.model_predictions_validated === true;
 
-  return <div className="space-y-5">
+  return <div className="space-y-6">
     <div className="flex flex-wrap items-end justify-between gap-3">
-      <div><p className="eyebrow">System status</p><h1 className="page-title">Fonti e amministrazione</h1><p className="mt-2 text-sm text-slate-400">Gestisci le acquisizioni manuali, controlla provider e quote residue. Nessun aggiornamento automatico: ogni verifica può consumare quota API.</p></div>
+      <div><p className="eyebrow">Impostazioni</p><h1 className="page-title">Stato della piattaforma</h1><p className="mt-2 max-w-2xl text-sm text-slate-400">Una sintesi chiara delle fonti, della copertura e delle funzioni realmente disponibili.</p></div>
       <div className="flex flex-wrap gap-2">
         <button className="btn-secondary" onClick={() => void refresh()} disabled={loading || probing}>{loading ? 'Controllo…' : '↻ Aggiorna stato'}</button>
         <button className="btn-primary" onClick={() => void runProbe()} disabled={probing || loading}>{probing ? 'Verifica provider…' : '▶ Verifica e acquisisci dati live'}</button>
@@ -167,7 +175,12 @@ const Settings = () => {
     </div>
 
     {error && <p role="alert" className="rounded-xl border border-red-900 bg-red-950/30 p-3 text-sm text-red-300">{error}</p>}
-    <p className="text-xs text-slate-500">La verifica esegue al massimo una richiesta per provider configurato e impone 15 minuti di pausa tra le prove, per proteggere le quote API. Le quote vengono salvate solo se nuove o modificate.</p>
+    <section className="grid gap-3 sm:grid-cols-3">
+      <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4"><p className="text-[11px] uppercase tracking-wide text-slate-500">Backend</p><p className={`mt-2 text-lg font-semibold ${backendOk ? 'text-emerald-300' : 'text-amber-300'}`}>{backendOk ? 'Raggiungibile' : 'Non raggiungibile'}</p></div>
+      <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4"><p className="text-[11px] uppercase tracking-wide text-slate-500">Fonti live</p><p className={`mt-2 text-lg font-semibold ${liveVerified ? 'text-emerald-300' : 'text-amber-300'}`}>{liveVerified ? 'Verificate' : 'Non verificate'}</p></div>
+      <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4"><p className="text-[11px] uppercase tracking-wide text-slate-500">Modelli</p><p className={`mt-2 text-lg font-semibold ${modelReady ? 'text-emerald-300' : 'text-amber-300'}`}>{modelReady ? 'Validati' : 'Non validati'}</p></div>
+    </section>
+    <p className="text-xs text-slate-500">Le verifiche live consumano quota API. Il sistema limita le richieste e applica una pausa di 15 minuti tra i controlli.</p>
     {probeResult && <section className="panel space-y-3"><h2 className="section-title">Esito ultima acquisizione</h2><div className="grid gap-3 sm:grid-cols-2">{(['fixtures_and_results', 'sisal_odds'] as const).map(key => { const item = probeResult[key] ?? {}; const label = key === 'fixtures_and_results' ? 'Partite e risultati · football-data.org' : 'Quote Sisal · aggregatore'; return <div key={key} className="rounded-lg border border-slate-800 p-3"><div className="text-sm font-semibold text-slate-200">{label}</div><div className={item.status === 'reachable' ? 'mt-1 text-sm text-emerald-300' : item.status === 'error' ? 'mt-1 text-sm text-rose-300' : 'mt-1 text-sm text-amber-300'}>{item.status ?? '—'}</div><div className="mt-2 text-xs text-slate-400">{item.matches_received !== undefined ? item.matches_received + ' partite ricevute · ' + item.matches_persisted + ' salvate' : item.quotes_received !== undefined ? item.quotes_received + ' quote ricevute · ' + item.snapshots_saved + ' snapshot nuovi · ' + item.unchanged_or_invalid_skipped + ' invariati/non validi ignorati' : item.message ?? ''}</div>{item.quota_note && <div className="mt-2 text-xs text-slate-500">{item.quota_note}</div>}{item.http_status && <div className="mt-1 text-xs text-rose-300">HTTP {item.http_status}</div>}</div>; })}</div><p className="text-xs text-slate-500">Verifica eseguita: {probeResult.checked_at ? new Date(probeResult.checked_at).toLocaleString('it-IT') : '—'}. Il controllo interroga soltanto i provider configurati e rispetta i limiti di consumo.</p></section>}
 
     <details className="panel">
@@ -210,7 +223,7 @@ const Settings = () => {
         </table>
       </div>
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
-        <div className="rounded-lg border border-slate-800 bg-slate-950/50 p-3"><div className="text-xs font-semibold text-slate-300">Provenienza risultati storici</div>{(data.historical_sources ?? []).length ? (data.historical_sources ?? []).map(source => <div key={source.source} className="mt-2 flex justify-between gap-3 text-xs text-slate-400"><span className="break-all">{source.source}</span><strong className="shrink-0 text-slate-200">{source.records}</strong></div>) : <p className="mt-2 text-xs text-slate-500">Nessun risultato storico importato.</p>}</div>
+        <div className="rounded-lg border border-slate-800 bg-slate-950/50 p-3"><div className="text-xs font-semibold text-slate-300">Provenienza risultati storici</div>{Object.keys(historicalSourceGroups).length ? Object.entries(historicalSourceGroups).map(([source, records]) => <div key={source} className="mt-2 flex justify-between gap-3 text-xs text-slate-400"><span>{source}</span><strong className="shrink-0 text-slate-200">{records.toLocaleString('it-IT')}</strong></div>) : <p className="mt-2 text-xs text-slate-500">Nessun risultato storico importato.</p>}</div>
         <div className="rounded-lg border border-slate-800 bg-slate-950/50 p-3"><div className="text-xs font-semibold text-slate-300">Competizioni non classificate</div><p className="mt-2 text-xs text-slate-400">Risultati storici: {data.unclassified_competition_records?.historical_matches ?? 0}</p><p className="mt-1 text-xs text-slate-400">Fixture: {data.unclassified_competition_records?.fixtures ?? 0}</p><p className="mt-2 text-[11px] text-slate-500">Non vengono assegnati automaticamente a uno dei cinque campionati se il nome non è riconosciuto.</p></div>
       </div>
     </section>
