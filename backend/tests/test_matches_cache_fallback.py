@@ -93,3 +93,37 @@ def test_persist_matches_reuses_existing_database_identity_when_provider_id_chan
         assert result[0]["id"] == 101
         assert db.query(Match).count() == 1
     engine.dispose()
+
+
+def test_fixture_identity_normalizes_timezone_to_same_utc_instant():
+    from datetime import datetime, timezone, timedelta
+    from app.api.matches import _fixture_identity
+
+    utc = _fixture_identity({
+        "id": 1, "competition": "Serie A",
+        "kickoff": datetime(2026, 12, 16, 19, 45, tzinfo=timezone.utc),
+        "home_team": "Roma", "away_team": "Milan",
+    })
+    local_offset = _fixture_identity({
+        "id": 2, "competition": "Serie A",
+        "kickoff": datetime(2026, 12, 16, 20, 45, tzinfo=timezone(timedelta(hours=1))),
+        "home_team": "Roma", "away_team": "Milan",
+    })
+    assert utc == local_offset
+
+
+def test_fixture_identity_does_not_collapse_different_absolute_kickoffs():
+    from datetime import datetime, timezone, timedelta
+    from app.api.matches import _fixture_identity
+
+    utc = _fixture_identity({
+        "id": 1, "competition": "Serie A",
+        "kickoff": datetime(2026, 12, 16, 19, 45, tzinfo=timezone.utc),
+        "home_team": "Roma", "away_team": "Milan",
+    })
+    shifted = _fixture_identity({
+        "id": 2, "competition": "Serie A",
+        "kickoff": datetime(2026, 12, 16, 19, 45, tzinfo=timezone(timedelta(hours=1))),
+        "home_team": "Roma", "away_team": "Milan",
+    })
+    assert utc != shifted
