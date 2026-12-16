@@ -1,5 +1,6 @@
 """Read-only historical coverage and per-league model calibration diagnostics."""
 import json
+from difflib import SequenceMatcher
 from datetime import datetime
 import re
 import unicodedata
@@ -223,6 +224,45 @@ def historical_archive_audit(db: Session = Depends(get_db)):
         {"competition": key[0], "normalized_name": key[1], "spellings": sorted(values)}
         for key, values in team_spellings.items() if len(values) > 1
     ]
+    unique_names_by_competition = defaultdict(set)
+    for (competition, _), spellings in team_spellings.items():
+        unique_names_by_competition[competition].update(spellings)
+    alias_candidates = []
+    for competition, names in unique_names_by_competition.items():
+        ordered_names = sorted(names)
+        for index, first in enumerate(ordered_names):
+            first_key = _team_identity(first)
+            if len(first_key) < 5:
+                continue
+            for second in ordered_names[index + 1:]:
+                second_key = _team_identity(second)
+                if len(second_key) < 5 or first_key == second_key:
+                    continue
+                similarity = SequenceMatcher(None, first_key, second_key).ratio()
+                if similarity >= 0.88:
+                    alias_candidates.append({
+                        "competition": competition,
+                        "candidate_a": first,
+                        "candidate_b": second,
+                        "similarity": round(similarity, 3),
+                        "note": "Candidati da verificare manualmente; non vengono uniti automaticamente.",
+                    })
+    alias_candidates.sort(key=lambda item: (-item["similarity"], item["competition"], item["candidate_a"]))
+    season_window_outliers = []
+    for row in rows:
+        match = re.fullmatch(r"(20\\d{2})-(?:(20\\d{2})|(\\d{2}))", str(row.season or ""))
+        if not match:
+            continue
+        start_year = int(match.group(1))
+        end_year = int(match.group(2)) if match.group(2) else (start_year // 100) * 100 + int(match.group(3))
+        if end_year != start_year + 1:
+            continue
+        if row.match_date.date() < datetime(start_year, 7, 1).date() or row.match_date.date() > datetime(end_year, 6, 30).date():
+            season_window_outliers.append({
+                "id": row.id, "competition": row.competition, "season": row.season,
+                "date": row.match_date.date().isoformat(),
+                "note": "Fuori dalla finestra convenzionale luglio-giugno; verificare etichetta e formato del dataset.",
+            })
     conflicting_scorelines = [
         {
             "competition": key[0], "season": key[1], "date": key[2].isoformat(),
@@ -279,6 +319,8 @@ def historical_archive_audit(db: Session = Depends(get_db)):
             "extreme_score_over_10_goals": examples(extreme_scores),
             "invalid_goal_values": examples(invalid_scores),
             "team_name_variants_after_basic_normalization": examples(variants),
+            "possible_team_aliases": examples(alias_candidates[:50]),
+            "season_label_date_outliers": examples(season_window_outliers),
             "observed_date_gaps_over_21_days": examples(gaps),
             "outcome_distribution": {
                 "home_wins": outcome_counts["home_win"],
