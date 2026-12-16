@@ -54,6 +54,8 @@ def _wilson_interval(successes: int, total: int, z: float = 1.96):
         "lower": round(max(0.0, center - margin), 6),
         "upper": round(min(1.0, center + margin), 6),
         "method": "wilson_score",
+        "sample_size": total,
+        "successes": successes,
     }
 
 
