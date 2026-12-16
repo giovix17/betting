@@ -1,6 +1,6 @@
 """Chronological holdout and expanding-window walk-forward evaluation."""
 from datetime import date, datetime
-from math import exp, isfinite, log
+from math import exp, isfinite, log, sqrt
 
 from app.models.dixon_coles import fit_dixon_coles, predict_match_probabilities
 from app.models.ensemble import blend_1x2_probabilities, temperature_scale_1x2
@@ -38,6 +38,49 @@ def chronological_split(matches, test_fraction=0.2, min_train_matches=30, min_te
     return train, test, cutoff
 
 
+def _wilson_interval(successes: int, total: int, z: float = 1.96):
+    """Wilson score interval for a binomial proportion."""
+    if total <= 0:
+        return {"lower": None, "upper": None, "method": "wilson"}
+    proportion = successes / total
+    z2 = z * z
+    denominator = 1.0 + z2 / total
+    center = (proportion + z2 / (2.0 * total)) / denominator
+    margin = z * sqrt(
+        proportion * (1.0 - proportion) / total
+        + z2 / (4.0 * total * total)
+    ) / denominator
+    return {
+        "lower": round(max(0.0, center - margin), 6),
+        "upper": round(min(1.0, center + margin), 6),
+        "method": "wilson_score",
+    }
+
+
+def _mean_confidence_interval(values, lower_bound: float = 0.0, upper_bound: float | None = None):
+    """Approximate 95% normal interval for a sample mean."""
+    count = len(values)
+    if count < 2:
+        return {
+            "lower": None, "upper": None, "standard_error": None,
+            "method": "normal_approximation", "sample_size": count,
+        }
+    mean = sum(values) / count
+    sample_variance = sum((value - mean) ** 2 for value in values) / (count - 1)
+    standard_error = sqrt(max(0.0, sample_variance) / count)
+    lower = max(lower_bound, mean - 1.96 * standard_error)
+    upper = mean + 1.96 * standard_error
+    if upper_bound is not None:
+        upper = min(upper_bound, upper)
+    return {
+        "lower": round(lower, 6),
+        "upper": round(upper, 6),
+        "standard_error": round(standard_error, 6),
+        "method": "normal_approximation",
+        "sample_size": count,
+    }
+
+
 def evaluate_1x2(actual_rows, probability_rows, bins=5):
     """Calculate multiclass Brier/log loss and top-class reliability diagnostics."""
     if not actual_rows or len(actual_rows) != len(probability_rows):
@@ -46,6 +89,8 @@ def evaluate_1x2(actual_rows, probability_rows, bins=5):
         raise ValueError("bins must be a positive integer")
     brier_total = 0.0
     log_loss_total = 0.0
+    brier_losses = []
+    log_losses = []
     correct = 0
     confidence_rows = []
 
@@ -73,11 +118,16 @@ def evaluate_1x2(actual_rows, probability_rows, bins=5):
         if abs(sum(probabilities) - 1.0) > 1e-6:
             raise ValueError("predicted 1X2 probabilities must sum to one")
         one_hot = [1.0 if index == actual_index else 0.0 for index in range(3)]
-        brier_total += sum((probabilities[index] - one_hot[index]) ** 2 for index in range(3))
-        log_loss_total -= log(max(probabilities[actual_index], 1e-15))
+        brier_loss = sum((probabilities[index] - one_hot[index]) ** 2 for index in range(3))
+        log_loss = -log(max(probabilities[actual_index], 1e-15))
+        brier_losses.append(brier_loss)
+        log_losses.append(log_loss)
+        brier_total += brier_loss
+        log_loss_total += log_loss
         predicted_index = max(range(3), key=lambda index: probabilities[index])
-        correct += int(predicted_index == actual_index)
-        confidence_rows.append((max(probabilities), int(predicted_index == actual_index)))
+        hit = int(predicted_index == actual_index)
+        correct += hit
+        confidence_rows.append((max(probabilities), hit))
 
     count = len(actual_rows)
     brier = brier_total / count
@@ -103,7 +153,14 @@ def evaluate_1x2(actual_rows, probability_rows, bins=5):
             "count": len(selected),
             "mean_confidence": round(mean_confidence, 4),
             "accuracy": round(accuracy, 4),
+            "accuracy_ci_95": _wilson_interval(sum(item[1] for item in selected), len(selected)),
         })
+
+    confidence_intervals = {
+        "accuracy": _wilson_interval(correct, count),
+        "brier_score": _mean_confidence_interval(brier_losses, lower_bound=0.0, upper_bound=2.0),
+        "log_loss": _mean_confidence_interval(log_losses, lower_bound=0.0),
+    }
 
     return {
         "matches_evaluated": count,
@@ -114,6 +171,8 @@ def evaluate_1x2(actual_rows, probability_rows, bins=5):
         "uniform_baseline_brier": round(baseline_brier, 6),
         "brier_skill_vs_uniform": round(1.0 - brier / baseline_brier, 6),
         "top_class_expected_calibration_error": round(ece, 6),
+        "confidence_intervals_95": confidence_intervals,
+        "uncertainty_note": "Intervalli al 95%: Wilson per accuracy e approssimazione normale per Brier/log loss. Non correggono dipendenza temporale o correlazione tra squadre; con un solo caso lintervallo della media non è stimabile.",
         "calibration_bins": calibration,
     }
 
