@@ -83,3 +83,37 @@ def test_archive_board_reads_latest_sisal_snapshots_without_provider_calls():
         assert home["is_stale"] is False
         assert home["playable_it"] is True
     engine.dispose()
+
+
+def test_stored_calendar_reads_local_fixtures_without_provider_calls():
+    from zoneinfo import ZoneInfo
+    from app.api.matches import get_stored_calendar
+    from app.database.models import Match
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    local_date = datetime.now(ZoneInfo("Europe/Rome")).date()
+    kickoff = datetime.combine(local_date, datetime.min.time(), tzinfo=ZoneInfo("Europe/Rome")).astimezone(ZoneInfo("UTC")).replace(tzinfo=None) + timedelta(hours=18)
+    with Session(engine) as db:
+        db.add(Match(
+            id=991234,
+            competition="Serie A",
+            season="2026",
+            date=kickoff.replace(hour=0, minute=0, second=0, microsecond=0),
+            kickoff=kickoff,
+            home_team="Roma",
+            away_team="Lazio",
+            status="scheduled",
+            source="football-data.org",
+            source_updated_at=datetime.utcnow(),
+        ))
+        db.commit()
+
+        result = get_stored_calendar(days=7, db=db)
+
+        assert result["provider_calls"] == 0
+        assert result["data_mode"] == "LOCAL_ARCHIVE"
+        assert result["count"] == 1
+        assert result["items"][0]["id"] == 991234
+        assert result["items"][0]["home_team"] == "Roma"
+    engine.dispose()
