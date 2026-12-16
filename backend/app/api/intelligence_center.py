@@ -218,6 +218,68 @@ def archive_prediction(payload: PredictionArchiveCreate, db: Session = Depends(g
     return {"prediction": _serialize_prediction(row), "created": True, "message": "Immutable prediction snapshot stored with model and data provenance."}
 
 
+@router.post("/predictions/archive-from-evaluation/{match_id}", status_code=201)
+def archive_from_research_evaluation(match_id: int, db: Session = Depends(get_db)):
+    """Archive the actual stored-model evaluation for a fixture without manual probability re-entry."""
+    from app.api.analysis import research_evaluation
+
+    evaluation = research_evaluation(match_id, db)
+    if evaluation.get("status") != "RESEARCH_ONLY" or not evaluation.get("probabilities"):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": "A complete research-only model evaluation is not available for this fixture.",
+                "evaluation_status": evaluation.get("status"),
+            },
+        )
+    match = db.query(Match).filter(Match.id == match_id).first()
+    model_run_id = evaluation.get("model_run_id")
+    model_run = db.query(HistoricalModelRun).filter(HistoricalModelRun.id == model_run_id).first()
+    if match is None or model_run is None:
+        raise HTTPException(status_code=409, detail="Fixture or source model run is no longer available.")
+    model_digest = hashlib.sha256((model_run.model_json or "").encode()).hexdigest()
+    kickoff = match.kickoff or match.date
+    source_stamp = match.source_updated_at.isoformat() if match.source_updated_at else "unknown"
+    input_material = {
+        "match_id": match.id, "competition": match.competition,
+        "home_team": match.home_team, "away_team": match.away_team,
+        "kickoff": kickoff.isoformat() if kickoff else None,
+        "fixture_source": match.source or "unknown",
+        "fixture_source_updated_at": source_stamp,
+        "model_run_id": model_run.id, "model_json_sha256": model_digest,
+        "probabilities": evaluation["probabilities"],
+    }
+    input_hash = hashlib.sha256(json.dumps(input_material, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    payload = PredictionArchiveCreate(
+        event_id=f"fixture:{match.id}",
+        competition=match.competition,
+        home_team=match.home_team,
+        away_team=match.away_team,
+        kickoff=kickoff,
+        market="1X2",
+        probabilities={
+            "HOME": evaluation["probabilities"]["home_win"],
+            "DRAW": evaluation["probabilities"]["draw"],
+            "AWAY": evaluation["probabilities"]["away_win"],
+        },
+        model_name="Dixon-Coles",
+        model_version=f"historical-run:{model_run.id}",
+        model_run_id=model_run.id,
+        data_provenance=[
+            f"historical_model_run:{model_run.id}",
+            f"model_json_sha256:{model_digest}",
+            f"fixture_id:{match.id}",
+            f"fixture_source:{match.source or 'unknown'}",
+            f"fixture_source_updated_at:{source_stamp}",
+        ],
+        input_hash=input_hash,
+    )
+    result = archive_prediction(payload, db)
+    result["source_evaluation_status"] = evaluation["status"]
+    result["message"] = "La previsione è stata acquisita direttamente dal modello storico associato alla fixture; nessuna probabilità è stata reinserita manualmente."
+    return result
+
+
 @router.get("/predictions/archive")
 def list_prediction_archive(
     competition: str | None = None,
