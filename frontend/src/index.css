@@ -130,6 +130,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .match-favorite:hover,.match-favorite-active { background: #2a291b; color: #e9c66c; }
 .match-open-link { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 6px; color: #c5f36a; font-size: 11px; font-weight: 700; text-decoration: none; }
 .match-open-link:hover { color: #e2ffb0; }
+.dossier-section-nav { position: sticky; top: 68px; z-index: 20; display: flex; gap: 5px; overflow-x: auto; border: 1px solid var(--line); border-radius: 11px; background: #0c131af2; padding: 7px; backdrop-filter: blur(12px); }
+.dossier-section-nav a { flex: 0 0 auto; border-radius: 7px; padding: 7px 10px; color: #9aa9b6; font-size: 11px; font-weight: 650; text-decoration: none; }
+.dossier-section-nav a:hover { background: #1a281b; color: #d7f59c; }
+.dossier-section-nav a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 @media (max-width: 1023px) {
  .workspace-sidebar { display: none; }
  .workspace-main { margin-left: 0; }
