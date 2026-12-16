@@ -6,8 +6,8 @@ Questa roadmap distingue codice presente, codice testato e funzionalita effettiv
 
 | Fase | Stato | Evidenza / condizione residua |
 |---|---|---|
-| 0. Stabilizzazione e allineamento | In corso | PR #129 contiene hardening sessioni, feed quote, modello e dossier. CI verificata sul commit 4711e107; le nuove modifiche a questa roadmap devono superare CI. PR non integrata; produzione resta sul commit a8a41bef. Database persistente va verificato tramite configurazione e smoke test live. |
-| 1. Data Intelligence Foundation | In corso | Diagnostica provider già presente; aggiunti conteggi osservati per i cinque campionati, fonti storiche e record non classificati; normalizzazione fixture in UTC. Mancano ancora un catalogo provider centralizzato e una verifica end-to-end delle fonti abilitate. |
+| 0. Stabilizzazione e allineamento | In corso | PR #129 contiene hardening sessioni, feed quote, modello e dossier. CI verde sul commit `a299264a2251ff29819624df0fda747f8e74c113`: 383 test backend superati, build frontend superata e audit dipendenze eseguiti. Rimane un warning di deprecazione nel TestClient Starlette/httpx. PR non integrata; produzione resta sul commit a8a41bef. Database persistente va verificato tramite configurazione e smoke test live. |
+| 1. Data Intelligence Foundation | In corso | Diagnostica provider già presente; aggiunti conteggi osservati per i cinque campionati, fonti storiche e record non classificati; normalizzazione fixture in UTC; collector legacy privato di valori sintetici. Mancano ancora un catalogo provider centralizzato e una verifica end-to-end delle fonti abilitate. |
 | 2. Historical Data Engine | Parziale | Import OpenFootball per i cinque campionati e deduplicazione presenti. La copertura osservata non dimostra completezza delle stagioni; servono audit di squadre, stagioni, risultati mancanti e cambi di denominazione. |
 | 3. Prediction Engine | Parziale | Poisson, Dixon-Coles, walk-forward e backtest ensemble train/validation/test nel branch. Mancano valutazioni ripetute su più stagioni, benchmark di mercato robusti, intervalli di confidenza e stabilità temporale. |
 | 4. Quote Intelligence | Parziale | Snapshot append-only, controlli Sisal, sospensione, freschezza, provenienza e CLV condizionato. Storico limitato al periodo dall'attivazione; closing odds non garantite. |
@@ -21,7 +21,7 @@ Questa roadmap distingue codice presente, codice testato e funzionalita effettiv
 
 ### Fase 0 — Stabilizzazione
 - CI backend, frontend e audit dipendenze verdi sul commit esatto da integrare.
-- Avvio applicazione, autenticazione, health e readiness verificati.
+- Avvio applicazione, autenticazione, health e readiness verificati in CI; startup migrato a lifespan FastAPI e route root resa univoca. Persistenza PostgreSQL live non ancora verificata da questo intervento.
 - PostgreSQL persistente confermato in produzione; nessuna dipendenza da filesystem effimero.
 - README, configurazione Render e commit distribuito coerenti.
 - Nessun deploy o merge automatico senza approvazione del proprietario.
