@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
-from app.api import matches, odds, analysis, tickets, settings, historical, historical_walkforward, historical_coverage, historical_manifest, team_identity, auth, operations, ai, dossier, bet_ledger
+from app.api import matches, odds, analysis, tickets, settings, historical, historical_walkforward, historical_coverage, historical_manifest, team_identity, intelligence_center, auth, operations, ai, dossier, bet_ledger
 from app.config import settings as app_settings
 from app.database.db import engine, init_db
 from app.security import COOKIE_NAME, auth_is_configured, verify_session_token
@@ -100,7 +100,7 @@ app.include_router(historical.router, prefix="/api/historical", tags=["historica
 app.include_router(historical_walkforward.router, prefix="/api/historical", tags=["historical validation"])
 app.include_router(historical_coverage.router, prefix="/api/historical", tags=["historical coverage"])
 app.include_router(historical_manifest.router, prefix="/api/historical", tags=["fixture manifest audit"])
-app.include_router(team_identity.router, prefix="/api/identity", tags=["canonical team identity"])
+app.include_router(team_identity.router, prefix="/api/identity", tags=["canonical team identity"])\napp.include_router(intelligence_center.router, prefix="/api/intelligence", tags=["fixture matching, prediction archive and intelligence centers"])
 app.include_router(operations.router, prefix="/api/operations", tags=["operations"])
 app.include_router(ai.router, prefix="/api/ai", tags=["AI analysis"])
 app.include_router(dossier.router, prefix="/api/dossier", tags=["pre-match dossier"])
