@@ -304,6 +304,7 @@ const Historical = () => {
         </p>
       </header>
 
+      <nav className="dossier-section-nav" aria-label="Sezioni dello storico"><a href="#research-coverage">Copertura</a><a href="#research-import">Importa dati</a><a href="#research-validation">Validazione</a><a href="#research-holdout">Holdout</a><a href="#research-datasets">Dataset</a></nav>
       <HistoricalCoverage />
       <SisalArchiveCoverage />
       <ModelCalibration />
@@ -326,7 +327,7 @@ const Historical = () => {
         </div>
       </section>
 
-      <section className="space-y-4 rounded-xl border border-slate-700 bg-slate-900 p-5">
+      <section id="research-coverage" className="space-y-4 rounded-xl border border-slate-700 bg-slate-900 p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div><p className="text-xs font-semibold uppercase tracking-wider text-cyan-300">Archivio quote · osservazioni reali</p><h2 className="mt-1 text-xl font-semibold text-white">Copertura e qualità dei dati</h2><p className="mt-1 max-w-3xl text-sm text-slate-400">Questa pagina raccoglie risultati storici e controlli statistici sui modelli. Non misura il rendimento di una strategia di puntata: il ROI reale delle giocate registrate si trova in “Le mie giocate”.</p></div>
           <button type="button" onClick={() => void refreshPerformance()} className="rounded-lg border border-slate-600 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800">Aggiorna dati</button>
@@ -359,7 +360,7 @@ const Historical = () => {
         </>}
       </section>
 
-      <section className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
+      <section id="research-import" className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
         <form onSubmit={handleImport} className="space-y-4 rounded-xl border border-slate-700 bg-slate-900 p-5">
           <div>
             <h2 className="text-lg font-semibold text-white">1. Importa risultati</h2>
@@ -455,7 +456,7 @@ const Historical = () => {
       </section>
 
       {calibratedBacktest && (
-        <section className="space-y-4 rounded-xl border border-cyan-800/70 bg-slate-900 p-5">
+        <section id="research-validation" className="space-y-4 rounded-xl border border-cyan-800/70 bg-slate-900 p-5">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-cyan-300">Ensemble Poisson + Dixon-Coles · ricerca</p>
             <h2 className="mt-1 text-xl font-semibold text-white">Validazione a tre partizioni</h2>
@@ -491,7 +492,7 @@ const Historical = () => {
       )}
 
       {backtest && (
-        <section className="space-y-4 rounded-xl border border-violet-800/70 bg-slate-900 p-5">
+        <section id="research-holdout" className="space-y-4 rounded-xl border border-violet-800/70 bg-slate-900 p-5">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-violet-300">Backtest #{backtest.backtest_run_id}</p>
             <h2 className="mt-1 text-xl font-semibold text-white">Risultati holdout</h2>
@@ -527,7 +528,7 @@ const Historical = () => {
         </section>
       )}
 
-      <section className="rounded-xl border border-slate-700 bg-slate-900 p-5">
+      <section id="research-datasets" className="rounded-xl border border-slate-700 bg-slate-900 p-5">
         <h2 className="text-lg font-semibold text-white">Dataset presenti</h2>
         {summary.datasets.length === 0 ? (
           <p className="mt-2 text-sm text-slate-400">Non ci sono ancora risultati storici. Importa il primo CSV per iniziare.</p>

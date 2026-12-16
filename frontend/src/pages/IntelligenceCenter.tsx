@@ -156,7 +156,8 @@ const IntelligenceCenter = () => {
     {error && <div role="alert" className="notice-warning">{error}</div>}
     {notice && <div role="status" className="notice-success">{notice}</div>}
 
-    <section className="panel space-y-4">
+    <nav className="dossier-section-nav" aria-label="Sezioni intelligence"><a href="#intelligence-matching">Matching</a><a href="#intelligence-quality">Qualità dati</a><a href="#intelligence-archive">Archivio</a><a href="#intelligence-validation">Validazione</a><a href="#intelligence-performance">Performance</a></nav>
+    <section id="intelligence-matching" className="panel space-y-4">
       <div><h2 className="section-title">1. Fixture Matching Engine</h2><p className="mt-1 text-xs text-slate-500">Confronta campionato, ordine casa/trasferta, identità canoniche e kickoff. Nessuna associazione viene salvata automaticamente.</p></div>
       <form onSubmit={runMatch} className="grid gap-3 md:grid-cols-5">
         <label className="field-label">Campionato<select className="field-input" value={competition} onChange={e=>setCompetition(e.target.value)}>{[['SA','Serie A'],['PL','Premier League'],['BL1','Bundesliga'],['PD','La Liga'],['FL1','Ligue 1']].map(([v,l])=><option value={v} key={v}>{l}</option>)}</select></label>
@@ -172,7 +173,7 @@ const IntelligenceCenter = () => {
       </div>}
     </section>
 
-    <section className="panel space-y-4">
+    <section id="intelligence-quality" className="panel space-y-4">
       <div><h2 className="section-title">2. Data Quality Center</h2><p className="mt-1 text-xs text-slate-500">Controlli separati per calendario, archivio storico e quote. “Non disponibile” non viene trattato come un dato valido.</p></div>
       {quality ? <>
         <div className="grid gap-3 sm:grid-cols-3">
@@ -185,7 +186,7 @@ const IntelligenceCenter = () => {
       </> : <p className="empty-state">Qualità dati non disponibile.</p>}
     </section>
 
-    <section className="panel space-y-4">
+    <section id="intelligence-archive" className="panel space-y-4">
       <div><h2 className="section-title">3. Prediction Archive</h2><p className="mt-1 text-xs text-slate-500">Snapshot append-only con versione del modello, hash degli input e provenienza. Per l'archiviazione manuale, inserisci esclusivamente probabilità effettivamente prodotte dal modello.</p></div>
       <div className="rounded-lg border border-cyan-900/60 bg-cyan-950/10 p-3">
         <p className="text-sm font-semibold text-slate-100">Acquisizione diretta dal modello</p>
@@ -231,7 +232,7 @@ const IntelligenceCenter = () => {
       <div className="grid gap-3 md:grid-cols-2"><label className="field-label">Fonte esito<input className="field-input" value={outcomeSource} onChange={e=>setOutcomeSource(e.target.value)}/></label><label className="field-label">Riferimento fonte esito<input className="field-input" value={outcomeReference} onChange={e=>setOutcomeReference(e.target.value)} placeholder="URL o riferimento verificabile"/></label></div>
     </section>
 
-    <section className="panel space-y-4">
+    <section id="intelligence-validation" className="panel space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div><h2 className="section-title">4. Walk-forward validation</h2><p className="mt-1 text-xs text-slate-500">Avvia una nuova validazione cronologica sui dati storici reali del campionato selezionato oppure confronta le run già salvate.</p></div>
         <div className="flex flex-wrap items-end gap-2">
@@ -249,7 +250,7 @@ const IntelligenceCenter = () => {
       {!validations.length && <p className="empty-state">Nessuna validazione salvata.</p>}
     </section>
 
-    <section className="panel space-y-4">
+    <section id="intelligence-performance" className="panel space-y-4">
       <div><h2 className="section-title">5. Performance Center</h2><p className="mt-1 text-xs text-slate-500">Separazione tra rendimento delle giocate effettive e qualità delle previsioni archiviate.</p></div>
       {performance ? <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <div className="metric-card"><span>ROI giocate regolate</span><strong>{pct(performance.bets?.roi_percent)}</strong><small>{performance.bets?.settled ?? 0} regolate</small></div>
