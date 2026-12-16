@@ -327,7 +327,7 @@ def get_data_status(db: Session = Depends(get_db)):
         db.query(func.count(OddsSnapshot.id))
         .filter(
             OddsSnapshot.bookmaker == "sisal",
-            OddsSnapshot.source.in_(sisal_first_party_sources),
+            func.lower(OddsSnapshot.source).in_(sisal_first_party_sources),
             OddsSnapshot.derived_from.is_(None),
             OddsSnapshot.bookmaker_country.in_(["IT", "ITALY"]),
             OddsSnapshot.playable_it.is_(True),
@@ -338,7 +338,7 @@ def get_data_status(db: Session = Depends(get_db)):
         db.query(func.count(OddsSnapshot.id))
         .filter(
             OddsSnapshot.bookmaker == "sisal",
-            OddsSnapshot.source.notin_(sisal_first_party_sources),
+            or_(OddsSnapshot.source.is_(None), func.lower(OddsSnapshot.source).notin_(sisal_first_party_sources)),
             OddsSnapshot.derived_from.is_(None),
         )
         .scalar() or 0
@@ -525,6 +525,8 @@ def get_data_status(db: Session = Depends(get_db)):
         warnings.append(f"{odds_not_playable_it} osservazioni archiviate non risultano esplicitamente giocabili in Italia e sono escluse dai confronti.")
     if odds_total and odds_sisal < odds_total:
         warnings.append("L'archivio contiene osservazioni di operatori diversi da Sisal: non vengono usate nella vista consumer limitata a Sisal.")
+    if odds_sisal_aggregated:
+        warnings.append(f"{odds_sisal_aggregated} osservazioni Sisal provengono da un aggregatore indipendente: non sono quote ufficiali acquisite direttamente da Sisal.")
     if odds_sisal_derived:
         warnings.append(f"{odds_sisal_derived} snapshot etichettati Sisal risultano copiati da altri bookmaker: sono esclusi da prezzi diretti, storico, no-vig e scanner.")
     if odds_sisal_unknown_country:
