@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Home, CalendarDays, FileSearch, ChartLine, ClipboardList, Database, SlidersHorizontal, Calculator, ShieldCheck, ChevronDown, LogOut, type LucideIcon } from 'lucide-react';
+import { Home, CalendarDays, FileSearch, LineChart, ClipboardList, Database, SlidersHorizontal, Calculator, ShieldCheck, ChevronDown, LogOut, type LucideIcon } from 'lucide-react';
 import { isDemoMode } from '../services/api';
 
 type LayoutProps = { children: React.ReactNode; onLogout: () => void };
@@ -10,14 +10,14 @@ const coreNav: NavItem[] = [
   { to: '/', label: 'Panoramica', icon: Home },
   { to: '/matches', label: 'Partite', icon: CalendarDays, description: 'Calendario e ricerca' },
   { to: '/dossier', label: 'Dossier', icon: FileSearch, description: 'Analisi prepartita' },
-  { to: '/quotes', label: 'Mercati', icon: ChartLine, description: 'Quote e movimenti' },
+  { to: '/quotes', label: 'Mercati', icon: LineChart, description: 'Quote e movimenti' },
   { to: '/bet-ledger', label: 'Registro', icon: ClipboardList, description: 'Storico e risultati' },
 ];
 const researchNav: NavItem[] = [
   { to: '/historical', label: 'Modelli e storico', icon: Database },
   { to: '/intelligence', label: 'Qualità e validazione', icon: ShieldCheck },
   { to: '/tickets', label: 'Calcolatore', icon: Calculator },
-  { to: '/value-scanner', label: 'Scanner', icon: ChartLine },
+  { to: '/value-scanner', label: 'Scanner', icon: LineChart },
   { to: '/settings', label: 'Impostazioni', icon: SlidersHorizontal },
 ];
 const pageTitle = (path: string) => {
