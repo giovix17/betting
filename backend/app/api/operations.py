@@ -475,7 +475,10 @@ def get_data_status(db: Session = Depends(get_db)):
             except (TypeError, ValueError):
                 payload = {"status": "error", "message": "Probe persistito non leggibile."}
             last_probe[row.provider] = payload
-    pitchapi_provider = _provider_state(True, bool(settings.PITCHAPI_API_KEY))
+    pitchapi_provider = (
+        "blocked_licensing" if settings.PITCHAPI_API_KEY and not settings.PITCHAPI_BETTING_USE_AUTHORIZED
+        else _provider_state(True, bool(settings.PITCHAPI_API_KEY))
+    )
     pitchapi_usage = db.query(ProviderDailyUsage).filter(
         ProviderDailyUsage.provider == "pitchapi",
         ProviderDailyUsage.usage_date == now.date().isoformat(),
@@ -500,7 +503,9 @@ def get_data_status(db: Session = Depends(get_db)):
         warnings.append("FOOTBALL_DATA_API_KEY is missing; live fixtures/results cannot be fetched.")
     if odds_provider == "missing_credentials":
         warnings.append("ODDS_API_KEY is missing; the configured odds aggregator cannot be queried.")
-    if not settings.PITCHAPI_API_KEY:
+    if settings.PITCHAPI_API_KEY and not settings.PITCHAPI_BETTING_USE_AUTHORIZED:
+        warnings.append("PitchAPI bloccato per uso betting: la documentazione dichiara che non è un feed con licenza per integrazioni betting. Richiedere conferma scritta prima di abilitarlo.")
+    elif not settings.PITCHAPI_API_KEY:
         warnings.append("PITCHAPI_API_KEY non configurata: formazioni e xG tramite PitchAPI non sono disponibili.")
     if duplicate_match_rows:
         warnings.append(f"Rilevate {duplicate_match_rows} righe partita duplicate con stessa competizione, orario e squadre; verifica l'identità degli eventi prima di associare quote.")
@@ -544,7 +549,7 @@ def get_data_status(db: Session = Depends(get_db)):
                     "cache_ttl_seconds": 21600,
                     "automatic_polling": False,
                 },
-                "coverage_note": "Calendario, risultati, classifica e forma tramite football-data.org; xG e formazioni solo quando PitchAPI restituisce dati verificati per la partita. Nessun feed infortuni garantito.",
+                "coverage_note": "Calendario, risultati, classifica e forma tramite football-data.org. PitchAPI è bloccato per uso betting finché non viene confermata la licenza. Nessun feed infortuni garantito.",
             },
             "pitchapi": {
                 "provider": "PitchAPI · free tier",
@@ -558,7 +563,7 @@ def get_data_status(db: Session = Depends(get_db)):
                     "maximum_dossiers_by_application_budget": 200,
                     "automatic_polling": False,
                 },
-                "licensing_note": "Licenza e diritti sui dati sottostanti devono essere verificati direttamente con PitchAPI. Non presumere che l'accesso API autorizzi integrazioni o redistribuzione per finalità betting.",
+                "licensing_note": "PitchAPI dichiara nei propri materiali di non essere un feed con licenza per integrazioni betting. Uso disabilitato fino a conferma scritta specifica; i termini generali non sostituiscono i diritti sui dati di terze parti.",
             },
             "sisal_odds": {
                 "provider": "odss-api.com (independent aggregator; not an official Sisal API)",
