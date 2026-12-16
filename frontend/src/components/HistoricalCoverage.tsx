@@ -131,6 +131,8 @@ const HistoricalCoverage = () => {
             ['Risultati discordanti', audit.checks?.conflicting_scorelines_for_same_fixture?.count],
             ['Possibili casa/trasferta invertite', audit.checks?.possible_home_away_reversals?.count],
             ['Varianti nomi squadra', audit.checks?.team_name_variants_after_basic_normalization?.count],
+            ['Possibili alias da verificare', audit.checks?.possible_team_aliases?.count],
+            ['Date fuori stagione nominale', audit.checks?.season_label_date_outliers?.count],
             ['Risultati oltre 10 gol', audit.checks?.extreme_score_over_10_goals?.count],
             ['Squadre uguali/non risolte', audit.checks?.same_or_unresolvable_home_away_team?.count],
             ['Punteggi non validi', audit.checks?.invalid_goal_values?.count],
