@@ -97,11 +97,20 @@ class SisalOddsFeed:
     BASE_URL = "https://odss-api.com"
 
     def __init__(self, api_key: str, bookmakers: str = "sisal", timeout: float = 20.0, base_url: str | None = None):
-        if not api_key or not api_key.strip():
+        if not isinstance(api_key, str) or not api_key.strip():
             raise ValueError("ODDS_API_KEY is required")
+        if not isinstance(bookmakers, str) or not bookmakers.strip():
+            raise ValueError("At least one bookmaker identifier is required")
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout <= 0 or timeout > 120:
+            raise ValueError("timeout must be a finite number between 0 and 120 seconds")
+        normalized_books = [value.strip().lower() for value in bookmakers.split(",") if value.strip()]
+        if not normalized_books or any(not re.fullmatch(r"[a-z0-9_-]{1,40}", value) for value in normalized_books):
+            raise ValueError("bookmaker identifiers contain invalid values")
+        if base_url is not None and (not isinstance(base_url, str) or not base_url.startswith(("https://", "http://"))):
+            raise ValueError("base_url must be an absolute HTTP(S) URL")
         self.api_key = api_key.strip()
-        self.bookmakers = bookmakers.strip() or "sisal"
-        self.timeout = timeout
+        self.bookmakers = ",".join(dict.fromkeys(normalized_books))
+        self.timeout = float(timeout)
         self.base_url = (base_url or self.BASE_URL).rstrip("/")
 
     def get_odds(
@@ -111,8 +120,12 @@ class SisalOddsFeed:
         markets: str = "1x2",
         limit: int = 5000,
     ):
-        if not 1 <= limit <= 5000:
-            raise ValueError("limit must be between 1 and 5000")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 5000:
+            raise ValueError("limit must be an integer between 1 and 5000")
+        if not isinstance(sport, str) or not sport.strip():
+            raise ValueError("sport must be a non-empty string")
+        if not isinstance(markets, str) or not markets.strip():
+            raise ValueError("markets must be a non-empty string")
         params = {
             "sport": sport,
             "market": markets,
@@ -121,7 +134,6 @@ class SisalOddsFeed:
             "playable_it": "true",
             "state": "prematch",
             "content": "match",
-            "country": "IT",
             "limit": limit,
         }
         if league:
@@ -135,15 +147,23 @@ class SisalOddsFeed:
         )
         response.raise_for_status()
         payload = response.json()
+        if not isinstance(payload, dict):
+            raise ValueError("Malformed odds response: top-level JSON object required")
+        odds_rows = payload.get("odds", [])
+        if not isinstance(odds_rows, list):
+            raise ValueError("Malformed odds response: odds must be a list")
         if payload.get("mock") is True or response.headers.get("X-Odss-Mock") == "1":
             raise ValueError("Synthetic odds response rejected by the live adapter")
 
         served_state = str(payload.get("state") or "").strip().lower()
         if served_state and served_state != "prematch":
             raise ValueError(f"Unexpected odds feed state: {served_state}; prematch required")
+        raw_partial_sources = payload.get("partial_sources") or []
+        if not isinstance(raw_partial_sources, list):
+            raise ValueError("Malformed odds response: partial_sources must be a list")
         partial_sources = [
             str(value).strip().lower()
-            for value in (payload.get("partial_sources") or [])
+            for value in raw_partial_sources
             if str(value).strip()
         ]
         feed_complete_for_italy = not any(value != "foreign" for value in partial_sources)
@@ -161,7 +181,9 @@ class SisalOddsFeed:
         deduplicated = {}
         requested_books = {value.strip().lower() for value in self.bookmakers.split(",") if value.strip()}
 
-        for row in payload.get("odds", []):
+        for row in odds_rows:
+            if not isinstance(row, dict):
+                continue
             kickoff = _provider_timestamp(row.get("commence_time"))
             if (
                 not row.get("event_id")
@@ -171,7 +193,12 @@ class SisalOddsFeed:
                 or str(row.get("state") or "prematch").strip().lower() != "prematch"
             ):
                 continue
-            for book in row.get("bookmakers", []):
+            bookmaker_rows = row.get("bookmakers", [])
+            if not isinstance(bookmaker_rows, list):
+                continue
+            for book in bookmaker_rows:
+                if not isinstance(book, dict):
+                    continue
                 book_key = str(book.get("key", "")).strip().lower()
                 if book_key not in requested_books:
                     continue
@@ -184,7 +211,7 @@ class SisalOddsFeed:
                 if book.get("derived_from"):
                     continue
                 suspended_value = book.get("suspended")
-                suspension_known = isinstance(suspended_value, list) or isinstance(suspended_value, str)
+                suspension_known = isinstance(suspended_value, list) or (isinstance(suspended_value, str) and bool(suspended_value.strip()))
                 suspended_raw = suspended_value or []
                 if isinstance(suspended_raw, str):
                     suspended_raw = [suspended_raw]
@@ -198,19 +225,18 @@ class SisalOddsFeed:
                 suspended_labels = {str(value).strip().upper() for value in suspended_raw}
                 last_update = book.get("last_update")
                 age_seconds = None
-                if last_update:
-                    try:
-                        updated = datetime.fromisoformat(last_update.replace("Z", "+00:00"))
-                        if updated.tzinfo is None:
-                            updated = updated.replace(tzinfo=timezone.utc)
-                        age = (datetime.now(timezone.utc) - updated.astimezone(timezone.utc)).total_seconds()
-                        if age >= -120:
-                            age_seconds = max(0.0, age)
-                    except (TypeError, ValueError):
-                        age_seconds = None
+                updated = _provider_timestamp(last_update)
+                if updated is not None:
+                    age = (datetime.now(timezone.utc) - updated).total_seconds()
+                    # A future provider timestamp is not evidence of freshness.
+                    if age >= 0:
+                        age_seconds = age
                 is_stale = age_seconds is None or age_seconds > 900
                 canonical_market = _canonical_market(row.get("market"))
-                for outcome, raw_price in (book.get("outcomes") or {}).items():
+                outcomes = book.get("outcomes") or {}
+                if not isinstance(outcomes, dict):
+                    continue
+                for outcome, raw_price in outcomes.items():
                     try:
                         price = float(raw_price)
                     except (TypeError, ValueError):

@@ -11,6 +11,7 @@ import BetLedger from './pages/BetLedger';
 import Settings from './pages/Settings';
 import Historical from './pages/Historical';
 import QuoteCenter from './pages/QuoteCenter';
+import IntelligenceCenter from './pages/IntelligenceCenter';
 import { getSession, login, logout } from './services/api';
 
 function LoginScreen({ onLogin }: { onLogin: (password: string) => Promise<void> }) {
@@ -35,7 +36,12 @@ function LoginScreen({ onLogin }: { onLogin: (password: string) => Promise<void>
 function App() {
   const [authenticated, setAuthenticated] = useState(false);
   const [checking, setChecking] = useState(true);
-  useEffect(() => { getSession().then(() => setAuthenticated(true)).catch(() => setAuthenticated(false)).finally(() => setChecking(false)); }, []);
+  useEffect(() => {
+    const handleExpiredSession = () => setAuthenticated(false);
+    window.addEventListener('betting:session-expired', handleExpiredSession);
+    getSession().then(() => setAuthenticated(true)).catch(() => setAuthenticated(false)).finally(() => setChecking(false));
+    return () => window.removeEventListener('betting:session-expired', handleExpiredSession);
+  }, []);
   async function handleLogin(password: string) { await login(password); setAuthenticated(true); }
   async function handleLogout() { try { await logout(); } finally { setAuthenticated(false); } }
   if (checking) return <main className="min-h-screen flex items-center justify-center bg-[#0d1117] text-sm text-gray-400">Verifica della sessione…</main>;
@@ -53,6 +59,7 @@ function App() {
     <Route path="/bet-ledger" element={<BetLedger />} />
     <Route path="/settings" element={<Settings />} />
     <Route path="/historical" element={<Historical />} />
+    <Route path="/intelligence" element={<IntelligenceCenter />} />
     <Route path="*" element={<Navigate to="/" replace />} />
   </Routes></Layout></HashRouter>;
 }

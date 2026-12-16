@@ -129,3 +129,24 @@ def test_dixon_coles_retries_deterministic_optimizer_starts_and_returns_finite_f
     assert len(fitted["teams"]) == 4
     assert fitted["optimizer_message"]
     assert fitted["weighted_log_likelihood"] == fitted["weighted_log_likelihood"]
+
+
+def test_dixon_coles_optimizer_respects_configured_iteration_budget(monkeypatch):
+    from types import SimpleNamespace
+    import app.models.dixon_coles as model
+
+    observed = []
+    def fake_minimize(objective, initial, method, bounds, options):
+        observed.append(options["maxiter"])
+        return SimpleNamespace(
+            fun=1.0, x=np.asarray(initial, dtype=float),
+            success=True, message="test convergence",
+        )
+    monkeypatch.setattr(model, "minimize", fake_minimize)
+    rows = [
+        {"home_team": "A", "away_team": "B", "home_goals": 1, "away_goals": 0}
+        for _ in range(20)
+    ]
+    fitted = model.fit_dixon_coles(rows, max_iterations=123)
+    assert observed == [123]
+    assert fitted["converged"] is True

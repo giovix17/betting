@@ -19,6 +19,45 @@ router = APIRouter()
 MAX_CSV_BYTES = 10 * 1024 * 1024
 
 
+def _persist_historical_rows(db: Session, competition: str, season: str, rows: list[dict], source: str) -> tuple[int, int]:
+    """Bulk-deduplicate an import against both the database and the current file."""
+    fingerprints = [match_fingerprint(competition, season, row) for row in rows]
+    if not fingerprints:
+        return 0, 0
+    # Keep each IN clause below conservative SQLite/PostgreSQL bind limits,
+    # including large but valid 10 MB imports.
+    unique_fingerprints = list(set(fingerprints))
+    existing = set()
+    for offset in range(0, len(unique_fingerprints), 500):
+        chunk = unique_fingerprints[offset:offset + 500]
+        existing.update(
+            value for (value,) in db.query(HistoricalMatch.fingerprint)
+            .filter(HistoricalMatch.fingerprint.in_(chunk)).all()
+        )
+    seen = set()
+    pending = []
+    duplicates = 0
+    for row, fingerprint in zip(rows, fingerprints):
+        if fingerprint in existing or fingerprint in seen:
+            duplicates += 1
+            continue
+        seen.add(fingerprint)
+        pending.append(HistoricalMatch(
+            fingerprint=fingerprint,
+            competition=competition.strip().upper(),
+            season=season.strip(),
+            match_date=row["date"],
+            home_team=row["home_team"],
+            away_team=row["away_team"],
+            home_goals=row["home_goals"],
+            away_goals=row["away_goals"],
+            source=source,
+        ))
+    if pending:
+        db.add_all(pending)
+    return len(pending), duplicates
+
+
 @router.post("/import")
 async def import_historical_results(
     request: Request,
@@ -44,26 +83,7 @@ async def import_historical_results(
         raise HTTPException(status_code=422, detail={"message": "No valid result rows found", "errors": errors[:20]})
 
     source = "user_import:football-data-csv"
-    inserted = 0
-    duplicates = 0
-    for row in rows:
-        fingerprint = match_fingerprint(competition, season, row)
-        exists = db.query(HistoricalMatch.id).filter(HistoricalMatch.fingerprint == fingerprint).first()
-        if exists:
-            duplicates += 1
-            continue
-        db.add(HistoricalMatch(
-            fingerprint=fingerprint,
-            competition=competition.strip().upper(),
-            season=season.strip(),
-            match_date=row["date"],
-            home_team=row["home_team"],
-            away_team=row["away_team"],
-            home_goals=row["home_goals"],
-            away_goals=row["away_goals"],
-            source=source,
-        ))
-        inserted += 1
+    inserted, duplicates = _persist_historical_rows(db, competition, season, rows, source)
     try:
         db.commit()
     except Exception:
@@ -111,26 +131,9 @@ async def import_openfootball_results(
         )
 
     source = "openfootball/football.json (CC0-1.0)"
-    inserted = 0
-    duplicates = 0
-    for row in rows:
-        fingerprint = match_fingerprint(competition, season, row)
-        exists = db.query(HistoricalMatch.id).filter(HistoricalMatch.fingerprint == fingerprint).first()
-        if exists:
-            duplicates += 1
-            continue
-        db.add(HistoricalMatch(
-            fingerprint=fingerprint,
-            competition=competition.strip().upper(),
-            season=season.strip(),
-            match_date=row["date"],
-            home_team=row["home_team"],
-            away_team=row["away_team"],
-            home_goals=row["home_goals"],
-            away_goals=row["away_goals"],
-            source=source,
-        ))
-        inserted += 1
+    # Use the same bulk/idempotent persistence path as CSV imports. This avoids
+    # one SELECT per fixture and catches duplicates within the JSON payload too.
+    inserted, duplicates = _persist_historical_rows(db, competition, season, rows, source)
     try:
         db.commit()
     except Exception as exc:

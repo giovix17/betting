@@ -1,8 +1,10 @@
 """Chronological holdout and expanding-window walk-forward evaluation."""
 from datetime import date, datetime
-from math import isfinite, log
+from math import exp, isfinite, log
 
 from app.models.dixon_coles import fit_dixon_coles, predict_match_probabilities
+from app.models.ensemble import blend_1x2_probabilities, temperature_scale_1x2
+from app.models.poisson import match_probabilities
 
 
 OUTCOME_KEYS = ("home_win", "draw", "away_win")
@@ -48,10 +50,24 @@ def evaluate_1x2(actual_rows, probability_rows, bins=5):
     confidence_rows = []
 
     for actual, predicted in zip(actual_rows, probability_rows):
-        actual_index = 0 if actual["home_goals"] > actual["away_goals"] else (
-            1 if actual["home_goals"] == actual["away_goals"] else 2
+        try:
+            home_goals = float(actual["home_goals"])
+            away_goals = float(actual["away_goals"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError("actual goal counts must be numeric, non-negative integers") from exc
+        if (
+            not isfinite(home_goals) or not isfinite(away_goals)
+            or home_goals < 0 or away_goals < 0
+            or not home_goals.is_integer() or not away_goals.is_integer()
+        ):
+            raise ValueError("actual goal counts must be finite non-negative integers")
+        actual_index = 0 if home_goals > away_goals else (
+            1 if home_goals == away_goals else 2
         )
-        probabilities = [float(predicted[key]) for key in OUTCOME_KEYS]
+        try:
+            probabilities = [float(predicted[key]) for key in OUTCOME_KEYS]
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError("predicted probabilities must include home_win, draw and away_win") from exc
         if any(not isfinite(value) or value < 0 or value > 1 for value in probabilities):
             raise ValueError("predicted 1X2 probabilities must be finite and bounded between zero and one")
         if abs(sum(probabilities) - 1.0) > 1e-6:
@@ -242,3 +258,186 @@ def run_walk_forward_backtest(matches, n_splits=4, initial_train_fraction=0.6):
         "status": "expanding_window_walk_forward_research",
         "warning": "Repeated chronological evaluation is stronger than a single holdout, but it is not proof of future profitability. No bookmaker odds, closing-line comparison, or staking simulation is included.",
     }
+
+
+
+def chronological_train_validation_test_split(
+    matches, train_fraction=0.6, validation_fraction=0.2,
+    min_train_matches=60, min_validation_matches=30, min_test_matches=30,
+):
+    """Split unique match dates into disjoint past-only train/validation/test blocks."""
+    if not 0.5 <= train_fraction <= 0.75:
+        raise ValueError("train_fraction must be between 0.5 and 0.75")
+    if not 0.1 <= validation_fraction <= 0.3:
+        raise ValueError("validation_fraction must be between 0.1 and 0.3")
+    if train_fraction + validation_fraction >= 0.95:
+        raise ValueError("a non-empty chronological test partition must remain")
+    ordered = sorted(
+        matches,
+        key=lambda row: (_as_date(row["date"]), row["home_team"], row["away_team"]),
+    )
+    dates = sorted({_as_date(row["date"]) for row in ordered})
+    if len(dates) < 5:
+        raise ValueError("at least five distinct match dates are required")
+    train_end = max(1, min(len(dates) - 2, int(len(dates) * train_fraction)))
+    validation_end = max(train_end + 1, min(len(dates) - 1, int(len(dates) * (train_fraction + validation_fraction))))
+    train_dates = set(dates[:train_end])
+    validation_dates = set(dates[train_end:validation_end])
+    test_dates = set(dates[validation_end:])
+    train = [row for row in ordered if _as_date(row["date"]) in train_dates]
+    validation = [row for row in ordered if _as_date(row["date"]) in validation_dates]
+    test = [row for row in ordered if _as_date(row["date"]) in test_dates]
+    if len(train) < min_train_matches:
+        raise ValueError(f"training partition is too small: {len(train)} matches")
+    if len(validation) < min_validation_matches:
+        raise ValueError(f"validation partition is too small: {len(validation)} matches")
+    if len(test) < min_test_matches:
+        raise ValueError(f"test partition is too small: {len(test)} matches")
+    if not (_as_date(train[-1]["date"]) < _as_date(validation[0]["date"]) < _as_date(test[0]["date"])):
+        raise ArithmeticError("chronological partitions overlap or are out of order")
+    return train, validation, test
+
+
+def _ensemble_partition_predictions(fitted, rows):
+    """Predict with DC and independent Poisson rates from the same training fit."""
+    actuals, dc_rows, poisson_rows = [], [], []
+    skipped_unseen = 0
+    teams = fitted.get("teams") or {}
+    for row in rows:
+        home, away = row["home_team"], row["away_team"]
+        if home not in teams or away not in teams:
+            skipped_unseen += 1
+            continue
+        dc = predict_match_probabilities(fitted, home, away)
+        home_rate = exp(
+            float(fitted["home_advantage"])
+            + float(teams[home]["attack"])
+            - float(teams[away]["defence"])
+        )
+        away_rate = exp(float(teams[away]["attack"]) - float(teams[home]["defence"]))
+        if not isfinite(home_rate) or not isfinite(away_rate) or home_rate <= 0 or away_rate <= 0:
+            raise ArithmeticError("invalid expected-goal rate while creating ensemble prediction")
+        ph, pd, pa = match_probabilities(home_rate, away_rate)
+        actuals.append(row)
+        dc_rows.append({key: dc[key] for key in OUTCOME_KEYS})
+        poisson_rows.append(dict(zip(OUTCOME_KEYS, (ph, pd, pa))))
+    return actuals, dc_rows, poisson_rows, skipped_unseen
+
+
+def _apply_ensemble_calibration(dc_rows, poisson_rows, dc_weight, temperature):
+    blended = [
+        blend_1x2_probabilities(dc, poisson, dc_weight)
+        for dc, poisson in zip(dc_rows, poisson_rows)
+    ]
+    return [temperature_scale_1x2(row, temperature) for row in blended]
+
+
+def run_calibrated_ensemble_backtest(
+    matches, train_fraction=0.6, validation_fraction=0.2,
+    min_train_matches=60, min_validation_matches=30, min_test_matches=30,
+):
+    """Fit on train, tune blend/temperature on validation, score once on untouched test.
+
+    Grid search is deliberately deterministic and modest. The returned test
+    metrics are the only metrics suitable for judging the selected configuration.
+    """
+    train, validation, test = chronological_train_validation_test_split(
+        matches,
+        train_fraction=train_fraction,
+        validation_fraction=validation_fraction,
+        min_train_matches=min_train_matches,
+        min_validation_matches=min_validation_matches,
+        min_test_matches=min_test_matches,
+    )
+    fitted = fit_dixon_coles(train)
+    if not fitted.get("converged"):
+        raise ValueError(
+            "Dixon-Coles optimizer did not converge on training data; "
+            "no ensemble or calibrated probabilities were produced"
+        )
+
+    val_actuals, val_dc, val_poisson, val_skipped = _ensemble_partition_predictions(fitted, validation)
+    test_actuals, test_dc, test_poisson, test_skipped = _ensemble_partition_predictions(fitted, test)
+    if len(val_actuals) < min_validation_matches:
+        raise ValueError("too few validation matches remain after excluding unseen teams")
+    if len(test_actuals) < min_test_matches:
+        raise ValueError("too few test matches remain after excluding unseen teams")
+
+    best = None
+    # Validation-only tuning: no test outcome is read until parameters are fixed.
+    for weight_step in range(11):
+        weight = weight_step / 10
+        for temperature_step in range(9):
+            temperature = 0.7 + temperature_step * 0.1
+            probabilities = _apply_ensemble_calibration(val_dc, val_poisson, weight, temperature)
+            loss = evaluate_1x2(val_actuals, probabilities)["log_loss"]
+            candidate = (loss, abs(weight - 0.5), abs(temperature - 1.0), weight, temperature)
+            if best is None or candidate < best:
+                best = candidate
+
+    validation_probabilities = _apply_ensemble_calibration(val_dc, val_poisson, best[3], best[4])
+    test_probabilities = _apply_ensemble_calibration(test_dc, test_poisson, best[3], best[4])
+    validation_metrics = evaluate_1x2(val_actuals, validation_probabilities)
+    test_metrics = evaluate_1x2(test_actuals, test_probabilities)
+    return {
+        "status": "chronological_train_validation_test_research",
+        "model": "poisson_dixon_coles_blend_temperature_scaled",
+        "calibrated": True,
+        "partitions": {
+            "training": {
+                "matches": len(train),
+                "from": _as_date(train[0]["date"]).isoformat(),
+                "to": _as_date(train[-1]["date"]).isoformat(),
+            },
+            "validation": {
+                "matches_available": len(validation),
+                "matches_evaluated": len(val_actuals),
+                "skipped_unseen_teams": val_skipped,
+                "from": _as_date(validation[0]["date"]).isoformat(),
+                "to": _as_date(validation[-1]["date"]).isoformat(),
+                "metrics_used_for_tuning": validation_metrics,
+            },
+            "test": {
+                "matches_available": len(test),
+                "matches_evaluated": len(test_actuals),
+                "skipped_unseen_teams": test_skipped,
+                "from": _as_date(test[0]["date"]).isoformat(),
+                "to": _as_date(test[-1]["date"]).isoformat(),
+                "metrics": test_metrics,
+            },
+        },
+        "selected_parameters": {
+            "dixon_coles_weight": round(best[3], 4),
+            "poisson_weight": round(1.0 - best[3], 4),
+            "temperature": round(best[4], 4),
+            "validation_log_loss": round(best[0], 6),
+        },
+        "optimizer": {
+            "converged": True,
+            "message": fitted.get("optimizer_message"),
+            "matches_used": fitted.get("matches_used"),
+        },
+        "value_scanner_enabled": False,
+        "warning": (
+            "The ensemble weight and temperature were selected on validation data. "
+            "Only the untouched chronological test metrics estimate generalization. "
+            "No historical bookmaker closing odds are joined here; CLV and profitability "
+            "remain unavailable until timestamped, correctly matched opening/closing quotes exist."
+        ),
+    }
+
+
+def calculate_clv(taken_odds, closing_odds):
+    """Return relative closing-line value from two observed decimal prices.
+
+    Positive means the taken price was better than the closing price. This
+    helper does not imply a bet was placed or create missing closing prices.
+    """
+    try:
+        taken = float(taken_odds)
+        closing = float(closing_odds)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("taken and closing odds must be numeric") from exc
+    if not isfinite(taken) or not isfinite(closing) or taken <= 1 or closing <= 1:
+        raise ValueError("taken and closing odds must be finite decimal odds greater than one")
+    return round((taken / closing - 1.0) * 100.0, 4)

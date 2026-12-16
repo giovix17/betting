@@ -41,3 +41,81 @@ def test_match_fingerprint_is_stable_and_competition_scoped():
     first = match_fingerprint("SA", "2025-2026", rows[0])
     assert first == match_fingerprint("sa", "2025-2026", rows[0])
     assert first != match_fingerprint("PL", "2025-2026", rows[0])
+
+
+def test_historical_import_deduplicates_inside_batch_and_against_database():
+    from datetime import datetime
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.api.historical import _persist_historical_rows
+    from app.database.models import Base, HistoricalMatch
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    row = {
+        "date": datetime(2025, 8, 1),
+        "home_team": "Inter",
+        "away_team": "Juventus",
+        "home_goals": 2,
+        "away_goals": 1,
+    }
+    with Session(engine) as db:
+        inserted, duplicates = _persist_historical_rows(
+            db, "SA", "2025-2026", [row, dict(row), {**row, "home_team": "INTER"}], "test-import"
+        )
+        assert (inserted, duplicates) == (1, 2)
+        db.commit()
+        inserted_again, duplicates_again = _persist_historical_rows(
+            db, "SA", "2025-2026", [row], "second-import"
+        )
+        assert (inserted_again, duplicates_again) == (0, 1)
+        db.commit()
+        assert db.query(HistoricalMatch).count() == 1
+    engine.dispose()
+
+
+def test_large_historical_import_deduplicates_across_query_chunks():
+    from datetime import datetime, timedelta
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.api.historical import _persist_historical_rows
+    from app.database.models import Base, HistoricalMatch
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    rows = [{
+        "date": datetime(2025, 1, 1) + timedelta(days=index),
+        "home_team": f"Home {index}",
+        "away_team": f"Away {index}",
+        "home_goals": index % 4,
+        "away_goals": (index + 1) % 4,
+    } for index in range(501)]
+    with Session(engine) as db:
+        inserted, duplicates = _persist_historical_rows(db, "SA", "2024-2025", rows[:500], "seed")
+        assert (inserted, duplicates) == (500, 0)
+        db.commit()
+        inserted, duplicates = _persist_historical_rows(db, "SA", "2024-2025", rows, "large-import")
+        assert (inserted, duplicates) == (1, 500)
+        db.commit()
+        assert db.query(HistoricalMatch).count() == 501
+    engine.dispose()
+
+def test_parser_rejects_duplicate_or_ambiguous_headers():
+    csv_text = (
+        "Date,HomeTeam, homeTeam ,AwayTeam,FTHG,FTAG\n"
+        "01/08/25,Inter,Inter,Juventus,2,1\n"
+    )
+    with pytest.raises(ValueError, match="duplicate or ambiguous columns"):
+        parse_results_csv(csv_text)
+
+
+def test_parser_reports_rows_with_extra_columns():
+    csv_text = (
+        "Date,HomeTeam,AwayTeam,FTHG,FTAG\n"
+        "01/08/25,Inter,Juventus,2,1,unexpected\n"
+        "02/08/25,Milan,Roma,0,0\n"
+    )
+    rows, errors = parse_results_csv(csv_text)
+    assert len(rows) == 1
+    assert rows[0]["home_team"] == "Milan"
+    assert errors == [{"line": 2, "error": "row contains more values than the header"}]

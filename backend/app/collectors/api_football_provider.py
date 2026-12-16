@@ -401,11 +401,29 @@ class ApiFootballProvider:
         lineup_by_team = {}
         for item in lineups:
             team = item.get("team") or {}
-            lineup_by_team[str(team.get("id"))] = {
+            team_id = team.get("id")
+            side = (
+                "home" if team_id is not None and str(team_id) == str(home.get("id"))
+                else "away" if team_id is not None and str(team_id) == str(away.get("id"))
+                else None
+            )
+            # The dossier contract and frontend are keyed by home/away, never
+            # by provider-specific numeric IDs. Ignore unrelated/ambiguous teams.
+            if side is None:
+                continue
+            starters = [
+                {"number": p.get("number"), "name": (p.get("player") or {}).get("name"),
+                 "position": (p.get("player") or {}).get("pos")}
+                for p in (item.get("startXI") or [])
+            ]
+            lineup_by_team[side] = {
                 "team": team.get("name"),
                 "formation": item.get("formation"),
                 "coach": (item.get("coach") or {}).get("name"),
-                "startXI": [{"number": p.get("number"), "name": (p.get("player") or {}).get("name"), "position": (p.get("player") or {}).get("pos")} for p in (item.get("startXI") or [])],
+                # API-Football's fixtures/lineups endpoint contains published XIs.
+                # Mark confirmation only when an actual starting XI is present.
+                "confirmed": len(starters) == 11,
+                "startXI": starters,
                 "substitutes": [{"number": p.get("number"), "name": (p.get("player") or {}).get("name"), "position": (p.get("player") or {}).get("pos")} for p in (item.get("substitutes") or [])],
             }
 
@@ -459,6 +477,16 @@ class ApiFootballProvider:
                         "description": row.get("description"),
                     })
 
+        starter_counts = [len((team_data or {}).get("startXI") or []) for team_data in lineup_by_team.values()]
+        complete_lineups = len(lineup_by_team) == 2 and len(starter_counts) == 2 and all(count == 11 for count in starter_counts)
+        has_any_starters = any(count > 0 for count in starter_counts)
+        lineup_status = (
+            "available" if complete_lineups
+            else "partial" if has_any_starters
+            else "unavailable" if lineups_error
+            else "not_returned"
+        )
+
         return {
             "fixture": {
                 "api_football_id": fixture_id,
@@ -470,12 +498,7 @@ class ApiFootballProvider:
                 "city": (fixture_info.get("venue") or {}).get("city"),
             },
             "lineups": {
-                "status": (
-                    "available" if len(lineup_by_team) == 2
-                    else "partial" if lineup_by_team
-                    else "unavailable" if lineups_error
-                    else "not_returned"
-                ),
+                "status": lineup_status,
                 "teams": lineup_by_team,
                 "note": "API-Football restituisce le formazioni quando pubblicate; non sono probabili formazioni generate.",
             },
@@ -495,7 +518,7 @@ class ApiFootballProvider:
             "team_statistics": team_stats,
             "recent_form": recent_form,
             "coverage": {
-                "lineups": len(lineup_by_team) == 2,
+                "lineups": has_any_starters,
                 "head_to_head": bool(recent_h2h),
                 "standings": bool(standings_rows),
                 "team_statistics": bool(team_stats.get("home")) and bool(team_stats.get("away")),

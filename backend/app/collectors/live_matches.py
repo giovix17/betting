@@ -1,51 +1,58 @@
-﻿import httpx
+"""Legacy public-event collector, deliberately limited to sourced fixture fields.
+
+This adapter is not used by the production matches API. It must not manufacture
+kickoff times, seasons, xG, confidence scores or lineup states.
+"""
 import datetime
-from typing import List, Dict, Any
+from typing import Any
+
+import httpx
+
 
 class LiveMatchCollector:
-    """
-    Raccoglie il palinsesto LIVE ufficiale da API pubblica.
-    Nessuna invenzione di dati: se il feed non ha partite per la data odierna,
-    restituisce lista vuota o lo stato NOT_SCHEDULED.
-    """
-    def __init__(self):
-        # Feed pubblico aperto per eventi sportivi giornalieri
-        self.base_url = "https://www.thesportsdb.com/api/v1/json/3"
+    BASE_URL = "https://www.thesportsdb.com/api/v1/json/3"
 
-    async def fetch_scheduled_matches(self) -> List[Dict[str, Any]]:
-        today_str = datetime.datetime.now().strftime("%Y-%m-%d")
-        url = f"{self.base_url}/eventsday.php?d={today_str}&s=Soccer"
-        
-        matches = []
+    async def fetch_scheduled_matches(self) -> list[dict[str, Any]]:
+        today = datetime.datetime.now(datetime.timezone.utc).date()
+        url = f"{self.BASE_URL}/eventsday.php"
         try:
             async with httpx.AsyncClient(timeout=12.0) as client:
-                resp = await client.get(url)
-                if resp.status_code == 200:
-                    data = resp.json()
-                    events = data.get("events") or []
-                    
-                    for ev in events:
-                        home = ev.get("strHomeTeam")
-                        away = ev.get("strAwayTeam")
-                        league = ev.get("strLeague", "Calcio")
-                        time_str = ev.get("strTime", "20:45:00")[:5]
-                        
-                        matches.append({
-                            "id": f"live_{ev.get('idEvent')}",
-                            "competition": league,
-                            "season": "2026/2027",
-                            "date": today_str,
-                            "kickoff": f"{today_str} {time_str}",
-                            "home_team": home,
-                            "away_team": away,
-                            "status": "SCHEDULED",
-                            "data_confidence": 91.0,
-                            "lineups_status": "PROBABLE",
-                            # Parametri neutrali di partenza da calibrare con le statistiche reali
-                            "home_stats": {"xG": 1.45, "xGA": 1.15, "corner_lambda": 5.0},
-                            "away_stats": {"xG": 1.25, "xGA": 1.35, "corner_lambda": 4.2}
-                        })
-        except Exception as e:
-            print(f"[LIVE_API_ERROR] Errore di connessione al feed: {e}")
+                response = await client.get(url, params={"d": today.isoformat(), "s": "Soccer"})
+                response.raise_for_status()
+                payload = response.json()
+        except (httpx.HTTPError, ValueError):
+            return []
 
+        events = payload.get("events") or []
+        if not isinstance(events, list):
+            return []
+        matches = []
+        for event in events:
+            if not isinstance(event, dict):
+                continue
+            home = event.get("strHomeTeam")
+            away = event.get("strAwayTeam")
+            event_id = event.get("idEvent")
+            raw_time = event.get("strTime")
+            if not home or not away or not event_id or not raw_time:
+                continue
+            try:
+                kickoff = datetime.datetime.fromisoformat(
+                    f"{today.isoformat()}T{str(raw_time).strip()}"
+                )
+            except ValueError:
+                continue
+            matches.append({
+                "id": f"legacy-sportsdb-{event_id}",
+                "competition": event.get("strLeague"),
+                "season": event.get("strSeason"),
+                "date": today.isoformat(),
+                "kickoff": kickoff.isoformat(),
+                "home_team": home,
+                "away_team": away,
+                "status": "SCHEDULED",
+                "source": "thesportsdb",
+                "source_updated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                "lineups_status": "UNAVAILABLE",
+            })
         return matches

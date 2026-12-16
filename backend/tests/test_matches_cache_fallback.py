@@ -28,7 +28,7 @@ def test_calendar_fallback_returns_only_persisted_fixtures_and_marks_them_stale(
         assert result["upstream_error"] == "HTTP 400"
         assert [item["id"] for item in result["items"]] == [101, 102]
         assert all(item["is_stale"] for item in result["items"])
-        assert "non è registrata" in result["warning"]
+        assert "obsoleta" in result["warning"]
     engine.dispose()
 
 
@@ -92,4 +92,78 @@ def test_persist_matches_reuses_existing_database_identity_when_provider_id_chan
 
         assert result[0]["id"] == 101
         assert db.query(Match).count() == 1
+    engine.dispose()
+
+
+def test_fixture_identity_normalizes_timezone_to_same_utc_instant():
+    from datetime import datetime, timezone, timedelta
+    from app.api.matches import _fixture_identity
+
+    utc = _fixture_identity({
+        "id": 1, "competition": "Serie A",
+        "kickoff": datetime(2026, 12, 16, 19, 45, tzinfo=timezone.utc),
+        "home_team": "Roma", "away_team": "Milan",
+    })
+    local_offset = _fixture_identity({
+        "id": 2, "competition": "Serie A",
+        "kickoff": datetime(2026, 12, 16, 20, 45, tzinfo=timezone(timedelta(hours=1))),
+        "home_team": "Roma", "away_team": "Milan",
+    })
+    assert utc == local_offset
+
+
+def test_fixture_identity_does_not_collapse_different_absolute_kickoffs():
+    from datetime import datetime, timezone, timedelta
+    from app.api.matches import _fixture_identity
+
+    utc = _fixture_identity({
+        "id": 1, "competition": "Serie A",
+        "kickoff": datetime(2026, 12, 16, 19, 45, tzinfo=timezone.utc),
+        "home_team": "Roma", "away_team": "Milan",
+    })
+    shifted = _fixture_identity({
+        "id": 2, "competition": "Serie A",
+        "kickoff": datetime(2026, 12, 16, 19, 45, tzinfo=timezone(timedelta(hours=1))),
+        "home_team": "Roma", "away_team": "Milan",
+    })
+    assert utc != shifted
+
+
+def test_persist_matches_keeps_provider_and_source_timestamp():
+    from datetime import datetime, timezone, timedelta
+    from app.api.matches import _persist_matches
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        _persist_matches(db, [{
+            "id": 700, "competition": "Serie A", "season": "2026",
+            "kickoff": datetime(2026, 12, 16, 20, 45, tzinfo=timezone(timedelta(hours=1))),
+            "home_team": "Roma", "away_team": "Milan", "status": "scheduled",
+            "source": "football-data.org",
+            "source_updated_at": "2026-12-16T18:00:00+00:00",
+        }])
+        row = db.get(Match, 700)
+        assert row.source == "football-data.org"
+        assert row.source_updated_at == datetime(2026, 12, 16, 18, 0)
+        assert row.kickoff == datetime(2026, 12, 16, 19, 45)
+    engine.dispose()
+
+
+def test_calendar_fallback_preserves_fixture_source_and_last_update():
+    from datetime import date, datetime
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        db.add(Match(
+            id=801, competition="Serie A", season="2026",
+            kickoff=datetime(2026, 12, 16, 19, 45), home_team="Roma", away_team="Milan",
+            status="scheduled", source="football-data.org",
+            source_updated_at=datetime(2026, 12, 16, 10, 0),
+        ))
+        db.commit()
+        result = _cached_calendar_fallback(db, date(2026, 12, 16), date(2026, 12, 16), "upstream unavailable")
+        assert result["items"][0]["source"] == "football-data.org"
+        assert result["items"][0]["source_updated_at"] == "2026-12-16T10:00:00Z"
+        assert result["latest_source_updated_at"] == "2026-12-16T10:00:00Z"
     engine.dispose()

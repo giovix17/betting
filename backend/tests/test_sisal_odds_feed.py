@@ -505,3 +505,93 @@ def test_fresh_quote_after_partial_feed_creates_new_observation():
     }
 
     assert _observation_changed(previous, incoming) is True
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"api_key": ""},
+    {"api_key": None},
+    {"api_key": "test-key", "bookmakers": ""},
+    {"api_key": "test-key", "bookmakers": "sisal;other"},
+    {"api_key": "test-key", "timeout": True},
+    {"api_key": "test-key", "timeout": float("nan")},
+    {"api_key": "test-key", "timeout": float("inf")},
+    {"api_key": "test-key", "timeout": 0},
+    {"api_key": "test-key", "timeout": 121},
+    {"api_key": "test-key", "base_url": "file:///tmp"},
+])
+def test_sisal_feed_rejects_invalid_configuration(kwargs):
+    with pytest.raises(ValueError):
+        SisalOddsFeed(**kwargs)
+
+
+@pytest.mark.parametrize("limit", [True, False, 0, -1, 5001, 1.5, "10", None])
+def test_sisal_feed_rejects_invalid_limit_types_and_ranges(limit):
+    feed = SisalOddsFeed(api_key="test-key")
+    with pytest.raises(ValueError, match="limit must be an integer"):
+        feed.get_odds(limit=limit)
+
+
+@pytest.mark.parametrize("sport,markets", [
+    ("", "1x2"), ("calcio", ""), (None, "1x2"), ("calcio", None),
+])
+def test_sisal_feed_rejects_empty_sport_or_market(sport, markets):
+    feed = SisalOddsFeed(api_key="test-key")
+    with pytest.raises(ValueError):
+        feed.get_odds(sport=sport, markets=markets)
+
+
+def test_empty_suspension_metadata_is_not_reported_as_verified(monkeypatch):
+    now = datetime.now(timezone.utc).isoformat()
+    payload = {"odds": [{
+        "event_id": "empty-suspension-metadata",
+        "commence_time": _future_kickoff(),
+        "league": "Serie A",
+        "market": "1x2",
+        "bookmakers": [{
+            "key": "sisal", "playable_it": True, "country": "IT",
+            "last_update": now, "suspended": "",
+            "outcomes": {"HOME": 2.0},
+        }],
+    }]}
+
+    def fake_get(url, params, headers, timeout):
+        return httpx.Response(200, json=payload, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr("app.collectors.sisal_odds_feed.httpx.get", fake_get)
+    result = SisalOddsFeed(api_key="test-key").get_odds(markets="1x2", limit=10)
+    assert len(result["items"]) == 1
+    assert result["items"][0]["suspension_known"] is False
+
+
+@pytest.mark.parametrize("payload", [
+    [],
+    "not-an-object",
+    {"odds": {}},
+    {"odds": "not-a-list"},
+    {"partial_sources": {"italy": True}, "odds": []},
+])
+def test_sisal_feed_fails_closed_on_malformed_top_level_payload(payload, monkeypatch):
+    def fake_get(url, params, headers, timeout):
+        return httpx.Response(200, json=payload, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr("app.collectors.sisal_odds_feed.httpx.get", fake_get)
+    with pytest.raises(ValueError, match="Malformed odds response"):
+        SisalOddsFeed(api_key="test-key").get_odds(markets="1x2", limit=10)
+
+
+def test_sisal_feed_skips_malformed_rows_and_marks_unparseable_timestamps_stale(monkeypatch):
+    payload = {"odds": [
+        None,
+        {"event_id": "bad-bookmakers", "commence_time": _future_kickoff(), "league": "Serie A",
+         "market": "1x2", "bookmakers": "not-a-list"},
+        {"event_id": "bad-outcomes", "commence_time": _future_kickoff(), "league": "Serie A",
+         "market": "1x2", "bookmakers": [{"key": "sisal", "country": "IT", "playable_it": True,
+         "last_update": {"unexpected": "object"}, "outcomes": ["HOME", 2.0]}]},
+    ]}
+
+    def fake_get(url, params, headers, timeout):
+        return httpx.Response(200, json=payload, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr("app.collectors.sisal_odds_feed.httpx.get", fake_get)
+    result = SisalOddsFeed(api_key="test-key").get_odds(markets="1x2", limit=10)
+    assert result["items"] == []

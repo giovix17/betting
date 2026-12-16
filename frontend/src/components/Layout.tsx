@@ -10,6 +10,7 @@ const primaryNav = [
   { to: '/quotes', label: 'Quote', icon: '↗' },
 ];
 const researchNav = [
+  { to: '/intelligence', label: 'Intelligence Center', description: 'Matching, qualità dati, archivio e performance' },
   { to: '/historical', label: 'Storico e modelli', description: 'Risultati, backtest e calibrazione' },
   { to: '/bet-ledger', label: 'Le mie giocate', description: 'Registro e rendimento personale' },
   { to: '/tickets', label: 'Calcolatore', description: 'Calcolo matematico delle quote' },

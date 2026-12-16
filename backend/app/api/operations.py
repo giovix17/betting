@@ -3,7 +3,7 @@
 Secret values are never returned. Provider reachability is only marked after a
 real upstream response succeeds; demo/mock data never enters this endpoint.
 """
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from threading import Lock
 from time import monotonic
 from zoneinfo import ZoneInfo
@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from app.collectors.api_football_provider import ApiFootballAccountSuspended, ApiFootballInvalidKey, ApiFootballProvider
 from app.collectors.football_data_provider import FootballDataProvider
 from app.collectors.sisal_odds_feed import SisalOddsFeed
+from app.collectors.provider_registry import build_provider_registry
 from app.config import settings
 from app.database.db import get_db
 from app.database.models import HistoricalMatch, Match, OddsSnapshot, ProviderDailyUsage, ProviderMonthlyUsage
@@ -152,12 +153,19 @@ def _save_odds_observations(db: Session, items: list[dict], fetched_at: datetime
         if not _observation_changed(latest_by_key.get(key), item):
             skipped += 1
             continue
-        kickoff = None
-        if item.get("commence_time"):
-            try:
-                kickoff = datetime.fromisoformat(item["commence_time"].replace("Z", "+00:00")).replace(tzinfo=None)
-            except (TypeError, ValueError):
-                kickoff = None
+        raw_kickoff = item.get("commence_time")
+        try:
+            kickoff = datetime.fromisoformat(str(raw_kickoff).replace("Z", "+00:00"))
+            # Database timestamps are stored naive UTC; converting before
+            # dropping tzinfo avoids silently shifting non-UTC kickoffs.
+            if kickoff.tzinfo is None:
+                kickoff = kickoff.replace(tzinfo=timezone.utc)
+            kickoff = kickoff.astimezone(timezone.utc).replace(tzinfo=None)
+        except (TypeError, ValueError):
+            # A quote without a parseable kickoff cannot be safely joined to
+            # a fixture or used for closing-line calculations.
+            skipped += 1
+            continue
         pending.append(OddsSnapshot(
             event_id=str(event_id),
             event=item.get("event") or "Unknown event",
@@ -185,6 +193,53 @@ def _save_odds_observations(db: Session, items: list[dict], fetched_at: datetime
     if pending:
         db.add_all(pending)
     return len(pending), skipped
+
+
+def _persist_fixture_observations(db: Session, items: list[dict]) -> int:
+    """Persist fixtures with provider provenance and absolute UTC timestamps."""
+    saved = 0
+    for item in items:
+        required = ("id", "competition", "kickoff", "home_team", "away_team")
+        if any(item.get(key) in (None, "") for key in required):
+            continue
+        kickoff = item["kickoff"]
+        if isinstance(kickoff, str):
+            try:
+                kickoff = datetime.fromisoformat(kickoff.replace("Z", "+00:00"))
+            except ValueError:
+                continue
+        if not isinstance(kickoff, datetime):
+            continue
+        if kickoff.tzinfo is None:
+            kickoff = kickoff.replace(tzinfo=timezone.utc)
+        kickoff = kickoff.astimezone(timezone.utc).replace(tzinfo=None)
+        source_updated_at = item.get("source_updated_at")
+        if isinstance(source_updated_at, str):
+            try:
+                source_updated_at = datetime.fromisoformat(source_updated_at.replace("Z", "+00:00"))
+            except ValueError:
+                source_updated_at = None
+        if isinstance(source_updated_at, datetime):
+            if source_updated_at.tzinfo is None:
+                source_updated_at = source_updated_at.replace(tzinfo=timezone.utc)
+            source_updated_at = source_updated_at.astimezone(timezone.utc).replace(tzinfo=None)
+        else:
+            source_updated_at = None
+        values = {
+            "id": int(item["id"]),
+            "competition": str(item["competition"]),
+            "season": item.get("season"),
+            "date": kickoff.replace(hour=0, minute=0, second=0, microsecond=0),
+            "kickoff": kickoff,
+            "home_team": str(item["home_team"]),
+            "away_team": str(item["away_team"]),
+            "status": str(item.get("status") or "unknown"),
+            "source": str(item.get("source") or "unknown")[:120],
+            "source_updated_at": source_updated_at,
+        }
+        db.merge(Match(**values))
+        saved += 1
+    return saved
 
 
 def _safe_provider_error(exc: Exception) -> dict:
@@ -230,6 +285,14 @@ def get_data_status(db: Session = Depends(get_db)):
     )
     latest_odds = db.query(func.max(OddsSnapshot.fetched_at)).scalar()
     latest_match = db.query(func.max(Match.kickoff)).scalar()
+    latest_fixture_source_update = db.query(func.max(Match.source_updated_at)).scalar()
+    matches_with_source = db.query(func.count(Match.id)).filter(Match.source.is_not(None)).scalar() or 0
+    matches_with_source_timestamp = db.query(func.count(Match.id)).filter(Match.source_updated_at.is_not(None)).scalar() or 0
+    fixture_sources = [
+        {"source": source or "unknown", "records": int(count)}
+        for source, count in db.query(Match.source, func.count(Match.id))
+            .group_by(Match.source).order_by(func.count(Match.id).desc()).all()
+    ]
     historical_total = db.query(func.count(HistoricalMatch.id)).scalar() or 0
     match_total = db.query(func.count(Match.id)).scalar() or 0
     odds_unknown_age = (
@@ -280,6 +343,93 @@ def get_data_status(db: Session = Depends(get_db)):
     )
     duplicate_match_rows = sum(max(0, int(row[4]) - 1) for row in duplicate_match_groups)
     stale_ratio_pct = round((odds_stale / odds_total) * 100, 1) if odds_total else None
+
+    # League-level coverage is based only on rows actually stored. A missing
+    # competition is reported as no_data; no fixture or season completeness is inferred.
+    competition_registry = {
+        "SA": {"name": "Serie A", "aliases": ("serie a", "italy serie a", "italian serie a")},
+        "PL": {"name": "Premier League", "aliases": ("premier league", "england premier league")},
+        "BL1": {"name": "Bundesliga", "aliases": ("bundesliga", "germany bundesliga")},
+        "PD": {"name": "La Liga", "aliases": ("la liga", "primera division", "spain la liga")},
+        "FL1": {"name": "Ligue 1", "aliases": ("ligue 1", "france ligue 1")},
+    }
+    import unicodedata
+    import re
+    def _league_code(value):
+        normalized = unicodedata.normalize("NFKD", str(value or ""))
+        normalized = "".join(char for char in normalized if not unicodedata.combining(char)).lower()
+        normalized = re.sub(r"[^a-z0-9]+", " ", normalized).strip()
+        if normalized.upper() in competition_registry:
+            return normalized.upper()
+        for code, metadata in competition_registry.items():
+            if normalized in metadata["aliases"] or normalized == metadata["name"].lower():
+                return code
+        return None
+
+    historical_groups = db.query(
+        HistoricalMatch.competition, HistoricalMatch.season,
+        func.count(HistoricalMatch.id), func.min(HistoricalMatch.match_date),
+        func.max(HistoricalMatch.match_date), func.count(func.distinct(HistoricalMatch.source)),
+    ).group_by(HistoricalMatch.competition, HistoricalMatch.season).all()
+    fixture_groups = db.query(
+        Match.competition, Match.season, func.count(Match.id),
+        func.min(Match.kickoff), func.max(Match.kickoff),
+    ).group_by(Match.competition, Match.season).all()
+    quote_groups = db.query(
+        OddsSnapshot.league, func.count(OddsSnapshot.id),
+        func.max(OddsSnapshot.fetched_at),
+    ).group_by(OddsSnapshot.league).all()
+    league_coverage = {
+        code: {"competition": code, "name": meta["name"], "historical_matches": 0,
+               "historical_seasons": [], "fixtures_stored": 0, "fixture_seasons": [],
+               "quote_snapshots": 0, "latest_quote_at": None, "status": "no_data"}
+        for code, meta in competition_registry.items()
+    }
+    unclassified_historical = 0
+    for competition, season, count, first_date, last_date, source_count in historical_groups:
+        code = _league_code(competition)
+        if code is None:
+            unclassified_historical += int(count)
+            continue
+        target = league_coverage[code]
+        target["historical_matches"] += int(count)
+        target["historical_seasons"].append({
+            "season": season, "matches": int(count),
+            "from": first_date.date().isoformat() if first_date else None,
+            "to": last_date.date().isoformat() if last_date else None,
+            "distinct_sources": int(source_count),
+        })
+    unclassified_fixtures = 0
+    for competition, season, count, first_date, last_date in fixture_groups:
+        code = _league_code(competition)
+        if code is None:
+            unclassified_fixtures += int(count)
+            continue
+        target = league_coverage[code]
+        target["fixtures_stored"] += int(count)
+        target["fixture_seasons"].append({
+            "season": season, "matches": int(count),
+            "from": first_date.date().isoformat() if first_date else None,
+            "to": last_date.date().isoformat() if last_date else None,
+        })
+    for competition, count, latest in quote_groups:
+        code = _league_code(competition)
+        if code is None:
+            continue
+        target = league_coverage[code]
+        target["quote_snapshots"] += int(count)
+        if latest and (target["latest_quote_at"] is None or latest.isoformat() > target["latest_quote_at"]):
+            target["latest_quote_at"] = latest.isoformat() + "Z"
+    for target in league_coverage.values():
+        target["status"] = "available" if (target["historical_matches"] or target["fixtures_stored"] or target["quote_snapshots"]) else "no_data"
+        target["historical_seasons"].sort(key=lambda row: row["season"] or "")
+        target["fixture_seasons"].sort(key=lambda row: row["season"] or "")
+
+    historical_sources = [
+        {"source": source or "unknown", "records": int(count)}
+        for source, count in db.query(HistoricalMatch.source, func.count(HistoricalMatch.id))
+            .group_by(HistoricalMatch.source).order_by(func.count(HistoricalMatch.id).desc()).all()
+    ]
 
     odds_sources = [
         {"source": source or "unknown", "records": count}
@@ -363,6 +513,7 @@ def get_data_status(db: Session = Depends(get_db)):
     return {
         "generated_at": now.isoformat() + "Z",
         "data_mode": settings.DATA_MODE,
+        "provider_registry": build_provider_registry(settings, last_probe),
         "providers": {
             "fixtures_and_results": {
                 "provider": "football-data.org v4",
@@ -416,8 +567,15 @@ def get_data_status(db: Session = Depends(get_db)):
                 "license_note": "Free-plan use is subject to provider terms and may be limited to internal personal analysis. Verify current terms before redistribution.",
             },
         },
+        "league_coverage": list(league_coverage.values()),
+        "historical_sources": historical_sources,
+        "unclassified_competition_records": {"historical_matches": unclassified_historical, "fixtures": unclassified_fixtures},
         "stored_data": {
             "matches": match_total,
+            "matches_with_source": matches_with_source,
+            "matches_with_source_timestamp": matches_with_source_timestamp,
+            "latest_fixture_source_update_at": latest_fixture_source_update.isoformat() + "Z" if latest_fixture_source_update else None,
+            "fixture_sources": fixture_sources,
             "historical_matches": historical_total,
             "odds_snapshots_total": odds_total,
             "odds_snapshots_last_24h": odds_recent,
@@ -483,19 +641,12 @@ def probe_live_data(db: Session = Depends(get_db)):
                 api_key=settings.FOOTBALL_DATA_API_KEY,
                 competitions=settings.FOOTBALL_DATA_COMPETITIONS,
             ).get_matches(target_date, date_to)
-            for item in result["items"]:
-                values = {
-                    key: value for key, value in item.items()
-                    if key in {"id", "competition", "season", "date", "kickoff", "home_team", "away_team", "status"}
-                }
-                if values.get("kickoff") and values["kickoff"].tzinfo:
-                    values["kickoff"] = values["kickoff"].replace(tzinfo=None)
-                db.merge(Match(**values))
+            matches_persisted = _persist_fixture_observations(db, result["items"])
             db.commit()
             report["fixtures_and_results"] = {
                 "status": "reachable",
                 "matches_received": len(result["items"]),
-                "matches_persisted": len(result["items"]),
+                "matches_persisted": matches_persisted,
                 "source": "football-data.org",
                 "requested_date": target_date.isoformat(),
                 "requested_date_to": date_to.isoformat(),

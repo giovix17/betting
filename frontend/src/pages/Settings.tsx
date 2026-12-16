@@ -15,6 +15,7 @@ type Health = {
 type DataStatus = {
   generated_at?: string;
   data_mode?: string;
+  provider_registry?: { id: string; name: string; category: string; status: string; credential_configured: boolean; enabled: boolean; last_checked_at?: string | null; capabilities: string[]; limitations: string }[];
   providers?: {
     fixtures_and_results?: { provider?: string; status?: string; coverage?: string; competitions_requested?: string[] };
     sisal_odds?: { provider?: string; status?: string; bookmakers_requested?: string[]; license_note?: string; quota_policy?: { daily_call_limit?: number; daily_calls_reserved?: number; monthly_call_limit?: number; monthly_calls_reserved?: number; automatic_polling?: boolean; shared_across_board_and_probe?: boolean } };
@@ -23,6 +24,10 @@ type DataStatus = {
   };
   stored_data?: {
     matches?: number;
+    matches_with_source?: number;
+    matches_with_source_timestamp?: number;
+    latest_fixture_source_update_at?: string | null;
+    fixture_sources?: { source: string | null; records: number }[];
     historical_matches?: number;
     odds_snapshots_total?: number;
     odds_snapshots_last_24h?: number;
@@ -36,6 +41,14 @@ type DataStatus = {
   };
   capabilities?: { provider_reachability_verified?: boolean; value_scanner_enabled?: boolean; bet_builder_enabled?: boolean; model_predictions_validated?: boolean; note?: string };
   warnings?: string[];
+  league_coverage?: {
+    competition: string; name: string; status: string;
+    historical_matches: number; historical_seasons: { season: string; matches: number; from?: string; to?: string; distinct_sources: number }[];
+    fixtures_stored: number; fixture_seasons: { season?: string; matches: number; from?: string; to?: string }[];
+    quote_snapshots: number; latest_quote_at?: string | null;
+  }[];
+  historical_sources?: { source: string; records: number }[];
+  unclassified_competition_records?: { historical_matches: number; fixtures: number };
   last_probe?: any;
 };
 
@@ -46,6 +59,7 @@ const statusLabel = (status?: string) => ({
   configured_but_mode_disabled: 'Configurato · modalità disattivata',
   error: 'Errore verifica provider',
   reachable: 'Raggiungibile · verificato',
+  not_implemented: 'Non implementato',
 }[status ?? ''] ?? 'Non disponibile');
 
 const StatusRow = ({ label, value, detail }: { label: string; value: string; detail?: string }) => (
@@ -178,14 +192,51 @@ const Settings = () => {
     </section>
 
     <section className="panel">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div><h2 className="section-title">Copertura reale · cinque campionati</h2><p className="mt-1 text-xs text-slate-500">Conteggi ricavati esclusivamente dai record presenti nel database. Uno zero significa che non risultano dati archiviati, non che il campionato non abbia partite.</p></div>
+        <span className="rounded-full border border-slate-700 px-3 py-1 text-[11px] text-slate-400">{data.league_coverage?.length ?? 0}/5 competizioni censite</span>
+      </div>
+      <div className="mt-4 overflow-x-auto">
+        <table className="w-full min-w-[620px] text-left text-sm">
+          <thead><tr className="border-b border-slate-800 text-[11px] uppercase tracking-wide text-slate-500"><th className="py-2 pr-3">Campionato</th><th className="py-2 pr-3">Risultati storici</th><th className="py-2 pr-3">Stagioni</th><th className="py-2 pr-3">Fixture</th><th className="py-2">Snapshot quote</th></tr></thead>
+          <tbody>{(data.league_coverage ?? []).map(league => <tr key={league.competition} className="border-b border-slate-800/70 last:border-0">
+            <td className="py-3 pr-3"><div className="font-medium text-slate-200">{league.name}</div><div className="text-[10px] text-slate-500">{league.competition} · {league.status === 'available' ? 'dati presenti' : 'nessun dato'}</div></td>
+            <td className="py-3 pr-3 tabular-nums text-slate-200">{league.historical_matches.toLocaleString('it-IT')}</td>
+            <td className="py-3 pr-3 tabular-nums text-slate-300">{league.historical_seasons.length}</td>
+            <td className="py-3 pr-3 tabular-nums text-slate-300">{league.fixtures_stored.toLocaleString('it-IT')}</td>
+            <td className="py-3 tabular-nums text-slate-300">{league.quote_snapshots.toLocaleString('it-IT')}</td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <div className="rounded-lg border border-slate-800 bg-slate-950/50 p-3"><div className="text-xs font-semibold text-slate-300">Provenienza risultati storici</div>{(data.historical_sources ?? []).length ? (data.historical_sources ?? []).map(source => <div key={source.source} className="mt-2 flex justify-between gap-3 text-xs text-slate-400"><span className="break-all">{source.source}</span><strong className="shrink-0 text-slate-200">{source.records}</strong></div>) : <p className="mt-2 text-xs text-slate-500">Nessun risultato storico importato.</p>}</div>
+        <div className="rounded-lg border border-slate-800 bg-slate-950/50 p-3"><div className="text-xs font-semibold text-slate-300">Competizioni non classificate</div><p className="mt-2 text-xs text-slate-400">Risultati storici: {data.unclassified_competition_records?.historical_matches ?? 0}</p><p className="mt-1 text-xs text-slate-400">Fixture: {data.unclassified_competition_records?.fixtures ?? 0}</p><p className="mt-2 text-[11px] text-slate-500">Non vengono assegnati automaticamente a uno dei cinque campionati se il nome non è riconosciuto.</p></div>
+      </div>
+    </section>
+
+    <section className="panel">
       <h2 className="section-title">Fonti dati e stato operativo</h2>
       <p className="mt-1 text-xs text-slate-500">“Configurato · non verificato” significa che la credenziale esiste, non che il provider sia raggiungibile o abbia restituito dati.</p>
       <div className="mt-3">
         <StatusRow label="Backend API" value={health.status === 'ok' ? 'Raggiungibile' : 'Non confermata'} />
-        <StatusRow label={providers.pre_match_dossier?.provider ?? "API-Football"} value={statusLabel(providers.pre_match_dossier?.status ?? (health.api_football_configured ? "configured_not_probed" : "missing_credentials"))} detail={(providers.pre_match_dossier?.coverage_note ?? "Dossier prepartita: dati disponibili solo se restituiti dal provider.") + " · " + (providers.pre_match_dossier?.last_preflight?.message ?? "Preflight account non ancora eseguito.") + " · Budget: " + (providers.pre_match_dossier?.quota_policy?.daily_calls_reserved ?? 0) + "/" + (providers.pre_match_dossier?.quota_policy?.daily_call_limit ?? 70) + " chiamate oggi; " + (providers.pre_match_dossier?.quota_policy?.estimated_provider_calls_per_dossier ?? 9) + " per dossier, massimo " + (providers.pre_match_dossier?.quota_policy?.maximum_dossiers_per_day ?? 7) + " dossier/giorno; cache 6h; nessun polling."} />
-        <StatusRow label={providers.pitchapi?.provider ?? 'PitchAPI'} value={statusLabel(providers.pitchapi?.status)} detail={(providers.pitchapi?.coverage ?? 'Formazioni e xG quando disponibili.') + ' · Budget applicativo: ' + (providers.pitchapi?.quota_policy?.calls_reserved_today ?? 0) + '/' + (providers.pitchapi?.quota_policy?.application_daily_call_budget ?? 3000) + ' chiamate oggi; ' + (providers.pitchapi?.quota_policy?.calls_reserved_per_dossier ?? 15) + ' riservate per dossier. ' + (providers.pitchapi?.licensing_note ?? '')} />
-        <StatusRow label={providers.fixtures_and_results?.provider ?? 'Football-data.org'} value={statusLabel(providers.fixtures_and_results?.status)} detail={providers.fixtures_and_results?.coverage} />
-        <StatusRow label={providers.sisal_odds?.provider ?? 'Quote Sisal via aggregatore'} value={statusLabel(providers.sisal_odds?.status)} detail={(providers.sisal_odds?.bookmakers_requested ?? []).join(', ') + ' · Budget condiviso: ' + (providers.sisal_odds?.quota_policy?.daily_calls_reserved ?? 0) + '/' + (providers.sisal_odds?.quota_policy?.daily_call_limit ?? 14) + ' richieste oggi, ' + (providers.sisal_odds?.quota_policy?.monthly_calls_reserved ?? 0) + '/' + (providers.sisal_odds?.quota_policy?.monthly_call_limit ?? 450) + ' questo mese. Cache e limiti condivisi tra board e verifica manuale.'} />
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full min-w-[640px] text-left text-xs">
+            <thead><tr className="border-b border-slate-800 text-[10px] uppercase tracking-wide text-slate-500"><th className="py-2 pr-3">Provider</th><th className="py-2 pr-3">Stato</th><th className="py-2 pr-3">Credenziale</th><th className="py-2">Copertura / limiti</th></tr></thead>
+            <tbody>{(data.provider_registry ?? []).map(provider => <tr key={provider.id} className="border-b border-slate-800/70 align-top last:border-0">
+              <td className="py-3 pr-3"><div className="font-medium text-slate-200">{provider.name}</div><div className="mt-1 text-[10px] text-slate-500">{provider.category}</div></td>
+              <td className="py-3 pr-3 text-slate-300">{statusLabel(provider.status)}</td>
+              <td className="py-3 pr-3 text-slate-400">{provider.credential_configured ? 'Configurata' : 'Assente'}</td>
+              <td className="py-3 text-slate-400"><div>{provider.capabilities.length ? provider.capabilities.join(' · ') : 'Nessuna capacità attiva'}</div><div className="mt-1 text-[10px] text-slate-500">{provider.limitations}</div></td>
+            </tr>)}</tbody>
+          </table>
+          {!data.provider_registry?.length && <p className="py-3 text-xs text-slate-500">Registro provider non disponibile.</p>}
+        </div>
+        <div className="mt-3 border-t border-slate-800 pt-3">
+          <div className="text-xs font-semibold text-slate-400">Budget e dettagli operativi</div>
+          <StatusRow label={providers.pre_match_dossier?.provider ?? "API-Football"} value={statusLabel(providers.pre_match_dossier?.status ?? (health.api_football_configured ? "configured_not_probed" : "missing_credentials"))} detail={(providers.pre_match_dossier?.coverage_note ?? "Dossier prepartita: dati disponibili solo se restituiti dal provider.") + " · " + (providers.pre_match_dossier?.last_preflight?.message ?? "Preflight account non ancora eseguito.") + " · Budget: " + (providers.pre_match_dossier?.quota_policy?.daily_calls_reserved ?? 0) + "/" + (providers.pre_match_dossier?.quota_policy?.daily_call_limit ?? 70) + " chiamate oggi; " + (providers.pre_match_dossier?.quota_policy?.estimated_provider_calls_per_dossier ?? 9) + " per dossier, massimo " + (providers.pre_match_dossier?.quota_policy?.maximum_dossiers_per_day ?? 7) + " dossier/giorno; cache 6h; nessun polling."} />
+          <StatusRow label={providers.pitchapi?.provider ?? 'PitchAPI'} value={statusLabel(providers.pitchapi?.status)} detail={(providers.pitchapi?.coverage ?? 'Formazioni e xG quando disponibili.') + ' · Budget applicativo: ' + (providers.pitchapi?.quota_policy?.calls_reserved_today ?? 0) + '/' + (providers.pitchapi?.quota_policy?.application_daily_call_budget ?? 3000) + ' chiamate oggi; ' + (providers.pitchapi?.quota_policy?.calls_reserved_per_dossier ?? 15) + ' riservate per dossier. ' + (providers.pitchapi?.licensing_note ?? '')} />
+          <StatusRow label={providers.sisal_odds?.provider ?? 'Quote Sisal via aggregatore'} value={statusLabel(providers.sisal_odds?.status)} detail={(providers.sisal_odds?.bookmakers_requested ?? []).join(', ') + ' · Budget condiviso: ' + (providers.sisal_odds?.quota_policy?.daily_calls_reserved ?? 0) + '/' + (providers.sisal_odds?.quota_policy?.daily_call_limit ?? 14) + ' richieste oggi, ' + (providers.sisal_odds?.quota_policy?.monthly_calls_reserved ?? 0) + '/' + (providers.sisal_odds?.quota_policy?.monthly_call_limit ?? 450) + ' questo mese. Cache e limiti condivisi tra board e verifica manuale.'} />
+        </div>
         <StatusRow label="Modalità dati" value={data.data_mode ?? health.data_mode ?? '—'} />
         <StatusRow label="Almeno una fonte verificata" value={capabilities.provider_reachability_verified ? 'Sì' : 'No'} />
         <StatusRow label="Value Scanner" value={capabilities.value_scanner_enabled ? 'Abilitato' : 'Disattivato'} />
@@ -200,6 +251,9 @@ const Settings = () => {
         <div className="mt-3 space-y-3 text-sm">
           <div><div className="text-slate-500">Ultima osservazione quote</div><div className="mt-1 font-medium text-slate-200">{formatDate(stored.latest_odds_observation_at)}</div></div>
           <div><div className="text-slate-500">Ultimo kickoff archiviato</div><div className="mt-1 font-medium text-slate-200">{formatDate(stored.latest_match_kickoff_at)}</div></div>
+          <div><div className="text-slate-500">Ultimo aggiornamento dichiarato dal provider fixture</div><div className="mt-1 font-medium text-slate-200">{formatDate(stored.latest_fixture_source_update_at)}</div></div>
+          <div><div className="text-slate-500">Fixture con fonte / timestamp tracciati</div><div className="mt-1 font-medium text-slate-200">{stored.matches_with_source ?? 0} / {stored.matches_with_source_timestamp ?? 0} con provenienza · {stored.matches ?? 0} totali</div></div>
+          <div><div className="text-slate-500">Fonti delle fixture</div>{(stored.fixture_sources ?? []).map(item => <div key={item.source ?? "unknown"} className="mt-1 flex justify-between gap-3 text-slate-300"><span>{item.source ?? "Fonte non registrata"}</span><strong>{item.records}</strong></div>)}</div>
           <div><div className="text-slate-500">Snapshot marcati obsoleti</div><div className="mt-1 font-medium text-slate-200">{stored.odds_snapshots_marked_stale ?? '—'}</div></div>
           <div><div className="text-slate-500">Quote Sisal dirette</div><div className="mt-1 font-medium text-slate-200">{stored.odds_snapshots_sisal_direct ?? '—'}</div></div>
           <div><div className="text-slate-500">Copie di altri bookmaker escluse</div><div className="mt-1 font-medium text-amber-300">{stored.odds_snapshots_sisal_derived ?? '—'}</div></div>

@@ -422,13 +422,12 @@ def research_evaluation(match_id: int, db: Session = Depends(get_db)):
     if match is None:
         raise HTTPException(status_code=404, detail="Partita non trovata.")
 
-    competition_key = _team_key(match.competition or "")
-    competition_code = "SA" if competition_key in {"seriea", "serieaenil", "italyseriea"} else None
+    competition_code = _canonical_competition(match.competition)
     if not competition_code:
         return {
             "status": "MODEL_NOT_AVAILABLE_FOR_COMPETITION",
-            "match": {"home_team": match.home_team, "away_team": match.away_team},
-            "message": "Il modello storico disponibile non copre questa competizione. Non viene riutilizzato un modello di un altro campionato.",
+            "match": {"home_team": match.home_team, "away_team": match.away_team, "competition": match.competition},
+            "message": "Competizione non riconosciuta tra i cinque campionati supportati. Non viene riutilizzato un modello di un altro campionato.",
             "probabilities": None,
             "market_comparison": [],
         }
@@ -445,7 +444,7 @@ def research_evaluation(match_id: int, db: Session = Depends(get_db)):
     if model_run is None:
         return {
             "status": "MODEL_NOT_TRAINED",
-            "message": "Avvia il setup automatico Serie A nello Storico & Backtest per importare l'archivio e addestrare il modello.",
+            "message": f"Modello {competition_code} non addestrato. Importa risultati storici e prepara il modello dedicato a questo campionato nello Storico & Backtest.",
             "probabilities": None,
             "market_comparison": [],
         }

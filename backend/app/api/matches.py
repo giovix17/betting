@@ -40,7 +40,8 @@ def _fixture_identity(item: dict) -> tuple | None:
     if not isinstance(kickoff, datetime):
         return None
     if kickoff.tzinfo:
-        kickoff = kickoff.replace(tzinfo=None)
+        # Compare absolute instants: stripping offsets would collapse distinct kickoffs.
+        kickoff = kickoff.astimezone(ZoneInfo("UTC")).replace(tzinfo=None)
     # Minute precision tolerates formatting differences, not materially different kickoffs.
     return competition, kickoff.replace(second=0, microsecond=0), home, away
 
@@ -82,10 +83,19 @@ def _persist_matches(db: Session, items: list[dict]) -> list[dict]:
     for original in items:
         match_data = dict(original)
         db_values = {key: value for key, value in match_data.items() if key in {
-            "id", "competition", "season", "date", "kickoff", "home_team", "away_team", "status"
+            "id", "competition", "season", "date", "kickoff", "home_team", "away_team", "status",
+            "source", "source_updated_at",
         }}
-        if db_values.get("kickoff") and db_values["kickoff"].tzinfo:
-            db_values["kickoff"] = db_values["kickoff"].astimezone(ZoneInfo("UTC")).replace(tzinfo=None)
+        for timestamp_field in ("kickoff", "source_updated_at"):
+            timestamp_value = db_values.get(timestamp_field)
+            if isinstance(timestamp_value, str):
+                try:
+                    timestamp_value = datetime.fromisoformat(timestamp_value.replace("Z", "+00:00"))
+                except ValueError:
+                    timestamp_value = None
+                db_values[timestamp_field] = timestamp_value
+            if isinstance(timestamp_value, datetime) and timestamp_value.tzinfo:
+                db_values[timestamp_field] = timestamp_value.astimezone(ZoneInfo("UTC")).replace(tzinfo=None)
 
         row = db.get(Match, int(db_values["id"]))
         if row is None:
@@ -151,14 +161,16 @@ def _cached_calendar_fallback(db: Session, date_from, date_to, reason: str):
             "home_team": row.home_team,
             "away_team": row.away_team,
             "status": row.status,
-            "source": "local_database_cache",
+            "source": row.source or "unknown",
+            "source_updated_at": row.source_updated_at.isoformat() + "Z" if row.source_updated_at else None,
             "is_stale": True,
         } for row in rows],
         "source": "local_database_cache",
+        "latest_source_updated_at": max((row.source_updated_at for row in rows if row.source_updated_at), default=None).isoformat() + "Z" if any(row.source_updated_at for row in rows) else None,
         "data_mode": "STALE_CACHE",
         "is_stale": True,
         "upstream_error": reason,
-        "warning": "Calendario del provider non raggiungibile. Sono mostrate solo partite già salvate localmente; la data di ultimo aggiornamento non è registrata e questi dati non sono certificati come aggiornati.",
+        "warning": "Calendario del provider non raggiungibile. Sono mostrate solo partite già salvate localmente; ogni fixture conserva la propria fonte e l'ultimo timestamp ricevuto quando disponibile. La cache è comunque marcata obsoleta.",
         "coverage_note": "Fallback locale: nessuna nuova partita è stata scaricata in questa richiesta.",
     }
 

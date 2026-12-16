@@ -19,9 +19,9 @@ const demoOdds = [
   { event_id: 'demo-evt-2', event: 'North City vs South Athletic', league: 'DEMO LEAGUE', market: '1x2', selection: 'HOME', odds: 2.45, bookmaker: 'sisal', bookmaker_country: 'IT', derived_from: 'synthetic-demo', playable_it: false, age_seconds: 70, is_stale: false, last_update: demoStamp(2) },
   { event_id: 'demo-evt-2', event: 'North City vs South Athletic', league: 'DEMO LEAGUE', market: '1x2', selection: 'DRAW', odds: 3.10, bookmaker: 'sisal', bookmaker_country: 'IT', derived_from: 'synthetic-demo', playable_it: false, age_seconds: 70, is_stale: false, last_update: demoStamp(2) },
   { event_id: 'demo-evt-2', event: 'North City vs South Athletic', league: 'DEMO LEAGUE', market: '1x2', selection: 'AWAY', odds: 2.95, bookmaker: 'sisal', bookmaker_country: 'IT', derived_from: 'synthetic-demo', playable_it: false, age_seconds: 70, is_stale: false, last_update: demoStamp(2) },
-  { event_id: 'demo-evt-2', event: 'North City vs South Athletic', league: 'DEMO LEAGUE', market: '1x2', selection: 'HOME', odds: 2.50, bookmaker: 'bet365', bookmaker_country: 'GB', derived_from: 'synthetic-demo', playable_it: false, age_seconds: 85, is_stale: false, last_update: demoStamp(3) },
-  { event_id: 'demo-evt-2', event: 'North City vs South Athletic', league: 'DEMO LEAGUE', market: '1x2', selection: 'DRAW', odds: 3.00, bookmaker: 'bet365', bookmaker_country: 'GB', derived_from: 'synthetic-demo', playable_it: false, age_seconds: 85, is_stale: false, last_update: demoStamp(3) },
-  { event_id: 'demo-evt-2', event: 'North City vs South Athletic', league: 'DEMO LEAGUE', market: '1x2', selection: 'AWAY', odds: 2.90, bookmaker: 'bet365', bookmaker_country: 'GB', derived_from: 'synthetic-demo', playable_it: false, age_seconds: 85, is_stale: false, last_update: demoStamp(3) },
+  { event_id: 'demo-evt-2', event: 'North City vs South Athletic', league: '1x2', selection: 'HOME', odds: 2.50, bookmaker: 'bet365', bookmaker_country: 'GB', derived_from: 'synthetic-demo', playable_it: false, age_seconds: 85, is_stale: false, last_update: demoStamp(3) },
+  { event_id: 'demo-evt-2', event: 'North City vs South Athletic', league: '1x2', selection: 'DRAW', odds: 3.00, bookmaker: 'bet365', bookmaker_country: 'GB', derived_from: 'synthetic-demo', playable_it: false, age_seconds: 85, is_stale: false, last_update: demoStamp(3) },
+  { event_id: 'demo-evt-2', event: 'North City vs South Athletic', league: '1x2', selection: 'AWAY', odds: 2.90, bookmaker: 'bet365', bookmaker_country: 'GB', derived_from: 'synthetic-demo', playable_it: false, age_seconds: 85, is_stale: false, last_update: demoStamp(3) },
 ];
 const demoMarkets = [
   { event_id: 'demo-evt-1', event: 'Demo FC vs Sample United', league: 'DEMO LEAGUE', market: '1x2', line: null, complete_bookmakers: 2, average_overround: 0.0468, minimum_overround: 0.0450, maximum_overround: 0.0485, selections: {
@@ -67,6 +67,20 @@ const api = axios.create({ baseURL: apiBaseUrl, timeout: 60000, withCredentials:
 const authApi = axios.create({ baseURL: apiOrigin, timeout: 60000, withCredentials: true });
 attachSession(api);
 attachSession(authApi);
+
+// A protected API request returning 401 means the signed session is no longer valid.
+// Clear the cached bearer token and notify the app shell so it can return to login.
+api.interceptors.response.use(
+  response => response,
+  error => {
+    if (!isDemoMode && error?.response?.status === 401 && typeof window !== 'undefined') {
+      writeSessionToken(null);
+      window.dispatchEvent(new Event('betting:session-expired'));
+    }
+    return Promise.reject(error);
+  },
+);
+
 // /health is public and does not need a session cookie. Keeping this probe
 // credential-free avoids unnecessary credentialed-CORS coupling.
 const healthApi = axios.create({ baseURL: apiOrigin, timeout: 60000, withCredentials: false });
@@ -100,8 +114,10 @@ export const getOddsMovement = (eventId: string, market?: string, selection?: st
 export const buildTicket = (mode: string) => isDemoMode ? demoUnavailable() : api.post('/tickets/build', null, { params: { mode } });
 export const getHistoricalSummary = () => isDemoMode ? demoResponse({ datasets: [], total_matches: 0 }) : api.get('/historical/summary');
 export const getHistoricalCoverage = () => isDemoMode ? demoResponse({ leagues: [], total_matches: 0, seasons_available: 0, source_policy: 'Demo mode has no verified historical coverage.' }) : api.get('/historical/coverage');
+export const getHistoricalCoverageAudit = () => isDemoMode ? demoResponse({ records_audited: 0, checks: {}, policy: 'Demo mode has no verified archive audit.' }) : api.get('/historical/coverage/audit');
 export const importHistoricalCsv = (csv: string, competition: string, season: string) => isDemoMode ? demoUnavailable() : api.post('/historical/import', csv, { params: { competition, season }, headers: { 'Content-Type': 'text/csv' }, timeout: 60000 });
 export const runHistoricalBacktest = (competition: string, season: string, testFraction = 0.2) => isDemoMode ? demoUnavailable() : api.post('/historical/backtest', null, { params: { competition, season, test_fraction: testFraction }, timeout: 120000 });
+export const runCalibratedEnsembleBacktest = (competition: string, season: string) => isDemoMode ? demoUnavailable() : api.post('/historical/calibrated-ensemble', null, { params: { competition, season, train_fraction: 0.6, validation_fraction: 0.2 }, timeout: 180000 });
 export const importOpenFootballJson = (json: string, competition: string, season: string) => isDemoMode ? demoUnavailable() : api.post('/historical/import-openfootball', json, { params: { competition, season }, headers: { 'Content-Type': 'application/json' }, timeout: 60000 });
 export const syncOpenFootballSerieA = (season: string) => isDemoMode ? demoUnavailable() : api.post('/historical/import-openfootball-serie-a', null, { params: { season }, timeout: 60000 });
 export const syncOpenFootballSerieAArchive = () => isDemoMode ? demoUnavailable() : api.post('/historical/import-openfootball-serie-a-archive', null, { timeout: 120000 });
@@ -138,3 +154,17 @@ export const getTopFiveModelCalibration = () => isDemoMode
 export const getArchivedSisalEvents = (league?: string, limit = 100) => isDemoMode
   ? demoResponse({ items: [], count: 0, events_available: 0, provider_calls: 0, warning: 'La preview non contiene eventi reali archiviati.' })
   : api.get('/odds/archive-events', { params: { league: league || undefined, limit } });
+
+
+// Evidence-first intelligence center. Mutations are explicit and append-only.
+export const getAvailableResearchFixtures = (competition?: string, days = 21, limit = 150) => isDemoMode ? demoResponse({ items: [], count: 0, window_days: days, policy: 'La modalità demo non contiene fixture reali.' }) : api.get('/intelligence/fixtures/available', { params: { competition, days, limit } });
+export const matchFixtureEvidence = (payload: any) => isDemoMode ? demoUnavailable() : api.post('/intelligence/fixtures/match', payload);
+export const getPredictionArchive = (competition?: string, limit = 100) => isDemoMode ? demoResponse({ items: [], count: 0, immutable: true }) : api.get('/intelligence/predictions/archive', { params: { competition, limit } });
+export const archivePredictionSnapshot = (payload: any) => isDemoMode ? demoUnavailable() : api.post('/intelligence/predictions/archive', payload);
+export const recordPredictionOutcome = (predictionId: number, payload: any) => isDemoMode ? demoUnavailable() : api.post(`/intelligence/predictions/archive/${predictionId}/outcome`, payload);
+export const getDataQualityOverview = () => isDemoMode ? demoResponse({ overall_status: 'NO_DATA', dimensions: [], counts: { fixtures: 0, historical_results: 0, odds_snapshots: 0 }, unknowns: ['demo_mode'] }) : api.get('/intelligence/quality/overview');
+export const getValidationComparisons = (competition?: string, limit = 100) => isDemoMode ? demoResponse({ items: [], count: 0 }) : api.get('/intelligence/validation/comparisons', { params: { competition, limit } });
+export const runIntelligenceWalkForward = (competition: string, season = 'all', nSplits = 4) => isDemoMode ? demoUnavailable() : api.post('/historical/walk-forward', null, { params: { competition, season, n_splits: nSplits, initial_train_fraction: 0.6 }, timeout: 240000 });
+export const getPerformanceOverview = () => isDemoMode ? demoResponse({ bets: {}, clv: { status: 'unavailable' }, prediction_quality: { status: 'unavailable' } }) : api.get('/intelligence/performance/overview');
+
+export const archiveResearchEvaluation = (matchId: number) => isDemoMode ? demoUnavailable() : api.post(`/intelligence/predictions/archive-from-evaluation/${matchId}`);

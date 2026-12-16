@@ -1,0 +1,75 @@
+# Roadmap tecnica verificabile
+
+Questa roadmap distingue codice presente, codice testato e funzionalita effettivamente disponibili in produzione. Nessuna fase si considera completata per la sola presenza di componenti o schermate.
+
+## Stato al 16 dicembre 2026
+
+| Fase | Stato | Evidenza / condizione residua |
+|---|---|---|
+| 0. Stabilizzazione e allineamento | In corso | PR #129 contiene hardening sessioni, feed quote, modello e dossier. CI verde sul commit `73bd1fd864c8471feb156d2d25af7ad509b80e71`: 396 test backend superati, build frontend superata e audit dipendenze eseguiti. Rimane un warning di deprecazione proveniente da Starlette TestClient/httpx. PR non integrata; produzione resta sul commit a8a41bef. Database persistente va verificato tramite configurazione e smoke test live. |
+| 1. Data Intelligence Foundation | In corso | Registro centrale provider aggiunto (configurazione distinta da reachability, capacità e limiti); probe fixture ora persiste fonte e timestamp dichiarato in UTC; diagnostica e UI espongono il registro. Conteggi osservati per cinque campionati, fonti storiche e record non classificati; migrazione non distruttiva e cache con provenienza conservata; collector legacy privato di valori sintetici. Restano da verificare end-to-end le fonti effettivamente abilitate in produzione e la persistenza PostgreSQL sull'istanza Render. |
+| 2. Historical Data Engine | Parziale | Import OpenFootball per i cinque campionati; deduplicazione bulk e intra-file; audit read-only di duplicati, risultati discordanti, possibili inversioni casa/trasferta, punteggi anomali, gap temporali, varianti/alias squadra e date fuori finestra stagione. La copertura osservata non dimostra completezza: serve un manifesto fixture autorevole. |
+| 3. Prediction Engine | Parziale | Poisson, Dixon-Coles, walk-forward e backtest ensemble train/validation/test nel branch. Mancano valutazioni ripetute su più stagioni, benchmark di mercato robusti, intervalli di confidenza e stabilità temporale. |
+| 4. Quote Intelligence | Parziale | Snapshot append-only, controlli Sisal, sospensione, freschezza, provenienza e CLV condizionato. Storico limitato al periodo dall'attivazione; closing odds non garantite. |
+| 5. Value Scanner | Disabilitato intenzionalmente | Non abilitare finché probabilità per competizione/mercato, quote dirette verificabili, matching fixture e validazione economica non superano gate documentati. |
+| 6. Market Intelligence | Non pronta | Mercati diversi da 1X2 richiedono normalizzazione, dataset e modelli/validazioni separati. |
+| 7. Bet Builder e Risk Intelligence | Parziale / ricerca | Primitive di validazione presenti; probabilità congiunte e correlazioni non dimostrate. Nessuna multipla va presentata come valutazione quantitativa completa. |
+| 8. Performance Center | Parziale | Registro delle giocate reali e CLV condizionato presenti; archivio immutabile delle previsioni e valutazione completa del modello ancora da realizzare. |
+| 9. UX, automazione e produzione | Parziale | Navigazione semplificata e build CI presenti; test browser, migrazioni versionate, alert, backup/restore e verifica operativa continuativa ancora necessari. |
+
+## Criteri di completamento
+
+### Fase 0 — Stabilizzazione
+- CI backend, frontend e audit dipendenze verdi sul commit esatto da integrare.
+- Avvio applicazione, autenticazione, health e readiness verificati in CI; startup migrato a lifespan FastAPI e route root resa univoca. Persistenza PostgreSQL live non ancora verificata da questo intervento.
+- PostgreSQL persistente confermato in produzione; nessuna dipendenza da filesystem effimero.
+- README, configurazione Render e commit distribuito coerenti.
+- Nessun deploy o merge automatico senza approvazione del proprietario.
+
+### Fase 1 — Data Intelligence Foundation
+- Ogni record mostra provider, timestamp, identità, stato di freschezza e copertura. Per le fixture la fonte e il timestamp restituito dal provider sono persistiti e conservati anche nella cache obsoleta.
+- Distinzione esplicita tra credenziale configurata, provider raggiungibile e dati effettivamente restituiti.
+- Conteggi per competizione derivati esclusivamente dai dati persistiti.
+- Competizioni non riconosciute conteggiate separatamente, mai attribuite per supposizione.
+- Quote e statistiche mancanti restano mancanti; nessun fallback sintetico.
+- Limiti e termini dei provider documentati e rispettati.
+
+### Fase 2 — Historical Data Engine
+- Report per competizione/stagione con numero record, intervallo date, fonti e duplicati.
+- Audit read-only con esempi limitati e flag separati per possibili duplicati, risultati discordanti, inversioni casa/trasferta, anomalie goal, gap, alias e date fuori finestra.
+- Import bulk deduplicato anche all'interno dello stesso file; query fingerprint suddivise in blocchi per dataset grandi.
+- Nessuna correzione automatica di nomi, punteggi o stagioni: i candidati richiedono verifica.
+- Controlli di anomalie su risultati, date, squadre e partite invertite.
+- Nessuna stagione dichiarata completa senza confronto con un calendario/manifesto autorevole.
+- Fonti e licenze compatibili con l'uso previsto.
+
+### Fase 3 — Prediction Engine
+- Split temporali senza leakage tra giornate.
+- Parametri scelti su validation; test finale intatto.
+- Walk-forward su più periodi e stagioni.
+- Confronto con baseline Poisson e benchmark di mercato.
+- Metriche, numerosità, intervalli di confidenza e segmentazione pubblicati.
+- Nessuna affermazione di redditività senza test economico indipendente.
+
+### Fase 4–5 — Quote e Scanner
+- Snapshot con timestamp di acquisizione e, quando disponibile, timestamp nativo del provider.
+- Identità completa di evento, bookmaker, mercato, linea, periodo e selezione.
+- Quote dirette, paese/licenza, giocabilità e sospensione esplicitamente verificati.
+- Closing price utilizzato solo se realmente osservato e temporalmente valido.
+- Edge confrontato con prezzo eseguibile osservato e probabilità out-of-sample.
+- Attivazione iniziale limitata a 1X2; gate separati per ogni altra famiglia di mercati.
+
+### Fase 6–9 — Estensioni e produzione
+- Ogni mercato ha modello, dati, settlement e backtest dedicati.
+- Le multiple usano probabilità congiunte validate.
+- Previsioni generate e scommesse piazzate sono archivi distinti.
+- ROI, yield, drawdown e CLV sono riproducibili dai record originali.
+- Test browser end-to-end, migrazioni versionate, monitoraggio, backup e ripristino provati.
+
+## Vincoli non negoziabili
+
+- Nessun provider a pagamento o consumo a pagamento senza autorizzazione esplicita.
+- Nessuna quota, formazione, infortunio, xG o risultato inventato.
+- Nessuna redistribuzione di dati oltre i diritti concessi dal provider.
+- Value Scanner e segnali automatici restano disabilitati finché i gate non sono superati.
+- Un test automatico verde non dimostra da solo correttezza dei dati, edge o redditività.

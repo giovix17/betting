@@ -44,8 +44,8 @@ def fit_dixon_coles(matches, xi=0.0065, max_iterations=2_000):
     """
     if not np.isfinite(xi) or xi < 0:
         raise ValueError("xi must be a finite non-negative number")
-    if max_iterations < 1:
-        raise ValueError("max_iterations must be positive")
+    if isinstance(max_iterations, bool) or not isinstance(max_iterations, int) or max_iterations < 1:
+        raise ValueError("max_iterations must be a positive integer")
     if len(matches) < 20:
         raise ValueError("at least 20 historical matches are required")
 
@@ -129,7 +129,7 @@ def fit_dixon_coles(matches, xi=0.0065, max_iterations=2_000):
             initial,
             method="L-BFGS-B",
             bounds=bounds,
-            options={"maxiter": max(max_iterations, 5000), "ftol": 1e-9, "gtol": 1e-6, "maxls": 50},
+            options={"maxiter": max_iterations, "ftol": 1e-9, "gtol": 1e-6, "maxls": 50},
         )
         if np.isfinite(candidate.fun) and np.all(np.isfinite(candidate.x)):
             results.append(candidate)
@@ -163,18 +163,28 @@ def dixon_coles_parameters(home_goals, away_goals, home_team, away_team):
 
 
 def predict_goals(home_attack, home_defence, away_attack, away_defence):
+    """Return independent-Poisson goal rates from log-scale team effects.
+
+    Dixon-Coles attack/defence parameters are additive log-rate effects and
+    may legitimately be negative. Home advantage is omitted by this legacy
+    helper; use predict_score_matrix for the fitted home-advantage model.
+    """
     values = (home_attack, home_defence, away_attack, away_defence)
-    if any(value < 0 for value in values):
-        raise ValueError("attack and defence parameters cannot be negative")
-    return home_attack * away_defence, away_attack * home_defence
+    if any(not np.isfinite(value) for value in values):
+        raise ValueError("attack and defence parameters must be finite")
+    home_rate = exp(float(home_attack) - float(away_defence))
+    away_rate = exp(float(away_attack) - float(home_defence))
+    if not np.isfinite(home_rate) or not np.isfinite(away_rate):
+        raise ArithmeticError("goal-rate calculation overflowed")
+    return home_rate, away_rate
 
 
 def predict_score_matrix(fitted, home_team, away_team, max_goals=15):
     """Return a normalized Dixon-Coles scoreline probability matrix."""
     if home_team == away_team:
         raise ValueError("home and away teams must be different")
-    if max_goals < 1:
-        raise ValueError("max_goals must be positive")
+    if isinstance(max_goals, bool) or not isinstance(max_goals, int) or max_goals < 1:
+        raise ValueError("max_goals must be a positive integer")
     teams = fitted.get("teams", {})
     if home_team not in teams or away_team not in teams:
         raise KeyError("both teams must exist in the fitted model")
@@ -186,8 +196,14 @@ def predict_score_matrix(fitted, home_team, away_team, max_goals=15):
     away_attack = float(teams[away_team]["attack"])
     away_defence = float(teams[away_team]["defence"])
 
+    if not all(np.isfinite(value) for value in (home_advantage, rho, home_attack, home_defence, away_attack, away_defence)):
+        raise ValueError("fitted model parameters must be finite")
+    if not -0.2 <= rho <= 0.2:
+        raise ValueError("Dixon-Coles rho is outside the fitted parameter bounds")
     home_lambda = exp(home_advantage + home_attack - away_defence)
     away_lambda = exp(away_attack - home_defence)
+    if not np.isfinite(home_lambda) or not np.isfinite(away_lambda) or home_lambda <= 0 or away_lambda <= 0:
+        raise ArithmeticError("invalid expected-goal rate in fitted model")
     goals = np.arange(max_goals + 1)
     home_pmf = np.exp(goals * np.log(home_lambda) - home_lambda - gammaln(goals + 1))
     away_pmf = np.exp(goals * np.log(away_lambda) - away_lambda - gammaln(goals + 1))

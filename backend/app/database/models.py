@@ -14,6 +14,8 @@ class Match(Base):
     home_team = Column(String)
     away_team = Column(String)
     status = Column(String, default="scheduled")
+    source = Column(String(120), nullable=True)
+    source_updated_at = Column(DateTime, nullable=True, index=True)
 
 class Team(Base):
     __tablename__ = "teams"
@@ -21,6 +23,37 @@ class Team(Base):
     name = Column(String, unique=True)
     competition = Column(String)
     season = Column(String)
+
+class TeamIdentity(Base):
+    """Manually curated canonical team identity scoped to a competition."""
+    __tablename__ = "team_identities"
+    __table_args__ = (
+        UniqueConstraint("competition", "canonical_key", name="uq_team_identity_competition_key"),
+    )
+    id = Column(Integer, primary_key=True)
+    competition = Column(String(8), nullable=False, index=True)
+    canonical_name = Column(String(120), nullable=False)
+    canonical_key = Column(String(160), nullable=False)
+    country = Column(String(80), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class TeamAlias(Base):
+    """Explicitly reviewed provider/source spelling linked to one canonical team."""
+    __tablename__ = "team_aliases"
+    __table_args__ = (
+        UniqueConstraint("competition", "alias_key", name="uq_team_alias_competition_key"),
+    )
+    id = Column(Integer, primary_key=True)
+    team_identity_id = Column(Integer, ForeignKey("team_identities.id"), nullable=False, index=True)
+    competition = Column(String(8), nullable=False, index=True)
+    alias_name = Column(String(120), nullable=False)
+    alias_key = Column(String(160), nullable=False)
+    source_name = Column(String(120), nullable=False)
+    verification_note = Column(String(500), nullable=False)
+    verified_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
 
 class Player(Base):
     __tablename__ = "players"
@@ -62,6 +95,7 @@ class Odds(Base):
     timestamp = Column(DateTime, default=datetime.utcnow)
     source = Column(String)
 
+
 class Prediction(Base):
     __tablename__ = "predictions"
     id = Column(Integer, primary_key=True)
@@ -88,7 +122,6 @@ class Ticket(Base):
 
 class OddsSnapshot(Base):
     """Append-only odds observations for line movement and future backtesting."""
-
     __tablename__ = "odds_snapshots"
     id = Column(Integer, primary_key=True)
     event_id = Column(String, index=True, nullable=False)
@@ -117,12 +150,8 @@ class OddsSnapshot(Base):
 
 class HistoricalMatch(Base):
     """Verified historical scoreline imported from a named source dataset."""
-
     __tablename__ = "historical_matches"
-    __table_args__ = (
-        UniqueConstraint("fingerprint", name="uq_historical_match_fingerprint"),
-    )
-
+    __table_args__ = (UniqueConstraint("fingerprint", name="uq_historical_match_fingerprint"),)
     id = Column(Integer, primary_key=True)
     fingerprint = Column(String(64), nullable=False, index=True)
     competition = Column(String(80), nullable=False, index=True)
@@ -138,7 +167,6 @@ class HistoricalMatch(Base):
 
 class HistoricalModelRun(Base):
     """Immutable fitted model snapshot; predictions remain research-only until validated."""
-
     __tablename__ = "historical_model_runs"
     id = Column(Integer, primary_key=True)
     competition = Column(String(80), nullable=False, index=True)
@@ -153,7 +181,6 @@ class HistoricalModelRun(Base):
 
 class HistoricalBacktestRun(Base):
     """Persisted chronological holdout evaluation metrics."""
-
     __tablename__ = "historical_backtest_runs"
     id = Column(Integer, primary_key=True)
     competition = Column(String(80), nullable=False, index=True)
@@ -169,9 +196,7 @@ class HistoricalBacktestRun(Base):
 
 class BetPlacement(Base):
     """User-entered record of a wager actually placed; never inferred from a suggestion."""
-
     __tablename__ = "bet_placements"
-
     id = Column(Integer, primary_key=True)
     event_id = Column(String(160), nullable=False, index=True)
     event = Column(String(240), nullable=False)
@@ -193,27 +218,18 @@ class BetPlacement(Base):
 
 class ProviderDailyUsage(Base):
     """Persistent daily provider-call reservations, shared across service restarts."""
-
     __tablename__ = "provider_daily_usage"
-    __table_args__ = (
-        UniqueConstraint("provider", "usage_date", name="uq_provider_daily_usage"),
-    )
-
+    __table_args__ = (UniqueConstraint("provider", "usage_date", name="uq_provider_daily_usage"),)
     id = Column(Integer, primary_key=True)
     provider = Column(String(80), nullable=False, index=True)
     usage_date = Column(String(10), nullable=False, index=True)
     calls = Column(Integer, nullable=False, default=0)
 
 
-
 class DossierCache(Base):
     """Persistent shared cache for pre-match dossiers across workers and restarts."""
-
     __tablename__ = "dossier_cache"
-    __table_args__ = (
-        UniqueConstraint("match_id", name="uq_dossier_cache_match_id"),
-    )
-
+    __table_args__ = (UniqueConstraint("match_id", name="uq_dossier_cache_match_id"),)
     id = Column(Integer, primary_key=True)
     match_id = Column(Integer, nullable=False, index=True)
     match_signature = Column(String(64), nullable=False, index=True)
@@ -224,13 +240,42 @@ class DossierCache(Base):
 
 class ProviderMonthlyUsage(Base):
     """Persistent monthly reservations for providers with a fixed monthly allowance."""
-
     __tablename__ = "provider_monthly_usage"
-    __table_args__ = (
-        UniqueConstraint("provider", "usage_month", name="uq_provider_monthly_usage"),
-    )
-
+    __table_args__ = (UniqueConstraint("provider", "usage_month", name="uq_provider_monthly_usage"),)
     id = Column(Integer, primary_key=True)
     provider = Column(String(80), nullable=False, index=True)
     usage_month = Column(String(7), nullable=False, index=True)
     calls = Column(Integer, nullable=False, default=0)
+
+
+class PredictionArchive(Base):
+    """Append-only snapshot of a model prediction and the exact evidence used."""
+    __tablename__ = "prediction_archive"
+    __table_args__ = (UniqueConstraint("fingerprint", name="uq_prediction_archive_fingerprint"),)
+    id = Column(Integer, primary_key=True)
+    fingerprint = Column(String(64), nullable=False, index=True)
+    event_id = Column(String(160), nullable=False, index=True)
+    competition = Column(String(8), nullable=False, index=True)
+    home_team = Column(String(120), nullable=False)
+    away_team = Column(String(120), nullable=False)
+    kickoff = Column(DateTime, nullable=True, index=True)
+    market = Column(String(40), nullable=False)
+    probabilities_json = Column(Text, nullable=False)
+    model_name = Column(String(80), nullable=False)
+    model_version = Column(String(80), nullable=False)
+    model_run_id = Column(Integer, ForeignKey("historical_model_runs.id"), nullable=True, index=True)
+    data_provenance_json = Column(Text, nullable=False)
+    input_hash = Column(String(64), nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+
+class PredictionOutcome(Base):
+    """Append-only observed outcome linked to an archived prediction."""
+    __tablename__ = "prediction_outcomes"
+    __table_args__ = (UniqueConstraint("prediction_id", name="uq_prediction_outcome_prediction"),)
+    id = Column(Integer, primary_key=True)
+    prediction_id = Column(Integer, ForeignKey("prediction_archive.id"), nullable=False, index=True)
+    actual_outcome = Column(String(16), nullable=False)
+    source = Column(String(160), nullable=False)
+    source_reference = Column(String(500), nullable=False)
+    observed_at = Column(DateTime, default=datetime.utcnow, nullable=False)

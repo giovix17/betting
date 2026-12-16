@@ -271,3 +271,184 @@ def test_data_status_exposes_pitchapi_configuration_and_daily_budget(monkeypatch
     assert any("copiati da altri bookmaker" in warning for warning in result["warnings"])
     assert any("paese di licenza IT verificato" in warning for warning in result["warnings"])
     engine.dispose()
+
+
+def test_saved_odds_kickoff_is_normalized_to_utc_and_invalid_timestamp_is_rejected():
+    from datetime import datetime, timezone
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.api.operations import _save_odds_observations
+    from app.database.models import Base, OddsSnapshot
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    items = [
+        {
+            "event_id": "utc-normalized", "event": "Roma - Milan", "league": "Serie A",
+            "commence_time": "2026-12-15T20:00:00+01:00",
+            "market": "1x2", "selection": "HOME", "bookmaker": "sisal",
+            "odds": 2.1, "playable_it": True, "is_stale": False,
+            "last_update": "2026-12-15T18:55:00+00:00", "source": "odss-api.com",
+        },
+        {
+            "event_id": "bad-timestamp", "event": "Inter - Juventus", "league": "Serie A",
+            "commence_time": "not-a-date",
+            "market": "1x2", "selection": "HOME", "bookmaker": "sisal",
+            "odds": 2.0, "playable_it": True, "is_stale": False,
+            "last_update": "2026-12-15T18:55:00+00:00", "source": "odss-api.com",
+        },
+    ]
+    with Session(engine) as db:
+        inserted, skipped = _save_odds_observations(
+            db, items, datetime(2026, 12, 15, 19, 0)
+        )
+        db.commit()
+        saved = db.query(OddsSnapshot).one()
+        assert inserted == 1
+        assert skipped == 1
+        assert saved.event_id == "utc-normalized"
+        assert saved.commence_time == datetime(2026, 12, 15, 19, 0)
+    engine.dispose()
+
+
+def test_data_status_reports_observed_top_five_coverage_and_unknown_competitions():
+    from datetime import datetime
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.database.models import Base, HistoricalMatch, Match, OddsSnapshot
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        db.add_all([
+            HistoricalMatch(fingerprint="a" * 64, competition="SA", season="2024-2025",
+                match_date=datetime(2024, 8, 17), home_team="Roma", away_team="Milan",
+                home_goals=2, away_goals=1, source="OpenFootball CC0"),
+            HistoricalMatch(fingerprint="b" * 64, competition="Serie A", season="2024-2025",
+                match_date=datetime(2024, 8, 24), home_team="Milan", away_team="Roma",
+                home_goals=0, away_goals=0, source="OpenFootball CC0"),
+            HistoricalMatch(fingerprint="c" * 64, competition="Unknown Cup", season="2024",
+                match_date=datetime(2024, 1, 1), home_team="A", away_team="B",
+                home_goals=1, away_goals=0, source="unknown-source"),
+            Match(id=9001, competition="Premier League", season="2025", kickoff=datetime(2025, 1, 1),
+                home_team="Arsenal", away_team="Chelsea", status="scheduled"),
+            OddsSnapshot(event_id="odds-1", event="Roma - Milan", league="Serie A", market="1x2",
+                selection="HOME", bookmaker="sisal", odds=2.1, source="odss-api.com",
+                fetched_at=datetime(2026, 12, 16)),
+        ])
+        db.commit()
+        result = operations.get_data_status(db)
+
+    leagues = {item["competition"]: item for item in result["league_coverage"]}
+    assert set(leagues) == {"SA", "PL", "BL1", "PD", "FL1"}
+    assert leagues["SA"]["historical_matches"] == 2
+    assert leagues["SA"]["historical_seasons"][0]["distinct_sources"] == 1
+    assert leagues["SA"]["quote_snapshots"] == 1
+    assert leagues["PL"]["fixtures_stored"] == 1
+    assert leagues["BL1"]["status"] == "no_data"
+    assert result["unclassified_competition_records"]["historical_matches"] == 1
+    assert result["historical_sources"][0] == {"source": "OpenFootball CC0", "records": 2}
+    engine.dispose()
+
+
+def test_data_status_reports_fixture_provenance_coverage():
+    from datetime import datetime
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.database.models import Base, Match
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        db.add_all([
+            Match(id=901, competition="Serie A", season="2026", kickoff=datetime(2026, 12, 16, 19, 45),
+                home_team="Roma", away_team="Milan", status="scheduled",
+                source="football-data.org", source_updated_at=datetime(2026, 12, 16, 10, 0)),
+            Match(id=902, competition="Serie A", season="2026", kickoff=datetime(2026, 12, 17, 19, 45),
+                home_team="Lazio", away_team="Napoli", status="scheduled"),
+        ])
+        db.commit()
+        result = operations.get_data_status(db)
+    stored = result["stored_data"]
+    assert stored["matches_with_source"] == 1
+    assert stored["matches_with_source_timestamp"] == 1
+    assert stored["latest_fixture_source_update_at"] == "2026-12-16T10:00:00Z"
+    assert {item["source"]: item["records"] for item in stored["fixture_sources"]} == {"unknown": 1, "football-data.org": 1}
+    engine.dispose()
+
+
+def test_fixture_probe_persists_provider_provenance_and_normalizes_utc():
+    from datetime import datetime, timezone, timedelta
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.api.operations import _persist_fixture_observations
+    from app.database.models import Base, Match
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        count = _persist_fixture_observations(db, [{
+            "id": 42001, "competition": "Serie A", "season": "2026",
+            "kickoff": datetime(2026, 12, 16, 20, 45, tzinfo=timezone(timedelta(hours=1))),
+            "home_team": "Roma", "away_team": "Milan", "status": "scheduled",
+            "source": "football-data.org",
+            "source_updated_at": "2026-12-16T18:00:00+00:00",
+        }])
+        db.commit()
+        match = db.get(Match, 42001)
+        assert count == 1
+        assert match.kickoff == datetime(2026, 12, 16, 19, 45)
+        assert match.date == datetime(2026, 12, 16, 0, 0)
+        assert match.source == "football-data.org"
+        assert match.source_updated_at == datetime(2026, 12, 16, 18, 0)
+    engine.dispose()
+
+
+def test_fixture_probe_skips_invalid_kickoff_and_keeps_unknown_timestamp_explicit():
+    from datetime import datetime, timezone
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.api.operations import _persist_fixture_observations
+    from app.database.models import Base, Match
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        count = _persist_fixture_observations(db, [
+            {"id": 42002, "competition": "Serie A", "kickoff": "not-a-date",
+             "home_team": "Roma", "away_team": "Milan", "source": "football-data.org"},
+            {"id": 42003, "competition": "Serie A", "kickoff": datetime(2026, 12, 16, 19, 45, tzinfo=timezone.utc),
+             "home_team": "Roma", "away_team": "Lazio", "source": "football-data.org",
+             "source_updated_at": "invalid-timestamp"},
+        ])
+        db.commit()
+        assert count == 1
+        match = db.get(Match, 42003)
+        assert match.source == "football-data.org"
+        assert match.source_updated_at is None
+        assert db.get(Match, 42002) is None
+    engine.dispose()
+
+
+def test_central_provider_registry_separates_config_from_verified_reachability():
+    from types import SimpleNamespace
+    from app.collectors.provider_registry import build_provider_registry
+
+    config = SimpleNamespace(
+        DATA_MODE="LIVE", FOOTBALL_DATA_API_KEY="fixture-key",
+        API_FOOTBALL_KEY=None, PITCHAPI_API_KEY="pitch-key",
+        ODDS_API_KEY="odds-key", SISAL_API_KEY="direct-key", SISAL_ENDPOINT="https://sisal.example",
+    )
+    registry = {item["id"]: item for item in build_provider_registry(config, {
+        "checked_at": "2026-12-16T10:00:00Z",
+        "fixtures_and_results": {"status": "reachable"},
+        "sisal_odds": {"status": "error"},
+    })}
+    assert registry["football_data"]["status"] == "reachable"
+    assert registry["football_data"]["credential_configured"] is True
+    assert registry["api_football"]["status"] == "missing_credentials"
+    assert registry["pitchapi"]["status"] == "configured_not_probed"
+    assert registry["odds_aggregator"]["status"] == "error"
+    assert registry["sisal_direct"]["status"] == "not_implemented"
+    assert registry["sisal_direct"]["enabled"] is False
+    assert registry["thesportsdb_legacy"]["status"] == "disabled"
