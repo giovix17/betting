@@ -128,6 +128,8 @@ const HistoricalCoverage = () => {
         <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {[
             ['Possibili duplicati', audit.checks?.duplicate_fixture_identity?.count],
+            ['Risultati discordanti', audit.checks?.conflicting_scorelines_for_same_fixture?.count],
+            ['Possibili casa/trasferta invertite', audit.checks?.possible_home_away_reversals?.count],
             ['Varianti nomi squadra', audit.checks?.team_name_variants_after_basic_normalization?.count],
             ['Risultati oltre 10 gol', audit.checks?.extreme_score_over_10_goals?.count],
             ['Squadre uguali/non risolte', audit.checks?.same_or_unresolvable_home_away_team?.count],
@@ -135,6 +137,7 @@ const HistoricalCoverage = () => {
             ['Intervalli oltre 21 giorni', audit.checks?.observed_date_gaps_over_21_days?.count],
           ].map(([label, count]) => <div key={String(label)} className="rounded-md border border-slate-800 p-3"><p className="text-xs text-slate-500">{label}</p><p className="mt-1 text-lg font-semibold tabular-nums text-slate-100">{Number(count ?? 0).toLocaleString('it-IT')}</p></div>)}
         </div>
+        <p className="mt-3 text-xs text-slate-400">Esiti osservati: {audit.checks?.outcome_distribution?.home_wins ?? 0} vittorie casa · {audit.checks?.outcome_distribution?.draws ?? 0} pareggi · {audit.checks?.outcome_distribution?.away_wins ?? 0} vittorie trasferta · media {audit.checks?.outcome_distribution?.average_total_goals ?? '—'} gol/partita.</p>
         <p className="mt-3 text-xs leading-5 text-slate-500">{audit.policy}</p>
       </div>}
       {!audit && auditLoading && <p className="text-xs text-slate-500">Controllo qualità archivio…</p>}
