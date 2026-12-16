@@ -468,6 +468,8 @@ def get_data_status(db: Session = Depends(get_db)):
     if probe_rows:
         last_probe = {"checked_at": max(row.checked_at for row in probe_rows).isoformat() + "Z"}
         for row in probe_rows:
+            if row.provider not in {"fixtures_and_results", "sisal_odds", "pitchapi"}:
+                continue
             try:
                 payload = json.loads(row.payload_json)
             except (TypeError, ValueError):
