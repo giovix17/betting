@@ -37,7 +37,7 @@ def test_temperature_scaling_rejects_invalid_temperature(bad):
 
 
 @pytest.mark.parametrize("stats", [
-    None, {}, {"xG": 1.2}, {"xG": 1.2, "other": 1.1},
+    None, {},
     {"xG": True}, {"xG": float("nan")}, {"xG": float("inf")},
     {"xG": -0.1}, {"xG": "unknown"},
 ])
@@ -62,3 +62,10 @@ def test_kelly_output_is_finite_nonnegative_and_capped_by_fraction():
     for probability in (0.0, 0.2, 0.5, 0.8, 1.0):
         result = kelly_stake(probability, 2.0, 0.25)
         assert 0.0 <= result <= 0.25
+
+
+def test_independent_poisson_requires_both_home_and_away_xg():
+    with pytest.raises(ValueError):
+        ensemble_predict({"xG": 1.2}, {})
+    with pytest.raises(ValueError):
+        ensemble_predict({}, {"xG": 1.0})
