@@ -70,6 +70,7 @@ class ApiFootballProvider:
         "uslecce": "lecce",
         "uscremonese": "cremonese",
         "sassuolocalcio": "sassuolo",
+        "frosinonecalcio": "frosinone", "laziocalcio": "lazio",
     }
 
     @classmethod
