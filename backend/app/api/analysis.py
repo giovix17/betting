@@ -138,7 +138,7 @@ def value_scanner(db: Session = Depends(get_db)):
     """Explain every scanner prerequisite using persisted evidence; never emit unvalidated signals."""
     now = datetime.utcnow()
     odds_cutoff = now - timedelta(minutes=15)
-    historical_count = db.query(HistoricalMatch).count()
+    historical_count_total = db.query(HistoricalMatch).count()
     match_count = db.query(Match).count()
     fresh_rows = (
         db.query(OddsSnapshot)
@@ -184,6 +184,14 @@ def value_scanner(db: Session = Depends(get_db)):
     model_run = model_query.order_by(
         HistoricalModelRun.trained_at.desc(), HistoricalModelRun.id.desc()
     ).first()
+    # Readiness is competition-scoped. A large archive from other leagues must
+    # never satisfy the minimum sample for this model.
+    historical_count = (
+        db.query(HistoricalMatch)
+        .filter(HistoricalMatch.competition == latest_backtest.competition)
+        .count()
+        if latest_backtest is not None else 0
+    )
     try:
         fitted_model = json.loads(model_run.model_json) if model_run else {}
     except (TypeError, ValueError):
@@ -209,11 +217,11 @@ def value_scanner(db: Session = Depends(get_db)):
     checks = [
         {
             "id": "historical_data",
-            "label": "Archivio storico verificato",
+            "label": "Archivio storico verificato per campionato",
             "status": "pass" if historical_count >= 500 else "fail",
             "observed": historical_count,
             "required": 500,
-            "detail": "Partite storiche archiviate con fonte e fingerprint." if historical_count >= 500 else "Servono almeno 500 risultati storici verificati per avviare una valutazione minima.",
+            "detail": "Partite storiche verificate per la stessa competizione del modello." if historical_count >= 500 else "Servono almeno 500 risultati storici verificati nella stessa competizione del modello. I dati degli altri campionati non vengono sommati.",
         },
         {
             "id": "fresh_odds",
@@ -295,7 +303,7 @@ def value_scanner(db: Session = Depends(get_db)):
         "checks": checks,
         "data": {
             "matches": match_count,
-            "historical_matches": historical_count,
+            "historical_matches": historical_count,\n            "historical_matches_all_competitions": historical_count_total,
             "fresh_1x2_quotes_15m": fresh_quotes,
             "fresh_sisal_quotes_15m": fresh_quotes,
             "complete_sisal_1x2_markets_15m": complete_sisal_markets,
