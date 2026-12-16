@@ -4,6 +4,7 @@ Secret values are never returned. Provider reachability is only marked after a
 real upstream response succeeds; demo/mock data never enters this endpoint.
 """
 from datetime import datetime, timedelta, timezone
+import json
 from threading import Lock
 from time import monotonic
 from zoneinfo import ZoneInfo
@@ -21,7 +22,7 @@ from app.collectors.sisal_odds_feed import SisalOddsFeed
 from app.collectors.provider_registry import build_provider_registry
 from app.config import settings
 from app.database.db import get_db
-from app.database.models import HistoricalMatch, Match, OddsSnapshot, ProviderDailyUsage, ProviderMonthlyUsage
+from app.database.models import HistoricalMatch, Match, OddsSnapshot, ProviderDailyUsage, ProviderMonthlyUsage, ProviderProbeStatus
 
 router = APIRouter()
 
@@ -319,12 +320,28 @@ def get_data_status(db: Session = Depends(get_db)):
         .scalar()
         or 0
     )
+    # First-party means an explicitly identified Sisal source, not merely an
+    # un-derived observation delivered by an independent odds aggregator.
+    sisal_first_party_sources = ("sisal", "sisal.com", "sisal_direct", "sisal_official_api")
     odds_sisal_direct = (
         db.query(func.count(OddsSnapshot.id))
-        .filter(OddsSnapshot.bookmaker == "sisal", OddsSnapshot.derived_from.is_(None),
-                OddsSnapshot.bookmaker_country.in_(["IT", "ITALY"]), OddsSnapshot.playable_it.is_(True))
-        .scalar()
-        or 0
+        .filter(
+            OddsSnapshot.bookmaker == "sisal",
+            OddsSnapshot.source.in_(sisal_first_party_sources),
+            OddsSnapshot.derived_from.is_(None),
+            OddsSnapshot.bookmaker_country.in_(["IT", "ITALY"]),
+            OddsSnapshot.playable_it.is_(True),
+        )
+        .scalar() or 0
+    )
+    odds_sisal_aggregated = (
+        db.query(func.count(OddsSnapshot.id))
+        .filter(
+            OddsSnapshot.bookmaker == "sisal",
+            OddsSnapshot.source.notin_(sisal_first_party_sources),
+            OddsSnapshot.derived_from.is_(None),
+        )
+        .scalar() or 0
     )
     odds_sisal_unknown_country = (
         db.query(func.count(OddsSnapshot.id))
@@ -447,7 +464,16 @@ def get_data_status(db: Session = Depends(get_db)):
         mode_enabled=settings.DATA_MODE == "LIVE",
     )
     odds_provider = _provider_state(True, bool(settings.ODDS_API_KEY))
-    last_probe = _LAST_PROBE_SUMMARY
+    probe_rows = db.query(ProviderProbeStatus).order_by(ProviderProbeStatus.checked_at.desc()).all()
+    last_probe = None
+    if probe_rows:
+        last_probe = {"checked_at": max(row.checked_at for row in probe_rows).isoformat() + "Z"}
+        for row in probe_rows:
+            try:
+                payload = json.loads(row.payload_json)
+            except (TypeError, ValueError):
+                payload = {"status": "error", "message": "Probe persistito non leggibile."}
+            last_probe[row.provider] = payload
     api_football_provider = _provider_state(True, bool(settings.API_FOOTBALL_KEY))
     pitchapi_provider = _provider_state(True, bool(settings.PITCHAPI_API_KEY))
     pitchapi_usage = db.query(ProviderDailyUsage).filter(
@@ -584,6 +610,7 @@ def get_data_status(db: Session = Depends(get_db)):
             "odds_snapshots_not_playable_it": odds_not_playable_it,
             "odds_snapshots_sisal": odds_sisal,
             "odds_snapshots_sisal_direct": odds_sisal_direct,
+            "odds_snapshots_sisal_aggregated": odds_sisal_aggregated,
             "odds_snapshots_sisal_derived": odds_sisal_derived,
             "odds_snapshots_sisal_unknown_country": odds_sisal_unknown_country,
             "odds_stale_ratio_pct": stale_ratio_pct,
@@ -603,7 +630,7 @@ def get_data_status(db: Session = Depends(get_db)):
             "value_scanner_enabled": False,
             "bet_builder_enabled": False,
             "model_predictions_validated": False,
-            "note": "La verifica provider riguarda l'ultima prova esplicita in questo processo; dopo un riavvio è necessario ripetere il controllo. Credenziali configurate non equivalgono a provider raggiungibili.",
+            "note": "Le verifiche provider sono persistite nel database e sopravvivono ai riavvii. Credenziali configurate non equivalgono a provider raggiungibili.",
         },
         "warnings": warnings,
     }
@@ -717,5 +744,22 @@ def probe_live_data(db: Session = Depends(get_db)):
             db.rollback()
             report["sisal_odds"] = _safe_provider_error(exc)
 
+    # Persist the latest result per provider so status survives restarts and
+    # is shared by all backend workers using the same PostgreSQL database.
+    checked_at = datetime.fromisoformat(report["checked_at"].replace("Z", "+00:00")).replace(tzinfo=None)
+    try:
+        for provider_key in ("fixtures_and_results", "sisal_odds", "api_football"):
+            payload = report[provider_key]
+            row = db.query(ProviderProbeStatus).filter(ProviderProbeStatus.provider == provider_key).first()
+            if row is None:
+                row = ProviderProbeStatus(provider=provider_key)
+                db.add(row)
+            row.status = str(payload.get("status", "unknown"))
+            row.checked_at = checked_at
+            row.payload_json = json.dumps(payload, ensure_ascii=False)
+        db.commit()
+    except Exception:
+        db.rollback()
+        report["persistence_warning"] = "Verifica eseguita, ma lo storico persistente dello stato provider non è stato aggiornato."
     _LAST_PROBE_SUMMARY = report
     return report
