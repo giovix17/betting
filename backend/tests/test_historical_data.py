@@ -99,3 +99,23 @@ def test_large_historical_import_deduplicates_across_query_chunks():
         db.commit()
         assert db.query(HistoricalMatch).count() == 501
     engine.dispose()
+
+def test_parser_rejects_duplicate_or_ambiguous_headers():
+    csv_text = (
+        "Date,HomeTeam, homeTeam ,AwayTeam,FTHG,FTAG\\n"
+        "01/08/25,Inter,Inter,Juventus,2,1\\n"
+    )
+    with pytest.raises(ValueError, match="duplicate or ambiguous columns"):
+        parse_results_csv(csv_text)
+
+
+def test_parser_reports_rows_with_extra_columns():
+    csv_text = (
+        "Date,HomeTeam,AwayTeam,FTHG,FTAG\\n"
+        "01/08/25,Inter,Juventus,2,1,unexpected\\n"
+        "02/08/25,Milan,Roma,0,0\\n"
+    )
+    rows, errors = parse_results_csv(csv_text)
+    assert len(rows) == 1
+    assert rows[0]["home_team"] == "Milan"
+    assert errors == [{"line": 2, "error": "row contains more values than the header"}]
