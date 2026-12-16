@@ -430,7 +430,8 @@ def get_sisal_odds_archive_board(
 ):
     """Read the latest persisted Sisal observations without contacting the provider or spending quota."""
     now = datetime.utcnow()
-    allowed_markets = {part.strip().lower() for part in markets.split(",") if part.strip()}
+    aliases = {"ou": "totals", "over_under": "totals", "h2h": "1x2", "match_winner": "1x2"}
+    allowed_markets = {aliases.get(part.strip().lower(), part.strip().lower()) for part in markets.split(",") if part.strip()}
     query = db.query(OddsSnapshot).filter(
         OddsSnapshot.bookmaker == "sisal",
         OddsSnapshot.derived_from.is_(None),
