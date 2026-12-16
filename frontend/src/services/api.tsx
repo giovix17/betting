@@ -164,3 +164,5 @@ export const recordPredictionOutcome = (predictionId: number, payload: any) => i
 export const getDataQualityOverview = () => isDemoMode ? demoResponse({ overall_status: 'NO_DATA', dimensions: [], counts: { fixtures: 0, historical_results: 0, odds_snapshots: 0 }, unknowns: ['demo_mode'] }) : api.get('/intelligence/quality/overview');
 export const getValidationComparisons = (competition?: string, limit = 100) => isDemoMode ? demoResponse({ items: [], count: 0 }) : api.get('/intelligence/validation/comparisons', { params: { competition, limit } });
 export const getPerformanceOverview = () => isDemoMode ? demoResponse({ bets: {}, clv: { status: 'unavailable' }, prediction_quality: { status: 'unavailable' } }) : api.get('/intelligence/performance/overview');
+
+export const archiveResearchEvaluation = (matchId: number) => isDemoMode ? demoUnavailable() : api.post(`/intelligence/predictions/archive-from-evaluation/${matchId}`);
