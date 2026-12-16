@@ -79,3 +79,20 @@ def test_historical_archive_audit_flags_duplicates_name_variants_gaps_and_extrem
         assert len(checks["source_distribution"]) == 2
         assert "read-only" in result["policy"]
     engine.dispose()
+
+
+def test_historical_audit_flags_season_label_outside_conventional_window():
+    from app.api.historical_coverage import historical_archive_audit
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        db.add(HistoricalMatch(
+            fingerprint="f" * 64, competition="PL", season="2024-2025",
+            match_date=datetime(2025, 7, 10), home_team="Arsenal", away_team="Chelsea",
+            home_goals=1, away_goals=0, source="test",
+        ))
+        db.commit()
+        result = historical_archive_audit(db)
+        assert result["checks"]["season_label_date_outliers"]["count"] == 1
+    engine.dispose()
