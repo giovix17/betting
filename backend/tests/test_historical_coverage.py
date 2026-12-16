@@ -70,6 +70,9 @@ def test_historical_archive_audit_flags_duplicates_name_variants_gaps_and_extrem
         checks = result["checks"]
         assert result["records_audited"] == 3
         assert checks["duplicate_fixture_identity"]["count"] == 1
+        assert checks["conflicting_scorelines_for_same_fixture"]["count"] == 0
+        assert checks["possible_home_away_reversals"]["count"] == 0
+        assert checks["outcome_distribution"]["home_wins"] == 2
         assert checks["team_name_variants_after_basic_normalization"]["count"] >= 1
         assert checks["extreme_score_over_10_goals"]["count"] == 1
         assert checks["observed_date_gaps_over_21_days"]["count"] == 1
