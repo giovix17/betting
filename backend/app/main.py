@@ -1,3 +1,5 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -8,6 +10,16 @@ from app.config import settings as app_settings
 from app.database.db import engine, init_db
 from app.security import COOKIE_NAME, auth_is_configured, verify_session_token
 
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    if app_settings.APP_ENV == "production" and not app_settings.DATABASE_URL.startswith(("postgresql://", "postgresql+psycopg2://")):
+        raise RuntimeError("Production deployments require a persistent PostgreSQL DATABASE_URL (use Neon).")
+    if app_settings.APP_ENV == "production" and not auth_is_configured():
+        raise RuntimeError("Production deployments require APP_LOGIN_PASSWORD, SESSION_SECRET (32+ chars), and FRONTEND_ORIGIN/CORS_ORIGINS.")
+    init_db()
+    yield
+
+
 app = FastAPI(
     title="Betting Intelligence API",
     version="0.6.0",
@@ -15,6 +27,7 @@ app = FastAPI(
     docs_url=None if app_settings.APP_ENV == "production" else "/docs",
     redoc_url=None if app_settings.APP_ENV == "production" else "/redoc",
     openapi_url=None if app_settings.APP_ENV == "production" else "/openapi.json",
+    lifespan=lifespan,
 )
 
 allowed_origins = {
@@ -91,16 +104,7 @@ app.include_router(ai.router, prefix="/api/ai", tags=["AI analysis"])
 app.include_router(dossier.router, prefix="/api/dossier", tags=["pre-match dossier"])
 
 
-@app.on_event("startup")
-def startup():
-    if app_settings.APP_ENV == "production" and not app_settings.DATABASE_URL.startswith(("postgresql://", "postgresql+psycopg2://")):
-        raise RuntimeError("Production deployments require a persistent PostgreSQL DATABASE_URL (use Neon).")
-    if app_settings.APP_ENV == "production" and not auth_is_configured():
-        raise RuntimeError("Production deployments require APP_LOGIN_PASSWORD, SESSION_SECRET (32+ chars), and FRONTEND_ORIGIN/CORS_ORIGINS.")
-    init_db()
-
-
-@app.api_route("/", methods=["GET", "HEAD"], tags=["system"])
+@app.get("/", tags=["system"])
 def root():
     return {
         "service": "Betting Intelligence API",
