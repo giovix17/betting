@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { getHistoricalCoverage } from '../services/api';
+import { getHistoricalCoverage, getHistoricalCoverageAudit } from '../services/api';
 
 type SeasonCoverage = {
   season: string;
@@ -32,6 +32,9 @@ const HistoricalCoverage = () => {
   const [coverage, setCoverage] = useState<CoverageResponse | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [audit, setAudit] = useState<any>(null);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditError, setAuditError] = useState('');
 
   const refresh = async () => {
     setLoading(true);
@@ -46,7 +49,20 @@ const HistoricalCoverage = () => {
     }
   };
 
-  useEffect(() => { refresh(); }, []);
+  const refreshAudit = async () => {
+    setAuditLoading(true);
+    setAuditError('');
+    try {
+      const response = await getHistoricalCoverageAudit();
+      setAudit(response.data);
+    } catch (err) {
+      setAuditError(err instanceof Error ? err.message : 'Audit storico non disponibile.');
+    } finally {
+      setAuditLoading(false);
+    }
+  };
+
+  useEffect(() => { refresh(); refreshAudit(); }, []);
 
   return (
     <section className="space-y-4 rounded-xl border border-cyan-900/70 bg-slate-900 p-5">
@@ -103,6 +119,25 @@ const HistoricalCoverage = () => {
             </article>
           ))}
         </div>
+      {audit && <div className="rounded-lg border border-slate-700 bg-slate-950/60 p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div><h3 className="font-semibold text-white">Audit qualità archivio</h3><p className="mt-1 text-xs text-slate-500">{audit.records_audited.toLocaleString('it-IT')} record controllati · solo diagnostica, nessuna correzione automatica</p></div>
+          <button type="button" onClick={refreshAudit} disabled={auditLoading} className="rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300 disabled:opacity-50">{auditLoading ? 'Controllo…' : 'Ripeti audit'}</button>
+        </div>
+        {auditError && <p className="mt-3 text-xs text-rose-300">{auditError}</p>}
+        <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {[
+            ['Possibili duplicati', audit.checks?.duplicate_fixture_identity?.count],
+            ['Varianti nomi squadra', audit.checks?.team_name_variants_after_basic_normalization?.count],
+            ['Risultati oltre 10 gol', audit.checks?.extreme_score_over_10_goals?.count],
+            ['Squadre uguali/non risolte', audit.checks?.same_or_unresolvable_home_away_team?.count],
+            ['Punteggi non validi', audit.checks?.invalid_goal_values?.count],
+            ['Intervalli oltre 21 giorni', audit.checks?.observed_date_gaps_over_21_days?.count],
+          ].map(([label, count]) => <div key={String(label)} className="rounded-md border border-slate-800 p-3"><p className="text-xs text-slate-500">{label}</p><p className="mt-1 text-lg font-semibold tabular-nums text-slate-100">{Number(count ?? 0).toLocaleString('it-IT')}</p></div>)}
+        </div>
+        <p className="mt-3 text-xs leading-5 text-slate-500">{audit.policy}</p>
+      </div>}
+      {!audit && auditLoading && <p className="text-xs text-slate-500">Controllo qualità archivio…</p>}
         <p className="text-xs leading-5 text-slate-500">{coverage.source_policy}</p>
       </>}
       {loading && !coverage && <p className="text-sm text-slate-400">Lettura della copertura dal database…</p>}
