@@ -127,7 +127,7 @@ def build_partial_dossier(
     home_form = form_block(by_team.get(_team_key(match.get("home_team"))), recent_results.get("home"))
     away_form = form_block(by_team.get(_team_key(match.get("away_team"))), recent_results.get("away"))
     warnings = [
-        f"Fonte statistica primaria non disponibile: {fallback_reason}",
+        f"Dossier parziale: {fallback_reason}",
         "football-data.org: classifica e forma recente ricostruita dai risultati conclusi disponibili per ciascuna squadra. La forma può essere parziale se il provider non restituisce abbastanza partite.",
         "Formazioni, indisponibili, xG, scontri diretti e statistiche avanzate non sono forniti da questa fonte e restano non disponibili.",
     ]
@@ -155,7 +155,7 @@ def build_partial_dossier(
             "recent_form": home_form["available"] and away_form["available"],
             "injuries": False, "xg": False, "warnings": warnings,
         },
-        "source": "football-data.org (fallback parziale)",
+        "source": "football-data.org (dossier parziale)",
         "fetched_at": datetime.now(timezone.utc).isoformat(),
         "notice": "Dossier parziale: dati mancanti non stimati né generati dall'AI.",
         "fallback": {"active": True, "provider": "football-data.org", "reason": fallback_reason,
