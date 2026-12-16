@@ -232,96 +232,96 @@ const TodaysBestBets = () => {
   const rejectedRecords = (board?.items || []).filter(item => board?.feed_complete_for_italy === false || !item.event_id?.trim() || !validTimestamp(item.commence_time) || Date.parse(item.commence_time ?? '') <= clockNow || item.bookmaker?.toLowerCase() !== 'sisal' || Boolean(item.derived_from) || !isTopFiveLeague(item.league) || item.is_stale !== false || item.age_seconds === null || item.age_seconds === undefined || !Number.isFinite(Number(item.age_seconds)) || Number(item.age_seconds) < 0 || Number(item.age_seconds) + boardAgeSeconds > 900 || !boardFresh || item.playable_it !== true || (!item.bookmaker_country || !['IT', 'ITALY'].includes(item.bookmaker_country.toUpperCase()))).length;
   const events = new Set(rows.map(item => eventKey(item))).size;
   const completeMarkets = new Set(rows.filter(item => item.fairProbability !== null).map(item => marketGroupKey(item))).size;
-  const fmtPct = (value: number | null) => value === null ? 'Non calcolabile' : `${(value * 100).toFixed(1)}%`;
-  return <div className="space-y-6">
-    <section className="relative overflow-hidden rounded-3xl border border-slate-800 bg-gradient-to-br from-slate-900 via-[#101b31] to-slate-950 p-5 sm:p-7">
-      <div className="absolute -right-16 -top-20 h-64 w-64 rounded-full bg-blue-500/10 blur-3xl" />
-      <div className="relative flex flex-wrap items-end justify-between gap-4">
-        <div><p className="eyebrow">Feed Sisal · prezzi osservati</p><h1 className="page-title text-3xl sm:text-4xl">Prezzi e mercati disponibili</h1>
-          <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-400">Prezzi osservati dal feed con controlli su freschezza, identità, mercato e completezza. Non sono pronostici: un prezzo interessante non diventa automaticamente una giocata.</p>
-        </div>
-        <button onClick={() => void refresh()} disabled={loading || isDemoMode} className="btn-primary min-w-40">{loading ? 'Sincronizzazione…' : '↻ Aggiorna quote'}</button>
-      </div>
-      <div className="relative mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {[
-          ['Quote osservate', rows.length.toString(), 'Sisal · top 5 · flag Italia · max 15 min'],
-          ['Partite coperte', events.toString(), 'Eventi con almeno una quota valida'],
-          ['Mercati completi', completeMarkets.toString(), 'Mercati con tutti gli esiti univoci'],
-          ['Ultima lettura', lastRefresh || '—', board?.fetched_at ? fmtTime(board.fetched_at) : 'Sincronizzazione manuale']
-        ].map(([label,value,detail]) => <div key={label} className="rounded-2xl border border-white/5 bg-black/20 p-4"><p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{label}</p><p className="mt-2 text-2xl font-semibold tabular-nums text-white">{value}</p><p className="mt-1 text-[11px] text-slate-500">{detail}</p></div>)}
-      </div>
+  const fmtPct = (value: number | null) => value === null ? 'n/d' : (value * 100).toFixed(1) + '%';
+  const groupedEvents = useMemo(() => {
+    const byEvent = new Map<string, MarketRow[]>();
+    rows.forEach(item => {
+      const key = eventKey(item);
+      byEvent.set(key, [...(byEvent.get(key) || []), item]);
+    });
+    return Array.from(byEvent.entries()).map(([key, items]) => {
+      const markets = new Map<string, MarketRow[]>();
+      items.forEach(item => {
+        const marketKey = marketGroupKey(item);
+        markets.set(marketKey, [...(markets.get(marketKey) || []), item]);
+      });
+      return { key, items, markets: Array.from(markets.entries()) };
+    }).sort((a,b) => new Date(a.items[0]?.commence_time || 0).getTime() - new Date(b.items[0]?.commence_time || 0).getTime());
+  }, [rows]);
+
+  return <div className="space-y-5">
+    <header className="flex flex-wrap items-end justify-between gap-4">
+      <div><p className="eyebrow">Mercati · Sisal via aggregatore</p><h1 className="page-title">Quote osservate</h1><p className="mt-2 max-w-2xl text-sm text-slate-400">Prezzi disponibili per le partite future dei cinque campionati. Le probabilità no-vig descrivono il mercato, non sono previsioni indipendenti.</p></div>
+      <button onClick={() => void refresh()} disabled={loading || isDemoMode} className="btn-primary">{loading ? 'Aggiornamento…' : 'Aggiorna feed'}</button>
+    </header>
+    {isDemoMode && <div className="notice-warning">Ambiente demo: nessuna richiesta al provider e nessuna quota simulata viene mostrata.</div>}
+    {error && <div role="alert" className="notice-warning">{error}</div>}
+    {board && !boardFresh && <div role="status" className="notice-warning">Feed non aggiornato: le quote non vengono mostrate come attuali. Aggiorna per ottenere nuove osservazioni.</div>}
+    {board?.feed_complete_for_italy === false && <div role="alert" className="notice-warning">Feed italiano incompleto: le osservazioni parziali sono escluse. {board.feed_warning || ''}</div>}
+
+    <section className="workspace-overview-strip">
+      <div><span>Eventi coperti</span><strong>{events}</strong></div>
+      <div><span>Mercati completi</span><strong>{completeMarkets}</strong></div>
+      <div><span>Esiti osservati</span><strong>{rows.length}</strong></div>
+      <div><span>Ultima lettura</span><strong className="text-sm">{board?.fetched_at ? fmtTime(board.fetched_at) : '—'}</strong></div>
     </section>
-    {isDemoMode && <div className="notice-warning">Preview demo: la sezione non interroga il provider e non mostra quote sintetiche come opportunità reali.</div>}
-    {error && <div role="alert" className="notice-warning">{error} {board?.items?.length ? 'Le osservazioni precedenti restano consultabili solo finché non superano la soglia di freschezza.' : ''}</div>}
-    {board && !boardFresh && <div role="status" className="notice-warning">Il feed visualizzato ha superato i 15 minuti o non dispone di un timestamp affidabile. Le quote non vengono più mostrate come attuali: aggiorna il feed per ottenere nuove osservazioni.</div>}
-    {board?.feed_complete_for_italy === false && <div role="alert" className="notice-warning">Feed italiano incompleto: {board.feed_warning ?? 'il provider segnala una risposta parziale'} ({(board.partial_sources ?? []).join(', ') || 'sorgente non specificata'}). Le quote di questa risposta non vengono mostrate come confrontabili né archiviate; le osservazioni precedenti sono state marcate obsolete.</div>}
-    <section className="rounded-2xl border border-amber-900/60 bg-amber-950/20 p-4 sm:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-wider text-amber-300">Controllo integrità · attivo</p><h2 className="mt-1 text-lg font-semibold text-white">Nessuna giocata promossa senza modello calibrato</h2></div><span className="pill-warning">SEGNALI BLOCCATI</span></div>
-      <p className="mt-2 text-sm leading-6 text-slate-300">Le quote sono osservazioni restituite dal provider aggregatore: non confermano che il prezzo sia ancora eseguibile presso l'operatore. La probabilità no-vig rimuove il margine quando sono presenti tutti gli esiti distinti dello stesso evento, bookmaker, mercato e linea; non è una previsione indipendente. Finché calibrazione e backtest cronologico non superano i controlli, vantaggio stimato e affidabilità del modello restano non disponibili.</p>
+
+    <section className="match-toolbar">
+      <label className="match-search"><span aria-hidden="true">⌕</span><input aria-label="Cerca partita o squadra" value={search} onChange={e => setSearch(e.target.value)} placeholder="Cerca partita o squadra…" /></label>
+      <select aria-label="Campionato" className="field-input match-filter" value={competition} onChange={e => setCompetition(e.target.value)}><option value="ALL">Tutti i campionati</option>{competitions.map(value => <option key={value} value={value}>{value}</option>)}</select>
+      <select aria-label="Mercato" className="field-input match-filter" value={filter} onChange={e => setFilter(e.target.value as MarketFilter)}><option value="ALL">Tutti i mercati</option><option value="1X2">1X2</option><option value="TOTALS">Over / Under</option><option value="BTTS">Goal / No Goal</option></select>
+      <select aria-label="Ordinamento" className="field-input match-filter" value={sort} onChange={e => setSort(e.target.value as typeof sort)}><option value="KICKOFF">Per orario</option><option value="ODDS">Quota più alta</option><option value="FRESH">Più recenti</option></select>
     </section>
-    <section className="panel">
-      <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="section-title">Esplora le quote disponibili</h2><p className="mt-1 text-xs text-slate-500">Solo quote con ID evento, orario, flag Italia e aggiornamento entro 15 minuti. Il confronto usa esclusivamente esiti omogenei.</p></div><span className="pill-neutral">{rows.length} quote</span></div>
-      <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950/60 p-3">
-        <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Profili di esplorazione · fasce quota indicative</p>
-        <div className="mt-2 flex flex-wrap gap-2">
-          {([
-            ['ALL','Tutte'],['PRUDENT','Quote basse · ≤1,60'],['BALANCED','Quote medie · 1,61–2,50'],
-            ['INTERESTING','Quote medio-alte · 2,51–4,00'],['HIGH','Quote alte · 4,01–6,00'],['EXTREME','Quote molto alte · >6,00'],['AVOID','Non valutabili · mercato incompleto']
-          ] as [AnalysisProfile,string][]).map(([value,label]) => <button key={value} onClick={() => setProfile(value)} className={'rounded-lg border px-3 py-2 text-xs transition ' + (profile === value ? 'border-cyan-500/60 bg-cyan-500/10 text-cyan-200' : 'border-slate-700 text-slate-400 hover:border-slate-500')}>{label}</button>)}
-        </div>
-        <p className="mt-2 text-xs text-slate-500">Le fasce classificano soltanto il prezzo decimale: non rappresentano probabilità, sicurezza o consigli di puntata. “Non valutabili” raccoglie mercati per cui non è calcolabile una probabilità no-vig completa.</p>
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <label className="flex items-center gap-2 text-xs text-slate-400"><input type="checkbox" checked={completeOnly} onChange={e => setCompleteOnly(e.target.checked)} className="h-4 w-4 accent-lime-400" /> Solo mercati completi con probabilità no-vig</label>
+      <button onClick={() => { setSearch(''); setCompetition('ALL'); setFilter('ALL'); setSort('KICKOFF'); setCompleteOnly(false); setMinOdds(''); setMaxOdds(''); setProfile('ALL'); }} className="text-xs font-semibold text-lime-300">Azzera filtri</button>
+    </div>
+    <details className="rounded-xl border border-slate-800 bg-slate-900/40 p-3">
+      <summary className="cursor-pointer text-xs font-semibold text-slate-300">Filtri quota e criteri di inclusione</summary>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <label className="field-label">Quota minima<input className="field-input" type="number" min="1.01" step="0.01" value={minOdds} onChange={e => setMinOdds(e.target.value)} placeholder="1,01" /></label>
+        <label className="field-label">Quota massima<input className="field-input" type="number" min="1.01" step="0.01" value={maxOdds} onChange={e => setMaxOdds(e.target.value)} placeholder="10,00" /></label>
       </div>
-      <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-        <input aria-label="Cerca squadra, partita o competizione" className="field-input" value={search} onChange={event => setSearch(event.target.value)} placeholder="Cerca squadra o partita…" />
-        <select aria-label="Filtra competizione" className="field-input" value={competition} onChange={event => setCompetition(event.target.value)}><option value="ALL">Tutte le competizioni</option>{competitions.map(value => <option key={value} value={value}>{value}</option>)}</select>
-        <select aria-label="Filtra mercato" className="field-input" value={filter} onChange={event => setFilter(event.target.value as MarketFilter)}><option value="ALL">Tutti i mercati</option><option value="1X2">1X2</option><option value="TOTALS">Over / Under</option><option value="BTTS">Goal / No Goal</option></select>
-        <select aria-label="Ordina quote" className="field-input" value={sort} onChange={event => setSort(event.target.value as typeof sort)}><option value="KICKOFF">Ordina: orario</option><option value="ODDS">Ordina: quota più alta</option><option value="FRESH">Ordina: più recenti</option></select>
-        <div className="grid grid-cols-2 gap-2"><input aria-label="Quota minima" className="field-input min-w-0" type="number" min="1.01" step="0.01" value={minOdds} onChange={event => setMinOdds(event.target.value)} placeholder="Quota min."/><input aria-label="Quota massima" className="field-input min-w-0" type="number" min="1.01" step="0.01" value={maxOdds} onChange={event => setMaxOdds(event.target.value)} placeholder="Quota max."/></div>
-      </div>
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-3"><label className="flex cursor-pointer items-center gap-2 text-xs text-slate-400"><input type="checkbox" checked={completeOnly} onChange={event => setCompleteOnly(event.target.checked)} className="h-4 w-4 accent-cyan-500"/> Mostra solo mercati completi (no-vig calcolabile)</label><button onClick={() => { setSearch(''); setCompetition('ALL'); setFilter('ALL'); setSort('KICKOFF'); setMinOdds(''); setMaxOdds(''); setCompleteOnly(false); setProfile('ALL'); }} className="text-xs font-semibold text-cyan-300 hover:text-cyan-200">Azzera filtri</button></div>
-      {invalidRange && <p role="alert" className="mt-3 text-xs text-amber-300">Inserisci quote numeriche pari o superiori a 1,01; la quota minima non può superare la massima.</p>}
-      <div className="mt-4 space-y-3">
-        {rows.map((item,index) => <article key={`${eventKey(item)}-${item.bookmaker}-${item.market}-${normalizedLine(item)}-${normalizeSelection(item.selection)}-${index}`} className="rounded-2xl border border-slate-800 bg-slate-950/60 p-4 transition hover:border-slate-600">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><span className="text-[10px] font-semibold uppercase tracking-wider text-blue-300">{item.league || 'Competizione n/d'}</span><span className="pill-neutral">{marketLabel(item.market || '')}</span><span className="pill-neutral">{item.bookmaker} · osservata</span>{item.suspension_known === true ? <span className="pill-neutral">Stato sospensione noto</span> : <span className="pill-warning">Sospensione non verificata</span>}</div>
-              <h3 className="mt-2 text-base font-semibold text-white">{item.event || [item.home_team,item.away_team].filter(Boolean).join(' vs ') || 'Evento non identificato'}</h3>
-              <p className="mt-1 text-xs text-slate-500">{fmtTime(item.commence_time)} · {outcomeLabel(item.selection || '')}{normalizedLine(item) !== 'no-line' ? ` · Linea ${normalizedLine(item)}` : ''}</p>
-            </div>
-            <div className="min-w-24 text-right"><p className="text-[10px] uppercase tracking-wider text-slate-500">Quota rilevata</p><p className="mt-1 text-3xl font-bold tabular-nums text-white">{fmtOdds(item.odds)}</p></div>
+      {invalidRange && <p role="alert" className="mt-2 text-xs text-amber-300">Intervallo non valido: usa quote da 1,01 in su e verifica che la minima non superi la massima.</p>}
+      <p className="mt-3 text-xs leading-5 text-slate-500">Sono inclusi soltanto eventi identificati, futuri, dei cinque campionati, con flag Italia, prezzo non derivato e osservazione entro 15 minuti. Record esclusi dal controllo: {rejectedRecords.toLocaleString('it-IT')}.</p>
+    </details>
+
+    <section className="workspace-surface overflow-hidden">
+      <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3"><h2 className="text-sm font-semibold text-white">Partite e mercati</h2><span className="text-xs text-slate-500">{groupedEvents.length} partite</span></div>
+      {loading && !board && <div className="empty-state m-4">Caricamento quote…</div>}
+      {!groupedEvents.length && <div className="empty-state m-4"><strong className="block text-slate-300">{board?.items?.length ? 'Nessun mercato corrisponde ai filtri' : 'Nessuna quota recente disponibile'}</strong><span className="mt-2 block">{board?.items?.length ? 'Rimuovi alcuni filtri o amplia l’intervallo delle quote.' : 'Aggiorna il feed. Se non arrivano prezzi freschi e verificabili, il sistema non inventa alternative.'}</span></div>}
+      {groupedEvents.map(event => {
+        const first = event.items[0];
+        return <article key={event.key} className="border-b border-slate-800 last:border-0">
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-[#0e161f] px-4 py-3">
+            <div className="min-w-0"><div className="text-[10px] font-semibold uppercase tracking-wider text-lime-300">{first.league || 'Competizione n/d'}</div><h3 className="mt-1 truncate text-sm font-semibold text-white">{first.home_team || first.event || 'Casa'} <span className="mx-1 text-slate-500">—</span>{first.away_team || ''}</h3></div>
+            <div className="text-right"><div className="text-xs font-semibold tabular-nums text-slate-200">{fmtTime(first.commence_time)}</div><div className="mt-1 text-[10px] text-slate-500">Sisal · feed aggregato</div></div>
           </div>
-          <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-2 lg:grid-cols-5">
-            <div className="rounded-xl bg-slate-900 p-3"><p className="text-[10px] uppercase text-slate-500">Prob. no-vig</p><p className="mt-1 text-sm font-semibold text-slate-200">{fmtPct(item.fairProbability)}</p></div>
-            <div className="rounded-xl bg-slate-900 p-3"><p className="text-[10px] uppercase text-slate-500">Riferimento no-vig Sisal</p><p className="mt-1 text-sm font-semibold text-slate-200">{item.fairOdds !== null ? item.fairOdds.toFixed(2) : '—'}</p></div><div className="rounded-xl bg-slate-900 p-3"><p className="text-[10px] uppercase text-slate-500">Quota Sisal osservata</p><p className="mt-1 text-sm font-semibold text-cyan-200">{fmtOdds(item.odds)}</p><p className="text-[10px] text-slate-500">Unico operatore · fonte aggregata</p></div>
-            <div className="rounded-xl bg-slate-900 p-3"><p className="text-[10px] uppercase text-slate-500">Vantaggio modello</p><p className="mt-1 text-sm font-semibold text-amber-300">Non disponibile</p></div>
-            <div className="rounded-xl bg-slate-900 p-3"><p className="text-[10px] uppercase text-slate-500">Affidabilità</p><p className="mt-1 text-sm font-semibold text-amber-300">Non validata</p></div>
+          <div className="space-y-3 p-3 sm:p-4">
+            {event.markets.map(([marketKey, outcomes]) => <div key={marketKey} className="rounded-xl border border-slate-800 bg-[#0c131b] p-3">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div className="text-xs font-semibold text-slate-200">{marketLabel(outcomes[0]?.market || '')}{normalizedLine(outcomes[0]) !== 'no-line' ? ' · Linea ' + normalizedLine(outcomes[0]) : ''}</div><span className={outcomes.every(x => x.fairProbability !== null) ? 'pill-success' : 'pill-warning'}>{outcomes.every(x => x.fairProbability !== null) ? 'Mercato completo' : 'No-vig non calcolabile'}</span></div>
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {outcomes.map(item => {
+                  const key = movementKey(item);
+                  return <div key={key} className="rounded-lg border border-slate-800 bg-slate-900/70 p-3">
+                    <div className="flex items-center justify-between gap-2"><span className="text-xs text-slate-400">{outcomeLabel(item.selection || '')}</span><strong className="text-xl font-bold tabular-nums text-white">{fmtOdds(item.odds)}</strong></div>
+                    <div className="mt-2 flex items-center justify-between gap-2"><span className="text-[10px] text-slate-500">No-vig: {fmtPct(item.fairProbability)}</span><button type="button" onClick={() => void toggleMovement(item)} disabled={movementLoading !== null && movementLoading !== key} className="text-[10px] font-semibold text-lime-300 disabled:opacity-40">{expandedMovement === key ? 'Nascondi storico' : 'Storico prezzo'}</button></div>
+                    {item.suspension_known !== true && <p className="mt-2 text-[10px] text-amber-300">Stato sospensione non verificato</p>}
+                    {expandedMovement === key && <div className="mt-3 border-t border-slate-800 pt-3">
+                      {movementLoading === key ? <p className="text-xs text-slate-400">Caricamento storico…</p>
+                        : movementErrors[key] ? <p className="text-xs text-amber-300">{movementErrors[key]}</p>
+                        : !movementCache[key] ? <p className="text-xs text-slate-500">Nessuno storico disponibile per questo esito.</p>
+                        : <div className="grid grid-cols-2 gap-2 text-xs"><div><span className="block text-slate-500">Prima</span><strong>{movementCache[key]!.opening_odds.toFixed(2)}</strong></div><div><span className="block text-slate-500">Ultima</span><strong>{movementCache[key]!.latest_odds.toFixed(2)}</strong></div><div><span className="block text-slate-500">Variazione</span><strong>{movementCache[key]!.change_percent == null ? 'n/d' : movementCache[key]!.change_percent!.toFixed(2) + '%'}</strong></div><div><span className="block text-slate-500">Osservazioni</span><strong>{movementCache[key]!.observations}</strong></div></div>}
+                    </div>}
+                  </div>;
+                })}
+              </div>
+            </div>)}
           </div>
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-3 text-[11px] text-slate-500"><span>Ultima lettura aggregatore: {fmtTime(item.last_update)} · età: {Math.max(0, Math.round(Number(item.age_seconds || 0) + boardAgeSeconds))}s</span><span className="font-semibold text-amber-300">OSSERVAZIONE · non è un consiglio</span></div>
-          <div className="mt-3">
-            <button type="button" onClick={() => void toggleMovement(item)} disabled={movementLoading !== null && movementLoading !== movementKey(item)} className="rounded-lg border border-slate-700 px-3 py-2 text-xs font-semibold text-cyan-300 hover:border-cyan-700 disabled:opacity-40">
-              {expandedMovement === movementKey(item) ? 'Nascondi andamento' : 'Mostra andamento quota'}
-            </button>
-            {expandedMovement === movementKey(item) && <div className="mt-3 rounded-xl border border-slate-800 bg-slate-900/70 p-3">
-              {movementLoading === movementKey(item) ? <p className="text-xs text-slate-400">Caricamento storico osservazioni…</p>
-                : movementErrors[movementKey(item)] ? <p className="text-xs text-amber-300">{movementErrors[movementKey(item)]}</p>
-                : !movementCache[movementKey(item)] ? <p className="text-xs text-slate-400">Nessuno storico disponibile per questo esito.</p>
-                : <div className="grid gap-3 sm:grid-cols-4">
-                  <div><p className="text-[10px] uppercase text-slate-500">Prima osservazione</p><p className="mt-1 text-sm font-semibold text-white">{movementCache[movementKey(item)]!.opening_odds.toFixed(2)}</p></div>
-                  <div><p className="text-[10px] uppercase text-slate-500">Ultima osservazione</p><p className="mt-1 text-sm font-semibold text-white">{movementCache[movementKey(item)]!.latest_odds.toFixed(2)}</p></div>
-                  <div><p className="text-[10px] uppercase text-slate-500">Variazione registrata</p><p className="mt-1 text-sm font-semibold text-white">{movementCache[movementKey(item)]!.change_percent == null ? 'Storico insufficiente' : `${movementCache[movementKey(item)]!.change_percent!.toFixed(2)}%`}</p></div>
-                  <div><p className="text-[10px] uppercase text-slate-500">Osservazioni</p><p className="mt-1 text-sm font-semibold text-white">{movementCache[movementKey(item)]!.observations}</p><p className="text-[10px] text-slate-500">{movementCache[movementKey(item)]!.last_seen_at ? fmtTime(movementCache[movementKey(item)]!.last_seen_at!) : ''}</p></div>
-                </div>}
-              {movementCache[movementKey(item)] && <>{movementCache[movementKey(item)]!.latest_is_stale && <p className="mt-2 text-xs text-amber-300">L’ultima osservazione archiviata è attualmente obsoleta.</p>}<p className="mt-3 text-[10px] leading-4 text-slate-500">La prima osservazione archiviata non coincide necessariamente con l'apertura ufficiale del mercato. La variazione descrive soltanto i prezzi effettivamente salvati, non anticipa i movimenti futuri.</p></>}
-            </div>}
-          </div>
-        </article>)}
-        {!rows.length && <div className="empty-state"><p className="text-base font-semibold text-slate-300">{board?.feed_complete_for_italy === false ? 'Feed italiano incompleto: quote escluse' : board?.items?.length ? 'Nessuna quota corrisponde ai filtri' : 'Nessuna quota Sisal recente disponibile'}</p><p className="mt-2">{board?.feed_complete_for_italy === false ? 'Attendi una risposta completa del provider: le osservazioni parziali non vengono archiviate né utilizzate nei confronti.' : board?.items?.length ? 'Prova ad ampliare l’intervallo di quote, cambiare competizione o rimuovere il filtro sui mercati completi.' : 'Sincronizza il feed. Se non arrivano prezzi freschi e con il flag Italia, il sistema non inventa alternative.'}</p></div>}
-      </div>
+        </article>;
+      })}
     </section>
-    <section className="grid gap-4 lg:grid-cols-2">
-      <div className="panel"><h2 className="section-title">Controllo qualità del feed</h2><p className="mt-3 text-sm text-slate-400">{rejectedRecords} record esclusi per identità incompleta, prezzo derivato, bookmaker fuori perimetro, campionato non incluso, flag Italia assente o quota scaduta. Nessun record escluso viene promosso come opportunità.</p><p className="mt-2 text-xs text-slate-500">Perimetro attuale: Sisal e i cinque principali campionati. Il confronto con altri operatori resta disattivato finché non viene autorizzato e configurato un provider aggiuntivo.</p></div><div className="panel"><h2 className="section-title">Perché una quota può non essere confrontabile</h2><ul className="mt-3 space-y-2 text-sm text-slate-400"><li>• Quota assente, sospesa, derivata da un altro bookmaker, non giocabile in Italia o più vecchia di 15 minuti.</li><li>• Manca almeno un esito necessario al calcolo no-vig.</li><li>• Esiti duplicati o non riconosciuti: il mercato viene escluso dal calcolo.</li><li>• Evento, bookmaker, mercato o linea non coincidono.</li><li>• Probabilità del modello non calibrata o dati statistici insufficienti.</li></ul></div>
-      <div className="panel"><h2 className="section-title">Storico e rendimento</h2><p className="mt-3 text-sm leading-6 text-slate-400">Lo storico delle analisi dovrà registrare selezioni prima del calcio d'inizio, con quota, timestamp e stake immutabili. Ogni esito dovrà essere verificato. Al momento non esistono segnali calibrati da registrare: mostrare un ROI ora sarebbe fuorviante.</p><div className="mt-4 grid grid-cols-3 gap-2">{[['Vinte','—'],['Perse','—'],['ROI','—']].map(([label,value])=><div key={label} className="rounded-xl bg-slate-950 p-3"><p className="text-xs text-slate-500">{label}</p><p className="mt-1 text-lg font-semibold text-slate-300">{value}</p></div>)}</div></div>
-    </section>
-    <p className="text-xs leading-5 text-slate-600">Fonte quote: aggregatore esterno con filtro esplicito Sisal e paese Italia. L'età indica quando l'aggregatore ha letto il prezzo, non un timestamp nativo Sisal né la garanzia che la quota sia ancora eseguibile. Se il flag Italia manca, il record viene escluso. La licenza Free è per analisi personale interna: non redistribuire prezzi o segnali a terzi. Le scommesse comportano rischio di perdita.</p>
+    <details className="text-xs text-slate-500"><summary className="cursor-pointer">Provenienza e limiti del feed</summary><p className="mt-2 leading-5">{board?.license_notice || 'Le quote provengono da un aggregatore esterno con filtro bookmaker Sisal e paese Italia. L’orario di lettura non è un timestamp nativo Sisal e non garantisce che il prezzo sia ancora eseguibile.'} Le probabilità no-vig sono normalizzazioni matematiche dei prezzi osservati, non stime indipendenti. Nessuna giocata viene promossa: il modello non è ancora validato.</p></details>
   </div>;
 };
 export default TodaysBestBets;
