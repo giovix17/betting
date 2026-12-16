@@ -154,3 +154,13 @@ export const getTopFiveModelCalibration = () => isDemoMode
 export const getArchivedSisalEvents = (league?: string, limit = 100) => isDemoMode
   ? demoResponse({ items: [], count: 0, events_available: 0, provider_calls: 0, warning: 'La preview non contiene eventi reali archiviati.' })
   : api.get('/odds/archive-events', { params: { league: league || undefined, limit } });
+
+
+// Evidence-first intelligence center. Mutations are explicit and append-only.
+export const matchFixtureEvidence = (payload: any) => isDemoMode ? demoUnavailable() : api.post('/intelligence/fixtures/match', payload);
+export const getPredictionArchive = (competition?: string, limit = 100) => isDemoMode ? demoResponse({ items: [], count: 0, immutable: true }) : api.get('/intelligence/predictions/archive', { params: { competition, limit } });
+export const archivePredictionSnapshot = (payload: any) => isDemoMode ? demoUnavailable() : api.post('/intelligence/predictions/archive', payload);
+export const recordPredictionOutcome = (predictionId: number, payload: any) => isDemoMode ? demoUnavailable() : api.post(`/intelligence/predictions/archive/${predictionId}/outcome`, payload);
+export const getDataQualityOverview = () => isDemoMode ? demoResponse({ overall_status: 'NO_DATA', dimensions: [], counts: { fixtures: 0, historical_results: 0, odds_snapshots: 0 }, unknowns: ['demo_mode'] }) : api.get('/intelligence/quality/overview');
+export const getValidationComparisons = (competition?: string, limit = 100) => isDemoMode ? demoResponse({ items: [], count: 0 }) : api.get('/intelligence/validation/comparisons', { params: { competition, limit } });
+export const getPerformanceOverview = () => isDemoMode ? demoResponse({ bets: {}, clv: { status: 'unavailable' }, prediction_quality: { status: 'unavailable' } }) : api.get('/intelligence/performance/overview');
