@@ -147,15 +147,23 @@ class SisalOddsFeed:
         )
         response.raise_for_status()
         payload = response.json()
+        if not isinstance(payload, dict):
+            raise ValueError("Malformed odds response: top-level JSON object required")
+        odds_rows = payload.get("odds", [])
+        if not isinstance(odds_rows, list):
+            raise ValueError("Malformed odds response: odds must be a list")
         if payload.get("mock") is True or response.headers.get("X-Odss-Mock") == "1":
             raise ValueError("Synthetic odds response rejected by the live adapter")
 
         served_state = str(payload.get("state") or "").strip().lower()
         if served_state and served_state != "prematch":
             raise ValueError(f"Unexpected odds feed state: {served_state}; prematch required")
+        raw_partial_sources = payload.get("partial_sources") or []
+        if not isinstance(raw_partial_sources, list):
+            raise ValueError("Malformed odds response: partial_sources must be a list")
         partial_sources = [
             str(value).strip().lower()
-            for value in (payload.get("partial_sources") or [])
+            for value in raw_partial_sources
             if str(value).strip()
         ]
         feed_complete_for_italy = not any(value != "foreign" for value in partial_sources)
@@ -173,7 +181,9 @@ class SisalOddsFeed:
         deduplicated = {}
         requested_books = {value.strip().lower() for value in self.bookmakers.split(",") if value.strip()}
 
-        for row in payload.get("odds", []):
+        for row in odds_rows:
+            if not isinstance(row, dict):
+                continue
             kickoff = _provider_timestamp(row.get("commence_time"))
             if (
                 not row.get("event_id")
@@ -183,7 +193,12 @@ class SisalOddsFeed:
                 or str(row.get("state") or "prematch").strip().lower() != "prematch"
             ):
                 continue
-            for book in row.get("bookmakers", []):
+            bookmaker_rows = row.get("bookmakers", [])
+            if not isinstance(bookmaker_rows, list):
+                continue
+            for book in bookmaker_rows:
+                if not isinstance(book, dict):
+                    continue
                 book_key = str(book.get("key", "")).strip().lower()
                 if book_key not in requested_books:
                     continue
@@ -210,20 +225,18 @@ class SisalOddsFeed:
                 suspended_labels = {str(value).strip().upper() for value in suspended_raw}
                 last_update = book.get("last_update")
                 age_seconds = None
-                if last_update:
-                    try:
-                        updated = datetime.fromisoformat(last_update.replace("Z", "+00:00"))
-                        if updated.tzinfo is None:
-                            updated = updated.replace(tzinfo=timezone.utc)
-                        age = (datetime.now(timezone.utc) - updated.astimezone(timezone.utc)).total_seconds()
-                        # A future provider timestamp is not evidence of freshness.
-                        if age >= 0:
-                            age_seconds = age
-                    except (TypeError, ValueError):
-                        age_seconds = None
+                updated = _provider_timestamp(last_update)
+                if updated is not None:
+                    age = (datetime.now(timezone.utc) - updated).total_seconds()
+                    # A future provider timestamp is not evidence of freshness.
+                    if age >= 0:
+                        age_seconds = age
                 is_stale = age_seconds is None or age_seconds > 900
                 canonical_market = _canonical_market(row.get("market"))
-                for outcome, raw_price in (book.get("outcomes") or {}).items():
+                outcomes = book.get("outcomes") or {}
+                if not isinstance(outcomes, dict):
+                    continue
+                for outcome, raw_price in outcomes.items():
                     try:
                         price = float(raw_price)
                     except (TypeError, ValueError):
