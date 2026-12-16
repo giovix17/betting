@@ -8,11 +8,11 @@ type NavItem = { to: string; label: string; icon: string; description?: string }
 const coreNav: NavItem[] = [
   { to: '/', label: 'Panoramica', icon: '⌂' },
   { to: '/matches', label: 'Partite', icon: '◉', description: 'Calendario e ricerca' },
+  { to: '/dossier', label: 'Analisi', icon: '◫', description: 'Dossier prepartita' },
   { to: '/quotes', label: 'Mercati', icon: '↗', description: 'Prezzi osservati e storico' },
   { to: '/bet-ledger', label: 'Registro', icon: '▤', description: 'Le tue giocate' },
 ];
 const researchNav: NavItem[] = [
-  { to: '/dossier', label: 'Dossier partita', icon: '◫' },
   { to: '/historical', label: 'Modelli e validazione', icon: '⌁' },
   { to: '/intelligence', label: 'Qualità dei dati', icon: '◇' },
   { to: '/tickets', label: 'Calcolatore', icon: '＋' },
@@ -51,10 +51,12 @@ export default function Layout({ children, onLogout }: LayoutProps) {
       <nav className="space-y-1" aria-label="Navigazione principale">
         {coreNav.map(item => <NavItemLink key={item.to} item={item} pathname={location.pathname} />)}
       </nav>
-      <div className="workspace-section-label workspace-section-label-spaced">Research tools</div>
-      <nav className="space-y-1" aria-label="Strumenti di ricerca">
-        {researchNav.map(item => <NavItemLink key={item.to} item={item} pathname={location.pathname} compact />)}
-      </nav>
+      <details className="workspace-research-menu" open={researchNav.some(item => isActive(item.to, location.pathname))}>
+        <summary>Approfondimenti e strumenti <span>⌄</span></summary>
+        <nav className="space-y-1 pt-2" aria-label="Strumenti di ricerca">
+          {researchNav.map(item => <NavItemLink key={item.to} item={item} pathname={location.pathname} compact />)}
+        </nav>
+      </details>
       <div className="workspace-sidebar-bottom">
         <span className={'workspace-status-dot ' + (isDemoMode ? 'workspace-status-demo' : '')} />
         <div className="min-w-0"><strong>{isDemoMode ? 'Ambiente demo' : 'Workspace privato'}</strong><p>Le evidenze prima delle conclusioni.</p></div>
