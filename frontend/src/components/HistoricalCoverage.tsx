@@ -119,6 +119,7 @@ const HistoricalCoverage = () => {
             </article>
           ))}
         </div>
+      {auditError && !audit && <p className="rounded-lg border border-rose-900 bg-rose-950/30 p-3 text-xs text-rose-300">{auditError}</p>}
       {audit && <div className="rounded-lg border border-slate-700 bg-slate-950/60 p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div><h3 className="font-semibold text-white">Audit qualità archivio</h3><p className="mt-1 text-xs text-slate-500">{audit.records_audited.toLocaleString('it-IT')} record controllati · solo diagnostica, nessuna correzione automatica</p></div>
