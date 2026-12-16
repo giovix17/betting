@@ -1,6 +1,6 @@
 import React, { FormEvent, useCallback, useEffect, useState } from 'react';
 import {
-  matchFixtureEvidence, getPredictionArchive, archivePredictionSnapshot,
+  matchFixtureEvidence, getPredictionArchive, archivePredictionSnapshot, archiveResearchEvaluation,
   recordPredictionOutcome, getDataQualityOverview, getValidationComparisons,
   getPerformanceOverview,
 } from '../services/api';
@@ -40,7 +40,7 @@ const IntelligenceCenter = () => {
   const [provenance, setProvenance] = useState('');
   const [inputHash, setInputHash] = useState('');
   const [saving, setSaving] = useState(false);
-  const [outcomeSource, setOutcomeSource] = useState('football-data.org');
+  const [sourceMatchId, setSourceMatchId] = useState('');\n  const [archivingEvaluation, setArchivingEvaluation] = useState(false);\n  const [outcomeSource, setOutcomeSource] = useState('football-data.org');
   const [outcomeReference, setOutcomeReference] = useState('');
 
   const refresh = useCallback(async () => {
@@ -98,6 +98,18 @@ const IntelligenceCenter = () => {
     finally { setSaving(false); }
   };
 
+  const archiveLatestEvaluation = async () => {
+    const id = Number(sourceMatchId);
+    if (!Number.isInteger(id) || id <= 0) { setError('Inserisci un ID fixture valido.'); return; }
+    setArchivingEvaluation(true); setError(''); setNotice('');
+    try {
+      const result = await archiveResearchEvaluation(id);
+      setNotice(result.data?.created ? 'Valutazione reale del modello archiviata con provenienza.' : 'La stessa valutazione era già presente: nessun duplicato creato.');
+      await refresh();
+    } catch (err: any) { setError(err?.response?.data?.detail?.message || err?.response?.data?.detail || 'Valutazione del modello non archiviabile.'); }
+    finally { setArchivingEvaluation(false); }
+  };
+
   const settlePrediction = async (id: number, actual: string) => {
     if (!outcomeReference.trim()) { setError('Inserisci prima il riferimento verificabile della fonte del risultato.'); return; }
     setError(''); setNotice('');
@@ -147,7 +159,13 @@ const IntelligenceCenter = () => {
 
     <section className="panel space-y-4">
       <div><h2 className="section-title">3. Prediction Archive</h2><p className="mt-1 text-xs text-slate-500">Snapshot append-only con versione del modello, hash degli input e provenienza. Per l'archiviazione manuale, inserisci esclusivamente probabilità effettivamente prodotte dal modello.</p></div>
-      <form onSubmit={savePrediction} className="grid gap-3 md:grid-cols-3">
+      <div className="rounded-lg border border-cyan-900/60 bg-cyan-950/10 p-3">
+        <p className="text-sm font-semibold text-slate-100">Acquisizione diretta dal modello</p>
+        <p className="mt-1 text-xs text-slate-500">Inserisci l'ID della fixture salvata: il backend richiama la valutazione Dixon-Coles effettiva, acquisisce probabilità, run del modello, hash del modello e provenienza fixture. Non devi ricopiare le probabilità.</p>
+        <div className="mt-3 flex flex-wrap gap-2"><input type="number" min="1" className="field-input max-w-48" value={sourceMatchId} onChange={e=>setSourceMatchId(e.target.value)} placeholder="ID fixture"/><button type="button" className="btn-secondary" disabled={archivingEvaluation || !sourceMatchId} onClick={()=>void archiveLatestEvaluation()}>{archivingEvaluation ? 'Acquisizione…' : 'Archivia valutazione reale'}</button></div>
+      </div>
+      <details className="rounded-lg border border-slate-800 p-3"><summary className="cursor-pointer text-xs font-semibold text-slate-300">Archivia uno snapshot manuale (solo se hai già una previsione documentata)</summary>
+      <form onSubmit={savePrediction} className="mt-3 grid gap-3 md:grid-cols-3">
         <label className="field-label">ID evento<input required className="field-input" value={eventId} onChange={e=>setEventId(e.target.value)} placeholder="provider-event-id"/></label>
         <label className="field-label">Squadra casa<input required className="field-input" value={archiveHome} onChange={e=>setArchiveHome(e.target.value)}/></label>
         <label className="field-label">Squadra trasferta<input required className="field-input" value={archiveAway} onChange={e=>setArchiveAway(e.target.value)}/></label>
