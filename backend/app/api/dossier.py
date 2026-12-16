@@ -314,7 +314,7 @@ def _fallback_dossier(match: Match, reason: str) -> dict:
 def get_pre_match_dossier(match_id: int, db: Session = Depends(get_db)):
     """Build a transparent dossier from football-data.org plus PitchAPI enrichment.
 
-    API-Football has been retired. The primary feed is football-data.org;
+    football-data.org is the primary standings/results feed;
     PitchAPI enriches only the fields it actually returns for this fixture.
     """
     match = db.query(Match).filter(Match.id == match_id).first()
