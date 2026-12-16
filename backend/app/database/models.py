@@ -246,3 +246,36 @@ class ProviderMonthlyUsage(Base):
     provider = Column(String(80), nullable=False, index=True)
     usage_month = Column(String(7), nullable=False, index=True)
     calls = Column(Integer, nullable=False, default=0)
+
+
+class PredictionArchive(Base):
+    """Append-only snapshot of a model prediction and the exact evidence used."""
+    __tablename__ = "prediction_archive"
+    __table_args__ = (UniqueConstraint("fingerprint", name="uq_prediction_archive_fingerprint"),)
+    id = Column(Integer, primary_key=True)
+    fingerprint = Column(String(64), nullable=False, index=True)
+    event_id = Column(String(160), nullable=False, index=True)
+    competition = Column(String(8), nullable=False, index=True)
+    home_team = Column(String(120), nullable=False)
+    away_team = Column(String(120), nullable=False)
+    kickoff = Column(DateTime, nullable=True, index=True)
+    market = Column(String(40), nullable=False)
+    probabilities_json = Column(Text, nullable=False)
+    model_name = Column(String(80), nullable=False)
+    model_version = Column(String(80), nullable=False)
+    model_run_id = Column(Integer, ForeignKey("historical_model_runs.id"), nullable=True, index=True)
+    data_provenance_json = Column(Text, nullable=False)
+    input_hash = Column(String(64), nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+
+class PredictionOutcome(Base):
+    """Append-only observed outcome linked to an archived prediction."""
+    __tablename__ = "prediction_outcomes"
+    __table_args__ = (UniqueConstraint("prediction_id", name="uq_prediction_outcome_prediction"),)
+    id = Column(Integer, primary_key=True)
+    prediction_id = Column(Integer, ForeignKey("prediction_archive.id"), nullable=False, index=True)
+    actual_outcome = Column(String(16), nullable=False)
+    source = Column(String(160), nullable=False)
+    source_reference = Column(String(500), nullable=False)
+    observed_at = Column(DateTime, default=datetime.utcnow, nullable=False)
