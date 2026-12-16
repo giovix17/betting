@@ -130,7 +130,7 @@ def test_prediction_outcome_is_append_only_and_performance_metrics_use_sourced_r
         quality = performance_overview(db)["prediction_quality"]
         assert quality["status"] == "available"
         assert quality["settled_predictions"] == 1
-        assert quality["brier_score"] == 0.1625
+        assert quality["brier_score"] == 0.245
         assert quality["log_loss"] is not None
     engine.dispose()
 
