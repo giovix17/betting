@@ -541,7 +541,7 @@ def get_data_status(db: Session = Depends(get_db)):
                 "competitions_requested": [v.strip() for v in settings.FOOTBALL_DATA_COMPETITIONS.split(",") if v.strip()],
             },
             "pre_match_dossier": {
-                "provider": "football-data.org v4 + PitchAPI",
+                "provider": "football-data.org v4",
                 "status": match_provider,
                 "credential_configured": bool(settings.FOOTBALL_DATA_API_KEY),
                 "last_preflight": (last_probe or {}).get("fixtures_and_results"),
@@ -555,7 +555,7 @@ def get_data_status(db: Session = Depends(get_db)):
                 "provider": "PitchAPI · free tier",
                 "status": pitchapi_provider,
                 "credential_configured": bool(settings.PITCHAPI_API_KEY),
-                "coverage": "Formazioni previste/confermate, xG da tiri e risultati della competizione quando coperti; non fornisce quote né un feed infortuni verificato.",
+                "coverage": "Non utilizzato nella pipeline betting: integrazione bloccata in attesa di autorizzazione scritta specifica.",
                 "quota_policy": {
                     "application_daily_call_budget": 3000,
                     "calls_reserved_per_dossier": 15,
