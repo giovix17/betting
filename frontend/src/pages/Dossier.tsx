@@ -376,6 +376,7 @@ const Dossier = () => {
         {elapsedSeconds >= 35 && <p className="rounded-lg border border-amber-900/60 bg-amber-950/20 p-3 text-sm text-amber-200">Il recupero sta richiedendo più tempo del normale. Puoi attendere ancora: se il server supera il timeout, mostreremo un messaggio e potrai riprovare.</p>}
       </section>}
     {data && <div className="space-y-4">
+      <nav className="dossier-section-nav" aria-label="Sezioni del dossier"><a href="#dossier-summary">Sintesi</a><a href="#dossier-coverage">Copertura</a><a href="#dossier-analysis">Analisi</a><a href="#dossier-form">Forma</a><a href="#dossier-lineups">Formazioni</a><a href="#dossier-standings">Classifica</a><a href="#dossier-sources">Fonti</a></nav>
       {data.fallback?.active && <section className="panel border-amber-900/50 bg-amber-950/15 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2"><strong className="text-amber-200">Fonte primaria non disponibile · dossier combinato</strong><span className="text-xs text-amber-300">Base: {data.fallback.provider ?? "football-data.org"}</span></div>
         <p className="text-sm text-slate-300">Base informativa dal fallback gratuito: {selected?.home_team ?? "Casa"} ({fallbackHomeResults} risultati) · {selected?.away_team ?? "Trasferta"} ({fallbackAwayResults} risultati). {data.pitchapi?.active ? "PitchAPI integra statistiche stagionali, forma, precedenti, formazioni e xG quando coperti." : "L’arricchimento PitchAPI non è disponibile per questa richiesta."} Le informazioni mancanti non vengono stimate.</p>
@@ -385,7 +386,7 @@ const Dossier = () => {
         <strong className="text-sm text-amber-200">Dati PitchAPI · uso descrittivo</strong>
         <p className="mt-1 text-xs leading-5 text-amber-100/80">I termini PitchAPI consentono un ampio uso degli output API, anche commerciale e con redistribuzione, ma non concedono diritti esclusivi sui dati di terze parti. Qui formazioni, risultati e xG sono mostrati come contesto descrittivo e non alimentano lo scanner. Verifica i diritti applicabili sui dati delle competizioni prima di distribuirli pubblicamente o commercialmente.</p>
       </section>}
-      <section className="panel space-y-3">
+      <section id="dossier-summary" className="panel space-y-3">
         <div><h2 className="section-title">Riepilogo rapido</h2><p className="mt-1 text-xs leading-5 text-slate-500">Prima di leggere i dettagli: la disponibilità delle informazioni non equivale a una previsione. Dati assenti non significano assenza di problemi o rosa completa.</p></div>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <div className="panel"><div className="text-xs text-slate-500">Competizione</div><div className="mt-2 font-semibold text-white">{data.fixture?.league ?? 'n/d'}</div><div className="text-xs text-slate-500">Stagione {data.fixture?.season ?? 'n/d'}</div></div>
@@ -394,7 +395,7 @@ const Dossier = () => {
         <div className="panel"><div className="text-xs text-slate-500">Formazioni pubblicate</div><div className="mt-2 text-2xl font-bold text-white">{data.lineups?.status === 'available' ? 'Confermate' : data.lineups?.status === 'predicted' ? 'Previste' : data.lineups?.status === 'mixed' ? 'Miste' : data.lineups?.status === 'partial' ? 'Parziale' : 'Non disponibili'}</div><div className="text-xs text-slate-500">Non sono probabili formazioni</div></div>
       </div></section>
 
-      <section className="panel space-y-4">
+      <section id="dossier-coverage" className="panel space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div><p className="eyebrow">Qualità informativa</p><h2 className="section-title mt-1">Copertura del dossier</h2><p className="mt-1 text-xs text-slate-500">Misura quanti blocchi informativi sono stati restituiti dal provider, non la probabilità che un esito si verifichi.</p></div>
           <div className="text-right"><div className="text-2xl font-bold tabular-nums text-white">{coverageCount}/{coverageItems.length}</div><div className="text-xs text-slate-500">sezioni con dati reali</div></div>
@@ -407,7 +408,7 @@ const Dossier = () => {
         <p className="text-[11px] text-slate-500">Fonte principale: {data.source ?? 'n/d'} · {data.cache_hit ? 'cache' : 'live'} · {dateTime(data.fetched_at)}{data.pitchapi?.active ? ` · Arricchimento PitchAPI: ${dateTime(data.pitchapi.fetched_at)}` : ''}.</p>
       </section>
 
-      <section className="panel space-y-4">
+      <section id="dossier-analysis" className="panel space-y-4">
         <h2 className="section-title">Approfondimenti</h2>
       {(data.recent_form?.home?.matches?.length || data.recent_form?.away?.matches?.length) ? <details className="panel">
         <summary className="cursor-pointer font-semibold text-white">Distribuzione dei gol nelle gare recenti</summary>
@@ -429,7 +430,7 @@ const Dossier = () => {
         <div className="mt-4 grid gap-3 lg:grid-cols-2"><StatGrid title={selected?.home_team ?? 'Casa'} data={data.team_statistics?.home}/><StatGrid title={selected?.away_team ?? 'Trasferta'} data={data.team_statistics?.away}/></div>
       </details>}
 
-      <section className="panel space-y-4">
+      <section id="dossier-form" className="panel space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="eyebrow">Rendimento recente</p><h2 className="section-title mt-1">{data.fallback?.active ? 'Forma recente ricostruita dai risultati conclusi' : 'Confronto forma ultime 5 e 10 partite'}</h2></div><span className="text-xs text-slate-500">Sinistra → destra: meno recente → più recente · {data.recent_form_source ?? (data.fallback?.active ? 'Risultati conclusi della stessa competizione' : 'Solo gare concluse · API-Football')}</span></div>
         <div className="grid gap-3 lg:grid-cols-2">
           {([['home', selected?.home_team ?? 'Casa'], ['away', selected?.away_team ?? 'Trasferta']] as [string,string][]).map(([side,teamName]) => {
@@ -458,7 +459,7 @@ const Dossier = () => {
         <p className="text-[11px] leading-5 text-slate-500">Le percentuali Over e Goal sono frequenze osservate nelle partite concluse disponibili, non probabilità previsionali. Se il campione è inferiore a 5 o 10 gare, il numero effettivo è indicato nella scheda.</p>
       </section>
 
-      {data.coverage?.standings && <details className="panel">
+      {data.coverage?.standings && <details id="dossier-standings" className="panel">
         <summary className="cursor-pointer list-none font-semibold text-white">Classifica</summary>
         <div className="mt-4"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="section-title">{data.standings_methodology ? 'Classifica ricostruita' : 'Classifica del campionato'}</h2><span className="text-xs text-slate-500">Stagione {data.fixture?.season ?? 'n/d'} · {data.standings_source ?? data.source ?? 'n/d'}</span></div>{data.standings_methodology && <p className="mt-2 text-xs text-amber-300">{data.standings_methodology}</p>}{(data.standings ?? []).length ? <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[720px] text-xs"><thead className="border-b border-slate-700 text-slate-500"><tr><th className="px-2 py-2 text-left">#</th><th className="px-2 py-2 text-left">Squadra</th><th className="px-2 py-2">PG</th><th className="px-2 py-2">V</th><th className="px-2 py-2">N</th><th className="px-2 py-2">P</th><th className="px-2 py-2">GF-GS</th><th className="px-2 py-2">DR</th><th className="px-2 py-2">PT</th><th className="px-2 py-2">Forma</th></tr></thead><tbody>{data.standings!.map((row:any,index:number) => <tr key={row.rank ?? index} className={row.team === selected?.home_team || row.team === selected?.away_team ? 'border-b border-slate-800 bg-cyan-950/30' : 'border-b border-slate-800/70'}><td className="px-2 py-2 text-slate-500">{row.rank ?? '—'}</td><td className="px-2 py-2 font-medium text-slate-200">{row.team ?? '—'}</td><td className="px-2 py-2 text-center">{row.played ?? '—'}</td><td className="px-2 py-2 text-center">{row.won ?? '—'}</td><td className="px-2 py-2 text-center">{row.drawn ?? '—'}</td><td className="px-2 py-2 text-center">{row.lost ?? '—'}</td><td className="px-2 py-2 text-center">{row.goals_for ?? '—'}-{row.goals_against ?? '—'}</td><td className="px-2 py-2 text-center">{row.goal_difference ?? '—'}</td><td className="px-2 py-2 text-center font-bold text-white">{row.points ?? '—'}</td><td className="px-2 py-2 font-mono text-cyan-300">{row.form ?? 'n/d'}</td></tr>)}</tbody></table></div> : <p className="mt-2 text-sm text-slate-500">Classifica non restituita per questa competizione o stagione.</p>}</div>
       </details>}
@@ -468,7 +469,7 @@ const Dossier = () => {
         <div className="mt-4"><h2 className="section-title">Indisponibili e giocatori in dubbio</h2>{(data.injuries?.items ?? []).length ? <div className="mt-3 space-y-2">{data.injuries!.items!.map((item:any,index:number) => <div key={index} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 p-3"><div><div className="font-medium text-slate-200">{item.player ?? 'Giocatore n/d'}</div><div className="text-xs text-slate-500">{item.team ?? 'Squadra n/d'} · {item.reason ?? 'Motivazione non specificata'}</div></div><span className="text-xs text-amber-300">{item.status === 'questionable' ? 'In dubbio' : 'Indisponibile'}</span></div>)}</div> : <p className="mt-2 text-sm text-slate-500">{data.injuries?.note ?? 'Il provider non ha restituito segnalazioni verificabili. Non equivale a conferma che entrambe le rose siano al completo.'}</p>}</div>
       </details>}
 
-      {data.coverage?.lineups && <details className="panel">
+      {data.coverage?.lineups && <details id="dossier-lineups" className="panel">
         <summary className="cursor-pointer list-none font-semibold text-white">Formazioni e moduli</summary>
         <div className="mt-4"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="section-title">Formazioni e moduli</h2><span className="text-xs text-slate-500">{data.lineups?.status === 'available' ? 'Ufficiali per entrambe' : data.lineups?.status === 'predicted' ? 'Previste · da confermare' : data.lineups?.status === 'mixed' ? 'Stato misto' : data.lineups?.status === 'partial' ? 'Parziali' : 'Non disponibili'}</span></div><p className="mt-2 text-xs text-slate-500">{data.lineups?.note}</p><div className="mt-3 grid gap-3 lg:grid-cols-2">{(['home','away'] as const).map(side=><FormationBoard key={side} team={data.lineups?.teams?.[side]}/>)}</div></div>
       </details>}
@@ -478,7 +479,7 @@ const Dossier = () => {
         <div className="mt-4"><h2 className="section-title">Precedenti diretti</h2><p className="mt-1 text-xs text-slate-500">{data.head_to_head_scope ?? ""}</p>{(data.head_to_head ?? []).length ? <div className="mt-3 overflow-x-auto"><table className="w-full text-sm"><thead className="text-xs text-slate-500"><tr><th className="py-2 text-left">Data</th><th className="py-2 text-left">Partita</th><th className="py-2 text-right">Risultato</th></tr></thead><tbody>{data.head_to_head!.map((item:any,index:number) => <tr key={index} className="border-t border-slate-800"><td className="py-2 text-slate-400">{item.date ? new Date(item.date).toLocaleDateString('it-IT') : '—'}</td><td className="py-2 text-slate-200">{item.home} – {item.away}</td><td className="py-2 text-right font-semibold text-white">{item.home_goals ?? '—'} – {item.away_goals ?? '—'}</td></tr>)}</tbody></table></div> : <p className="mt-2 text-sm text-slate-500">Precedenti non restituiti per questa partita.</p>}</div>
       </details>}
 
-      <details className="panel">
+      <details id="dossier-sources" className="panel">
         <summary className="cursor-pointer list-none font-semibold text-white">Dettagli sulle fonti</summary>
         <div className="mt-4"><h2 className="section-title">Note sulla fonte</h2><p className="mt-2 text-xs leading-5 text-slate-400">{data.notice}</p><p className="mt-2 text-xs text-slate-500">La copertura varia in base alla competizione e alla partita. I dati sono descrittivi e non costituiscono pronostici, indicazioni di puntata o garanzie di accuratezza.</p></div>
       </details>
