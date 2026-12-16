@@ -5,7 +5,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.database.models import (
-    Base, Match, HistoricalMatch, HistoricalBacktestRun, OddsSnapshot,
+    Base, Match, HistoricalMatch, HistoricalBacktestRun, HistoricalModelRun, OddsSnapshot,
 )
 from app.api.intelligence_center import (
     FixtureMatchRequest, PredictionArchiveCreate, PredictionOutcomeCreate,
@@ -161,4 +161,45 @@ def test_walk_forward_comparison_preserves_missing_metrics_as_null():
         assert result["items"][0]["metrics"]["log_loss"] == 1.02
         assert result["items"][0]["metrics"]["brier_skill_vs_uniform"] is None
         assert result["items"][0]["folds_completed"] == 3
+    engine.dispose()
+
+
+
+def test_archive_from_research_evaluation_captures_model_and_fixture_provenance(monkeypatch):
+    engine = _db()
+    with Session(engine) as db:
+        kickoff = datetime(2026, 12, 21, 19, 45)
+        model = HistoricalModelRun(
+            competition="SA", season="all", matches_used=700,
+            first_match_date=datetime(2019, 8, 1),
+            last_match_date=datetime(2026, 5, 24),
+            model_json='{"teams": {}}', model_status="research_only_walk_forward_evaluated",
+        )
+        match = Match(
+            id=901, competition="Serie A", season="2026-2027",
+            date=kickoff, kickoff=kickoff, home_team="Inter", away_team="Milan",
+            source="football-data.org", source_updated_at=kickoff-timedelta(hours=1),
+        )
+        db.add_all([model, match])
+        db.commit()
+        db.refresh(model)
+
+        def fake_evaluation(match_id, session):
+            assert match_id == 901
+            return {
+                "status": "RESEARCH_ONLY", "model_run_id": model.id,
+                "probabilities": {"home_win": 0.52, "draw": 0.27, "away_win": 0.21},
+            }
+
+        monkeypatch.setattr("app.api.analysis.research_evaluation", fake_evaluation)
+        from app.api.intelligence_center import archive_from_research_evaluation
+        result = archive_from_research_evaluation(901, db)
+        assert result["created"] is True
+        snapshot = result["prediction"]
+        assert snapshot["model"]["run_id"] == model.id
+        assert snapshot["model"]["version"] == f"historical-run:{model.id}"
+        assert snapshot["probabilities"] == {"AWAY": 0.21, "DRAW": 0.27, "HOME": 0.52}
+        assert any(item.startswith("fixture_source:football-data.org") for item in snapshot["data_provenance"])
+        repeated = archive_from_research_evaluation(901, db)
+        assert repeated["created"] is False
     engine.dispose()
