@@ -1,4 +1,5 @@
 import React, { FormEvent, useCallback, useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { createBetLedgerEntry, getBetLedger, getBetLedgerAnalytics, getArchivedSisalEvents, settleBetLedgerEntry } from '../services/api';
 
 const localDateTime = (date: Date) => {
@@ -13,15 +14,19 @@ const formatArchiveDate = (value?: string) => {
 };
 
 const BetLedger = () => {
-  const [eventId, setEventId] = useState('');
-  const [event, setEvent] = useState('');
-  const [league, setLeague] = useState('Serie A');
-  const [market, setMarket] = useState('1x2');
-  const [selection, setSelection] = useState('HOME');
-  const [odds, setOdds] = useState('');
-  const [line, setLine] = useState('');
+  const [searchParams] = useSearchParams();
+  const allowedMarkets = ['1x2','h2h','match_winner','over_under','totals','btts'];
+  const queryMarket = (searchParams.get('market') || '1x2').toLowerCase();
+  const queryLeague = searchParams.get('league') || 'Serie A';
+  const [eventId, setEventId] = useState(() => searchParams.get('event_id') || '');
+  const [event, setEvent] = useState(() => searchParams.get('event') || '');
+  const [league, setLeague] = useState(() => ['Serie A','Premier League','Bundesliga','La Liga','Ligue 1'].includes(queryLeague) ? queryLeague : 'Serie A');
+  const [market, setMarket] = useState(() => allowedMarkets.includes(queryMarket) ? queryMarket : '1x2');
+  const [selection, setSelection] = useState(() => searchParams.get('selection') || 'HOME');
+  const [odds, setOdds] = useState(() => searchParams.get('odds') || '');
+  const [line, setLine] = useState(() => searchParams.get('line') || '');
   const [stake, setStake] = useState('10');
-  const [kickoff, setKickoff] = useState('');
+  const [kickoff, setKickoff] = useState(() => { const value = searchParams.get('kickoff'); return value && Number.isFinite(new Date(value).getTime()) ? localDateTime(new Date(value)) : ''; });
   const [placedAt, setPlacedAt] = useState(localDateTime(new Date()));
   const [notes, setNotes] = useState('');
   const [items, setItems] = useState<any[]>([]);
@@ -30,7 +35,7 @@ const BetLedger = () => {
   const [busy, setBusy] = useState(false);
   const [loadingLedger, setLoadingLedger] = useState(true);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState(() => searchParams.get('event_id') ? 'Campi precompilati da una quota osservata. Registra soltanto una giocata realmente piazzata e verifica il prezzo effettivo su Sisal.' : '');
   const [partialWarnings, setPartialWarnings] = useState<string[]>([]);
 
   const refresh = useCallback(async () => {
@@ -131,7 +136,7 @@ const BetLedger = () => {
 
     {error && <div role="alert" className="notice-warning">{error}</div>}
     {partialWarnings.length > 0 && <div role="status" className="notice-warning">Alcune sezioni del registro non sono disponibili: {partialWarnings.join('; ')}. Le altre informazioni restano consultabili.</div>}
-    {!archivedEvents.length && <div role="status" className="rounded-xl border border-slate-800 bg-slate-900/50 p-3 text-xs text-slate-400">Archivio quote non disponibile o vuoto. Puoi comunque registrare una giocata reale inserendo manualmente evento e ID nella sezione avanzata.</div>}
+    {!archivedEvents.length && <div role="status" className="rounded-xl border border-slate-800 bg-slate-900/50 p-3 text-xs text-slate-400">Archivio quote vuoto: per popolarlo apri <Link to="/quotes" className="font-semibold text-lime-300">Mercati</Link> e usa “Aggiorna feed live”. Puoi comunque completare i campi manualmente. Le quote aggregate non sono un feed ufficiale Sisal.</div>}
     {notice && <div role="status" className="notice-success">{notice}</div>}
 
     <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { getSisalOddsBoard, getOddsMovement, isDemoMode } from '../services/api';
+import { Link } from 'react-router-dom';
+import { getSisalOddsBoard, getSisalOddsArchiveBoard, getOddsMovement, isDemoMode } from '../services/api';
 
 type Quote = {
   event_id?: string; event?: string; home_team?: string; away_team?: string;
@@ -8,7 +9,7 @@ type Quote = {
   age_seconds?: number | null; is_stale?: boolean; playable_it?: boolean;
   source?: string; fetched_at?: string; bookmaker_country?: string; derived_from?: string | null; suspension_known?: boolean; scope?: string; period?: string;
 };
-type BoardResponse = { items?: Quote[]; returned?: number; fetched_at?: string; generated_at?: string | null; source?: string; mock?: boolean; license_notice?: string; rate_limit_remaining?: string | null; feed_complete_for_italy?: boolean; partial_sources?: string[]; feed_warning?: string };
+type BoardResponse = { items?: Quote[]; returned?: number; fetched_at?: string; generated_at?: string | null; source?: string; mock?: boolean; archive_read?: boolean; provider_calls?: number; license_notice?: string; rate_limit_remaining?: string | null; feed_complete_for_italy?: boolean; partial_sources?: string[]; feed_warning?: string };
 type MarketFilter = 'ALL' | '1X2' | 'TOTALS' | 'BTTS';
 type AnalysisProfile = 'ALL' | 'PRUDENT' | 'BALANCED' | 'INTERESTING' | 'HIGH' | 'EXTREME' | 'AVOID';
 type MarketRow = Quote & { fairProbability: number | null; fairOdds: number | null };
@@ -88,6 +89,31 @@ const fmtTime = (value?: string) => {
     : date.toLocaleString('it-IT', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Rome' });
 };
 const fmtOdds = (value?: number) => typeof value === 'number' && Number.isFinite(value) ? value.toFixed(2) : '—';
+const ledgerRoute = (item: MarketRow) => {
+  const rawMarket = String(item.market || '').toLowerCase();
+  const kind = marketType(rawMarket);
+  const market = kind === '1X2' ? (['1x2','h2h','match_winner'].includes(rawMarket) ? rawMarket : '1x2')
+    : kind === 'TOTALS' ? (['totals','over_under'].includes(rawMarket) ? rawMarket : 'totals')
+    : kind === 'BTTS' ? 'btts' : rawMarket;
+  const params = new URLSearchParams({
+    event_id: String(item.event_id || ''),
+    event: String(item.event || [item.home_team,item.away_team].filter(Boolean).join(' - ')),
+    league: String(item.league || ''),
+    market,
+    selection: String(item.selection || ''),
+    odds: String(item.odds || ''),
+    kickoff: String(item.commence_time || ''),
+    line: item.line == null ? String(selectionLine(item.selection) ?? '') : String(item.line),
+  });
+  return { pathname: '/bet-ledger', search: '?' + params.toString() };
+};
+const calculatorRoute = (item: MarketRow) => {
+  const params = new URLSearchParams({
+    label: String(item.event || [item.home_team,item.away_team].filter(Boolean).join(' - ')) + ' · ' + outcomeLabel(item.selection || ''),
+    odds: String(item.odds || ''),
+  });
+  return { pathname: '/tickets', search: '?' + params.toString() };
+};
 const validTimestamp = (value?: string) => Boolean(value && Number.isFinite(new Date(value).getTime()));
 
 function noVigProbability(group: Quote[], quote: Quote): number | null {
@@ -98,7 +124,8 @@ function noVigProbability(group: Quote[], quote: Quote): number | null {
   if (!required.length || !eventKey(quote) || !quote.bookmaker) return null;
 
   const sameMarket = group.filter(item =>
-    item.suspension_known === true && marketGroupKey(item) === marketGroupKey(quote) &&
+    item.is_stale === false && item.playable_it === true && !item.derived_from &&
+    marketGroupKey(item) === marketGroupKey(quote) &&
     typeof item.odds === 'number' && Number.isFinite(item.odds) && item.odds > 1
   );
   const byOutcome = new Map<string, Quote[]>();
@@ -150,10 +177,26 @@ const TodaysBestBets = () => {
       setError(e?.response?.data?.detail || 'Feed quote non raggiungibile. Nessuna quota viene inventata o recuperata da fonti alternative.');
     } finally { setLoading(false); }
   }, []);
+  const loadArchive = useCallback(async () => {
+    setLoading(true); setError('');
+    try {
+      const response = await getSisalOddsArchiveBoard(undefined, '1x2,ou,btts', 5000);
+      setBoard(response.data as BoardResponse);
+      setLastRefresh('Archivio locale · nessuna chiamata provider');
+    } catch (e: any) {
+      setError(e?.response?.data?.detail || 'Archivio quote non raggiungibile.');
+    } finally { setLoading(false); }
+  }, []);
+  useEffect(() => { void loadArchive(); }, [loadArchive]);
   const boardFetchedAt = board?.fetched_at ? new Date(board.fetched_at).getTime() : Number.NaN;
   const boardAgeRawSeconds = Number.isFinite(boardFetchedAt) ? (clockNow - boardFetchedAt) / 1000 : Number.NaN;
   const boardAgeSeconds = Number.isFinite(boardAgeRawSeconds) ? Math.max(0, boardAgeRawSeconds) : Number.POSITIVE_INFINITY;
   const boardFresh = Number.isFinite(boardAgeRawSeconds) && boardAgeRawSeconds >= -300 && boardAgeRawSeconds <= 900;
+  const quoteAgeNow = (item: Quote) => {
+    const fetched = item.fetched_at && validTimestamp(item.fetched_at) ? new Date(item.fetched_at).getTime() : boardFetchedAt;
+    const elapsed = Number.isFinite(fetched) ? Math.max(0, (clockNow - fetched) / 1000) : 0;
+    return item.age_seconds != null && Number.isFinite(Number(item.age_seconds)) ? Number(item.age_seconds) + elapsed : Number.POSITIVE_INFINITY;
+  };
 
   const rows = useMemo<MarketRow[]>(() => {
     // Strict identity: records without provider event ID or kickoff are excluded.
@@ -163,7 +206,7 @@ const TodaysBestBets = () => {
       isTopFiveLeague(item.league) && item.playable_it === true && item.is_stale === false &&
       Boolean(item.bookmaker_country && ['IT', 'ITALY'].includes(item.bookmaker_country.toUpperCase())) &&
       (!item.scope || item.scope === 'match') && (!item.period || item.period === 'full_time') &&
-      boardFresh && item.age_seconds !== null && item.age_seconds !== undefined && Number.isFinite(Number(item.age_seconds)) && Number(item.age_seconds) >= 0 && Number(item.age_seconds) + boardAgeSeconds <= 900 &&
+      boardFresh && item.age_seconds !== null && item.age_seconds !== undefined && Number.isFinite(Number(item.age_seconds)) && Number(item.age_seconds) >= 0 && quoteAgeNow(item) <= 900 &&
       typeof item.odds === 'number' && Number.isFinite(item.odds) && item.odds > 1
     );
     const grouped = new Map<string, Quote[]>();
@@ -186,7 +229,7 @@ const TodaysBestBets = () => {
     if (minValue !== null && Number.isFinite(minValue)) result = result.filter(item => (item.odds ?? 0) >= minValue);
     if (maxValue !== null && Number.isFinite(maxValue)) result = result.filter(item => (item.odds ?? Infinity) <= maxValue);
     if (completeOnly) result = result.filter(item => item.fairProbability !== null);
-    result.sort((a,b) => sort === 'ODDS' ? (b.odds || 0) - (a.odds || 0) : sort === 'FRESH' ? (a.age_seconds ?? Infinity) - (b.age_seconds ?? Infinity) : new Date(a.commence_time || 0).getTime() - new Date(b.commence_time || 0).getTime());
+    result.sort((a,b) => sort === 'ODDS' ? (b.odds || 0) - (a.odds || 0) : sort === 'FRESH' ? quoteAgeNow(a) - quoteAgeNow(b) : new Date(a.commence_time || 0).getTime() - new Date(b.commence_time || 0).getTime());
     return result;
   }, [board, boardAgeSeconds, boardFresh, filter, search, sort, competition, minOdds, maxOdds, completeOnly, profile]);
   const toggleMovement = async (item: MarketRow) => {
@@ -229,7 +272,7 @@ const TodaysBestBets = () => {
   const invalidRange = (minValue !== null && (!Number.isFinite(minValue) || minValue < 1.01))
     || (maxValue !== null && (!Number.isFinite(maxValue) || maxValue < 1.01))
     || (minValue !== null && maxValue !== null && minValue > maxValue);
-  const rejectedRecords = (board?.items || []).filter(item => board?.feed_complete_for_italy === false || !item.event_id?.trim() || !validTimestamp(item.commence_time) || Date.parse(item.commence_time ?? '') <= clockNow || item.bookmaker?.toLowerCase() !== 'sisal' || Boolean(item.derived_from) || !isTopFiveLeague(item.league) || item.is_stale !== false || item.age_seconds === null || item.age_seconds === undefined || !Number.isFinite(Number(item.age_seconds)) || Number(item.age_seconds) < 0 || Number(item.age_seconds) + boardAgeSeconds > 900 || !boardFresh || item.playable_it !== true || (!item.bookmaker_country || !['IT', 'ITALY'].includes(item.bookmaker_country.toUpperCase()))).length;
+  const rejectedRecords = (board?.items || []).filter(item => board?.feed_complete_for_italy === false || !item.event_id?.trim() || !validTimestamp(item.commence_time) || Date.parse(item.commence_time ?? '') <= clockNow || item.bookmaker?.toLowerCase() !== 'sisal' || Boolean(item.derived_from) || !isTopFiveLeague(item.league) || item.is_stale !== false || item.age_seconds === null || item.age_seconds === undefined || !Number.isFinite(Number(item.age_seconds)) || Number(item.age_seconds) < 0 || quoteAgeNow(item) > 900 || !boardFresh || item.playable_it !== true || (!item.bookmaker_country || !['IT', 'ITALY'].includes(item.bookmaker_country.toUpperCase()))).length;
   const events = new Set(rows.map(item => eventKey(item))).size;
   const completeMarkets = new Set(rows.filter(item => item.fairProbability !== null).map(item => marketGroupKey(item))).size;
   const fmtPct = (value: number | null) => value === null ? 'n/d' : (value * 100).toFixed(1) + '%';
@@ -252,10 +295,11 @@ const TodaysBestBets = () => {
   return <div className="space-y-5">
     <header className="flex flex-wrap items-end justify-between gap-4">
       <div><p className="eyebrow">Mercati · Sisal via aggregatore</p><h1 className="page-title">Quote osservate</h1><p className="mt-2 max-w-2xl text-sm text-slate-400">Prezzi disponibili per le partite future dei cinque campionati. Le probabilità no-vig descrivono il mercato, non sono previsioni indipendenti.</p></div>
-      <button onClick={() => void refresh()} disabled={loading || isDemoMode} className="btn-primary">{loading ? 'Aggiornamento…' : 'Aggiorna feed'}</button>
+      <button onClick={() => void refresh()} disabled={loading || isDemoMode} className="btn-primary">{loading ? 'Lettura / aggiornamento…' : 'Aggiorna feed live'}</button>
     </header>
     {isDemoMode && <div className="notice-warning">Ambiente demo: nessuna richiesta al provider e nessuna quota simulata viene mostrata.</div>}
     {error && <div role="alert" className="notice-warning">{error}</div>}
+    {board?.archive_read && <div className="text-xs text-slate-500">Vista archivio locale · nessuna richiesta al provider · ultima osservazione {board.fetched_at ? fmtTime(board.fetched_at) : 'non disponibile'}.</div>}
     {board && !boardFresh && <div role="status" className="notice-warning">Feed non aggiornato: le quote non vengono mostrate come attuali. Aggiorna per ottenere nuove osservazioni.</div>}
     {board?.feed_complete_for_italy === false && <div role="alert" className="notice-warning">Feed italiano incompleto: le osservazioni parziali sono escluse. {board.feed_warning || ''}</div>}
 
@@ -289,7 +333,7 @@ const TodaysBestBets = () => {
     <section className="workspace-surface overflow-hidden">
       <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3"><h2 className="text-sm font-semibold text-white">Partite e mercati</h2><span className="text-xs text-slate-500">{groupedEvents.length} partite</span></div>
       {loading && !board && <div className="empty-state m-4">Caricamento quote…</div>}
-      {!groupedEvents.length && <div className="empty-state m-4"><strong className="block text-slate-300">{board?.items?.length ? 'Nessun mercato corrisponde ai filtri' : 'Nessuna quota recente disponibile'}</strong><span className="mt-2 block">{board?.items?.length ? 'Rimuovi alcuni filtri o amplia l’intervallo delle quote.' : 'Aggiorna il feed. Se non arrivano prezzi freschi e verificabili, il sistema non inventa alternative.'}</span></div>}
+      {!groupedEvents.length && <div className="empty-state m-4"><strong className="block text-slate-300">{board?.items?.length ? 'Nessun mercato corrisponde ai filtri' : 'Nessuna quota recente disponibile'}</strong><span className="mt-2 block">{board?.items?.length ? 'Rimuovi alcuni filtri o amplia l’intervallo delle quote.' : 'L’archivio locale è vuoto. Usa “Aggiorna feed live” per acquisire nuove osservazioni: la richiesta consuma quota del provider e può essere limitata.'}</span><div className="mt-3 flex flex-wrap justify-center gap-3"><Link to="/settings" className="text-xs font-semibold text-lime-300">Verifica configurazione fonti</Link><Link to="/historical" className="text-xs font-semibold text-lime-300">Apri dati storici</Link></div></div>}
       {groupedEvents.map(event => {
         const first = event.items[0];
         return <article key={event.key} className="border-b border-slate-800 last:border-0">
@@ -306,6 +350,10 @@ const TodaysBestBets = () => {
                   return <div key={key} className="rounded-lg border border-slate-800 bg-slate-900/70 p-3">
                     <div className="flex items-center justify-between gap-2"><span className="text-xs text-slate-400">{outcomeLabel(item.selection || '')}</span><strong className="text-xl font-bold tabular-nums text-white">{fmtOdds(item.odds)}</strong></div>
                     <div className="mt-2 flex items-center justify-between gap-2"><span className="text-[10px] text-slate-500">No-vig: {fmtPct(item.fairProbability)}</span><button type="button" onClick={() => void toggleMovement(item)} disabled={movementLoading !== null && movementLoading !== key} className="text-[10px] font-semibold text-lime-300 disabled:opacity-40">{expandedMovement === key ? 'Nascondi storico' : 'Storico prezzo'}</button></div>
+                    <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-slate-800 pt-2">
+                      <Link className="text-[10px] font-semibold text-sky-300 hover:text-sky-200" to={calculatorRoute(item)}>Usa nel calcolatore</Link>
+                      <Link className="text-[10px] font-semibold text-lime-300 hover:text-lime-200" to={ledgerRoute(item)}>Precompila registro</Link>
+                    </div>
                     {item.suspension_known !== true && <p className="mt-2 text-[10px] text-amber-300">Stato sospensione non verificato</p>}
                     {expandedMovement === key && <div className="mt-3 border-t border-slate-800 pt-3">
                       {movementLoading === key ? <p className="text-xs text-slate-400">Caricamento storico…</p>

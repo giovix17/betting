@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { getCalendar } from '../services/api';
+import { getStoredCalendar, probeLiveData } from '../services/api';
 
 type MatchItem = { id: number; competition?: string; competition_code?: string; kickoff?: string; home_team: string; away_team: string; status?: string; matchday?: number | null };
 type CalendarResponse = { items?: MatchItem[]; source?: string; data_mode?: string; is_stale?: boolean; warning?: string; message?: string };
@@ -43,8 +43,29 @@ export default function Matches() {
  const [favorites, setFavorites] = useState<number[]>(() => { try { const v = JSON.parse(localStorage.getItem('betting_favorite_matches') || '[]'); return Array.isArray(v) ? v.filter((x: any) => Number.isSafeInteger(x) && x > 0) : []; } catch { return []; } });
  const [loading, setLoading] = useState(false);
  const [error, setError] = useState('');
- const refresh = useCallback(async () => { setLoading(true); setError(''); try { const r = await getCalendar(days); setData(r.data); } catch (e: any) { setError(e?.response?.data?.detail || e?.message || 'Calendario non disponibile.'); } finally { setLoading(false); } }, [days]);
+ const [syncing, setSyncing] = useState(false);
+ const [syncMessage, setSyncMessage] = useState('');
+ const refresh = useCallback(async () => { setLoading(true); setError(''); try { const r = await getStoredCalendar(days); setData(r.data); } catch (e: any) { setError(e?.response?.data?.detail || e?.message || 'Calendario non disponibile.'); } finally { setLoading(false); } }, [days]);
  useEffect(() => { void refresh(); }, [refresh]);
+
+ const acquireLive = async () => {
+  setSyncing(true); setSyncMessage(''); setError('');
+  try {
+   const result = await probeLiveData();
+   const fixtures = result.data.fixtures_and_results || {};
+   const odds = result.data.sisal_odds || {};
+   const fixtureText = fixtures.status === 'reachable'
+    ? String(fixtures.matches_persisted ?? 0) + ' fixture salvate'
+    : 'Fixture: ' + (fixtures.message || fixtures.status || 'non acquisite');
+   const oddsText = odds.status === 'reachable'
+    ? String(odds.snapshots_saved ?? 0) + ' nuove quote archiviate'
+    : 'Quote: ' + (odds.message || odds.status || 'non acquisite');
+   setSyncMessage(fixtureText + ' · ' + oddsText);
+   await refresh();
+  } catch (e: any) {
+   setError(e?.response?.data?.detail || e?.message || 'Acquisizione live non riuscita.');
+  } finally { setSyncing(false); }
+ };
  useEffect(() => { try { localStorage.setItem('betting_favorite_matches', JSON.stringify(favorites)); } catch { /* Browser storage unavailable. */ } }, [favorites]);
  const competitions = useMemo(() => Array.from(new Set((data.items || []).map(x => x.competition).filter(Boolean) as string[])).sort((a,b) => a.localeCompare(b, 'it')), [data]);
  const rows = useMemo(() => (data.items || []).filter(m => {
@@ -57,8 +78,9 @@ export default function Matches() {
  const stale = data.is_stale === true || data.data_mode === 'STALE_CACHE';
  const liveCount = rows.filter(m => statusOf(m.status) === 'LIVE').length;
  return <div className="space-y-6">
-  <header className="flex flex-wrap items-end justify-between gap-4"><div><p className="eyebrow">Match centre / calendario</p><h1 className="page-title">Partite</h1><p className="mt-2 max-w-2xl text-sm text-slate-400">Cerca gli incontri dei cinque principali campionati. Apri una partita per consultare il dossier e la copertura informativa.</p></div><div className="flex gap-2"><button className="btn-secondary" onClick={() => exportCsv(rows)} disabled={!rows.length}>Esporta CSV</button><button className="btn-primary" onClick={() => void refresh()} disabled={loading}>{loading ? 'Aggiornamento…' : 'Aggiorna'}</button></div></header>
+  <header className="flex flex-wrap items-end justify-between gap-4"><div><p className="eyebrow">Match centre / calendario</p><h1 className="page-title">Partite</h1><p className="mt-2 max-w-2xl text-sm text-slate-400">Cerca gli incontri dei cinque principali campionati. Apri una partita per consultare il dossier e la copertura informativa.</p></div><div className="flex gap-2"><button className="btn-secondary" onClick={() => exportCsv(rows)} disabled={!rows.length}>Esporta CSV</button><button className="btn-secondary" onClick={() => void refresh()} disabled={loading || syncing}>{loading ? 'Lettura…' : 'Ricarica archivio'}</button><button className="btn-primary" onClick={() => void acquireLive()} disabled={loading || syncing}>{syncing ? 'Acquisizione…' : 'Acquisisci dati live'}</button></div></header>
   {error && <div role="alert" className="notice-warning">{error}</div>}
+  {syncMessage && <div role="status" className="notice-warning">{syncMessage} · controllo soggetto ai limiti del provider e al cooldown di 15 minuti.</div>}
   {stale && <div role="status" className="notice-warning">Calendario in cache: controlla orari e stato prima dell'uso.</div>}
   {data.warning && <div role="status" className="notice-warning">{data.warning}</div>}
   <section className="match-toolbar">

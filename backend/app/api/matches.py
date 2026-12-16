@@ -217,6 +217,52 @@ def _live_calendar(date_from, date_to, db: Session):
     return result
 
 
+@router.get("/stored-calendar")
+def get_stored_calendar(
+    days: int = Query(default=7, ge=1, le=15),
+    db: Session = Depends(get_db),
+):
+    """Read previously persisted fixtures without making a provider request."""
+    target_date = datetime.now(ZoneInfo("Europe/Rome")).date()
+    date_to = target_date + timedelta(days=days - 1)
+    start = datetime.combine(target_date, datetime.min.time(), tzinfo=ZoneInfo("Europe/Rome")).astimezone(ZoneInfo("UTC")).replace(tzinfo=None)
+    end = datetime.combine(date_to + timedelta(days=1), datetime.min.time(), tzinfo=ZoneInfo("Europe/Rome")).astimezone(ZoneInfo("UTC")).replace(tzinfo=None)
+    rows = (
+        db.query(Match)
+        .filter(Match.kickoff >= start, Match.kickoff < end)
+        .order_by(Match.kickoff.asc(), Match.competition.asc(), Match.home_team.asc())
+        .limit(1000)
+        .all()
+    )
+    latest_update = max((row.source_updated_at for row in rows if row.source_updated_at), default=None)
+    stale = latest_update is None or latest_update < datetime.utcnow() - timedelta(hours=24)
+    items = [{
+        "id": row.id,
+        "competition": row.competition,
+        "season": row.season,
+        "date": row.date.isoformat() if row.date else None,
+        "kickoff": row.kickoff.isoformat() + "Z" if row.kickoff else None,
+        "home_team": row.home_team,
+        "away_team": row.away_team,
+        "status": row.status,
+        "source": row.source or "unknown",
+        "source_updated_at": row.source_updated_at.isoformat() + "Z" if row.source_updated_at else None,
+        "is_stale": stale,
+    } for row in rows]
+    return {
+        "items": items,
+        "count": len(items),
+        "source": "local_database_archive",
+        "data_mode": "LOCAL_ARCHIVE",
+        "is_stale": stale,
+        "latest_source_updated_at": latest_update.isoformat() + "Z" if latest_update else None,
+        "date_from": target_date.isoformat(),
+        "date_to": date_to.isoformat(),
+        "message": None if items else "Archivio partite vuoto per il periodo selezionato. Usa l'acquisizione live per scaricare nuove fixture.",
+        "provider_calls": 0,
+    }
+
+
 @router.get("/today")
 def get_today_matches(db: Session = Depends(get_db)):
     target_date = datetime.now(ZoneInfo("Europe/Rome")).date()
