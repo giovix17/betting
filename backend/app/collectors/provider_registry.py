@@ -16,14 +16,6 @@ _PROVIDER_DEFINITIONS = (
         "limitations": "Piano gratuito: copertura e ritardo dipendono dal piano; niente xG, infortuni o formazioni confermate.",
     },
     {
-        "id": "api_football",
-        "name": "API-Football v3",
-        "category": "dossier_enrichment",
-        "probe_key": "api_football",
-        "capabilities": ["team_statistics", "head_to_head", "injuries_when_available", "lineups_when_available"],
-        "limitations": "Credenziale e account possono essere sospesi o limitati dal piano; nessun dato è garantito per ogni partita.",
-    },
-    {
         "id": "pitchapi",
         "name": "PitchAPI",
         "category": "dossier_enrichment",
@@ -65,10 +57,6 @@ def build_provider_registry(config, last_probe: dict | None = None) -> list[dict
         "football_data": {
             "configured": bool(config.FOOTBALL_DATA_API_KEY),
             "enabled": config.DATA_MODE == "LIVE",
-        },
-        "api_football": {
-            "configured": bool(config.API_FOOTBALL_KEY),
-            "enabled": True,
         },
         "pitchapi": {
             "configured": bool(config.PITCHAPI_API_KEY),
