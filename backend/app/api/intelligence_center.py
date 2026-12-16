@@ -74,6 +74,78 @@ class FixtureMatchRequest(BaseModel):
     limit: int = Field(default=10, ge=1, le=50)
 
 
+@router.get("/fixtures/available")
+def available_research_fixtures(
+    competition: str | None = None,
+    days: int = Query(default=21, ge=1, le=60),
+    limit: int = Query(default=150, ge=1, le=300),
+    db: Session = Depends(get_db),
+):
+    """List real upcoming fixtures and disclose whether an isolated model can evaluate them."""
+    from app.api.analysis import _canonical_competition, _resolve_model_team
+
+    now = datetime.utcnow()
+    end = now + timedelta(days=days)
+    query = db.query(Match).filter(
+        func.coalesce(Match.kickoff, Match.date) >= now,
+        func.coalesce(Match.kickoff, Match.date) <= end,
+    )
+    if competition:
+        code = _canonical_competition(competition)
+        if code not in COMPETITIONS:
+            raise HTTPException(status_code=422, detail="Unsupported competition.")
+        query = query.filter(Match.competition.in_([code, competition.strip()]))
+    rows = query.order_by(func.coalesce(Match.kickoff, Match.date).asc(), Match.id.asc()).limit(limit).all()
+
+    model_runs = (
+        db.query(HistoricalModelRun)
+        .filter(HistoricalModelRun.season == "all", HistoricalModelRun.competition.in_(list(COMPETITIONS)))
+        .order_by(HistoricalModelRun.trained_at.desc(), HistoricalModelRun.id.desc())
+        .all()
+    )
+    models = {}
+    for run in model_runs:
+        models.setdefault(run.competition, run)
+
+    items = []
+    for row in rows:
+        code = _canonical_competition(row.competition)
+        if code not in COMPETITIONS:
+            continue
+        model = models.get(code)
+        readiness = "MODEL_NOT_TRAINED"
+        if model:
+            try:
+                fitted = json.loads(model.model_json or "{}")
+                teams = fitted.get("teams") or {}
+                home = _resolve_model_team(row.home_team, teams)
+                away = _resolve_model_team(row.away_team, teams)
+                readiness = "READY_FOR_RESEARCH" if home and away and home != away else "TEAM_MAPPING_UNAVAILABLE"
+            except (TypeError, ValueError):
+                readiness = "MODEL_INVALID"
+        kickoff = _utc_naive(row.kickoff or row.date)
+        items.append({
+            "match_id": row.id,
+            "competition": code,
+            "competition_label": {"SA": "Serie A", "PL": "Premier League", "BL1": "Bundesliga", "PD": "La Liga", "FL1": "Ligue 1"}[code],
+            "home_team": row.home_team,
+            "away_team": row.away_team,
+            "kickoff": kickoff.isoformat() if kickoff else None,
+            "source": row.source,
+            "source_updated_at": row.source_updated_at.isoformat() if row.source_updated_at else None,
+            "evaluation_status": readiness,
+            "model_run_id": model.id if model else None,
+            "model_matches_used": model.matches_used if model else None,
+        })
+    return {
+        "items": items,
+        "count": len(items),
+        "window_days": days,
+        "generated_at": now.isoformat() + "Z",
+        "policy": "Solo fixture reali già presenti nel database. I modelli sono isolati per competizione; nessun dato sintetico, fuzzy matching o riuso cross-league.",
+    }
+
+
 @router.post("/fixtures/match")
 def match_fixture(payload: FixtureMatchRequest, db: Session = Depends(get_db)):
     """Return ranked evidence; never writes links or auto-selects an ambiguous candidate."""
