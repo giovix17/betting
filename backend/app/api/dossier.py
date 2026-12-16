@@ -144,6 +144,9 @@ def _reserve_pitchapi_budget(db: Session, now: datetime | None = None) -> bool:
 
 def _attach_pitchapi_data(result: dict, match: Match, db: Session) -> dict:
     """Enrich the dossier with free-tier xG and lineup data when a key is configured."""
+    if settings.DATA_MODE != "LIVE":
+        result["pitchapi"] = {"configured": bool(settings.PITCHAPI_API_KEY), "active": False, "status": "disabled_by_mode", "note": "Modalità dati non LIVE: nessuna richiesta PitchAPI inviata."}
+        return result
     if not settings.PITCHAPI_API_KEY:
         result["pitchapi"] = {"configured": False, "active": False, "status": "not_configured",
                               "note": "PitchAPI non configurato. La chiave gratuita abilita xG recenti e formazioni previste/confermate."}
@@ -244,13 +247,15 @@ def _fallback_dossier(match: Match, reason: str) -> dict:
         if item.strip()
     }
     provider = None
-    if not settings.FOOTBALL_DATA_API_KEY:
+    if settings.DATA_MODE != "LIVE":
+        warnings.append("Modalità dati non LIVE: football-data.org non viene interrogato.")
+    elif not settings.FOOTBALL_DATA_API_KEY:
         warnings.append("FOOTBALL_DATA_API_KEY non configurata: classifica e forma esterna non verificabili.")
     elif not code:
         warnings.append(f"football-data.org non riconosce la competizione {match.competition!r}.")
     elif code not in allowed_competitions:
         warnings.append(f"Competizione {code} non inclusa nella allowlist configurata o nel piano del provider.")
-    else:
+    elif settings.DATA_MODE == "LIVE":
         provider = FootballDataProvider(
             api_key=settings.FOOTBALL_DATA_API_KEY,
             competitions=settings.FOOTBALL_DATA_COMPETITIONS,
@@ -321,7 +326,7 @@ def get_pre_match_dossier(match_id: int, db: Session = Depends(get_db)):
 
     result = _fallback_dossier(
         match,
-        "API-Football dismesso. Dossier costruito con football-data.org e arricchimento PitchAPI quando disponibile.",
+        "Dossier parziale: football-data.org fornisce classifica e risultati quando disponibili; PitchAPI può arricchire le sezioni coperte.",
     )
     result["match"] = {
         "id": match.id, "competition": match.competition,
