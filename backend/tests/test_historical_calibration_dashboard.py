@@ -38,6 +38,10 @@ def test_top_five_calibration_uses_latest_saved_walk_forward_metrics_only():
                         "brier_score": 0.18,
                         "brier_skill_vs_uniform": 0.16,
                         "top_class_expected_calibration_error": 0.03,
+                        "confidence_intervals_95": {
+                            "log_loss": {"lower": 0.90, "upper": 1.00},
+                            "brier_score": {"lower": 0.16, "upper": 0.20},
+                        },
                     },
                     "fold_results": [{}, {}, {}, {}],
                 }),
@@ -62,6 +66,7 @@ def test_top_five_calibration_uses_latest_saved_walk_forward_metrics_only():
         assert serie_a["validation"]["test_matches_evaluated"] == 190
         assert serie_a["validation"]["log_loss"] == 0.95
         assert serie_a["validation"]["folds_completed"] == 4
+        assert serie_a["validation"]["confidence_intervals_95"]["log_loss"]["lower"] == 0.90
         assert serie_a["model"]["converged"] is True
         assert premier["status"] == "not_prepared"
         assert result["value_scanner_enabled"] is False

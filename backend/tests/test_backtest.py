@@ -116,3 +116,39 @@ def test_walk_forward_backtest_aggregates_out_of_sample_folds(monkeypatch):
     assert result["status"] == "expanding_window_walk_forward_research"
     # Every evaluated fixture is predicted once and reused for pooled metrics.
     assert len(prediction_calls) == result["test_matches_evaluated"]
+
+
+def test_metrics_include_95_percent_uncertainty_intervals():
+    actual = [
+        {"home_goals": 2, "away_goals": 0},
+        {"home_goals": 0, "away_goals": 1},
+        {"home_goals": 1, "away_goals": 1},
+        {"home_goals": 1, "away_goals": 0},
+    ]
+    predicted = [
+        {"home_win": 0.8, "draw": 0.1, "away_win": 0.1},
+        {"home_win": 0.1, "draw": 0.1, "away_win": 0.8},
+        {"home_win": 0.2, "draw": 0.6, "away_win": 0.2},
+        {"home_win": 0.6, "draw": 0.2, "away_win": 0.2},
+    ]
+
+    metrics = evaluate_1x2(actual, predicted)
+    intervals = metrics["confidence_intervals_95"]
+
+    for key in ("accuracy", "brier_score", "log_loss"):
+        interval = intervals[key]
+        assert interval["lower"] <= metrics[key] <= interval["upper"]
+        assert interval["sample_size"] == 4 if key != "accuracy" else interval["method"] == "wilson_score"
+
+    assert all("accuracy_ci_95" in item for item in metrics["calibration_bins"])
+    assert "Non correggono dipendenza temporale" in metrics["uncertainty_note"]
+
+
+def test_mean_confidence_interval_is_unavailable_for_single_observation():
+    metrics = evaluate_1x2(
+        [{"home_goals": 1, "away_goals": 0}],
+        [{"home_win": 0.6, "draw": 0.2, "away_win": 0.2}],
+    )
+    assert metrics["confidence_intervals_95"]["accuracy"]["lower"] is not None
+    assert metrics["confidence_intervals_95"]["brier_score"]["lower"] is None
+    assert metrics["confidence_intervals_95"]["log_loss"]["upper"] is None

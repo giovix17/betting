@@ -114,6 +114,7 @@ def top_five_model_calibration(db: Session = Depends(get_db)):
         model = latest_model.get(code)
         metrics = {}
         fold_results = []
+        payload = {}
         if validation:
             try:
                 payload = json.loads(validation.metrics_json)
@@ -142,6 +143,8 @@ def top_five_model_calibration(db: Session = Depends(get_db)):
                 "brier_score": brier,
                 "brier_skill_vs_uniform": brier_skill,
                 "calibration_error": calibration_error,
+                "confidence_intervals_95": metrics.get("confidence_intervals_95"),
+                "uncertainty_note": payload.get("uncertainty_note"),
                 "status": validation.status,
             } if validation else None,
             "model": {
