@@ -16,7 +16,6 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
-from app.collectors.api_football_provider import ApiFootballAccountSuspended, ApiFootballInvalidKey, ApiFootballProvider
 from app.collectors.football_data_provider import FootballDataProvider
 from app.collectors.sisal_odds_feed import SisalOddsFeed
 from app.collectors.provider_registry import build_provider_registry
@@ -474,18 +473,12 @@ def get_data_status(db: Session = Depends(get_db)):
             except (TypeError, ValueError):
                 payload = {"status": "error", "message": "Probe persistito non leggibile."}
             last_probe[row.provider] = payload
-    api_football_provider = _provider_state(True, bool(settings.API_FOOTBALL_KEY))
     pitchapi_provider = _provider_state(True, bool(settings.PITCHAPI_API_KEY))
     pitchapi_usage = db.query(ProviderDailyUsage).filter(
         ProviderDailyUsage.provider == "pitchapi",
         ProviderDailyUsage.usage_date == now.date().isoformat(),
     ).first()
     pitchapi_calls_today = int(pitchapi_usage.calls) if pitchapi_usage else 0
-    api_football_usage = db.query(ProviderDailyUsage).filter(
-        ProviderDailyUsage.provider == "api_football",
-        ProviderDailyUsage.usage_date == now.date().isoformat(),
-    ).first()
-    api_football_calls_today = int(api_football_usage.calls) if api_football_usage else 0
     odds_daily_usage = db.query(ProviderDailyUsage).filter(
         ProviderDailyUsage.provider == "odds_aggregator",
         ProviderDailyUsage.usage_date == now.date().isoformat(),
@@ -496,12 +489,6 @@ def get_data_status(db: Session = Depends(get_db)):
     ).first()
     odds_calls_today = int(odds_daily_usage.calls) if odds_daily_usage else 0
     odds_calls_month = int(odds_monthly_usage.calls) if odds_monthly_usage else 0
-    api_football_probe = (last_probe or {}).get("api_football", {})
-    if api_football_probe.get("status") == "reachable":
-        api_football_provider = "reachable"
-    elif api_football_probe.get("status") == "error":
-        api_football_provider = "error"
-
     warnings = []
     if settings.DATA_MODE == "MOCK":
         warnings.append("DATA_MODE=MOCK: match data is synthetic and must not be used for decisions.")
@@ -511,12 +498,8 @@ def get_data_status(db: Session = Depends(get_db)):
         warnings.append("FOOTBALL_DATA_API_KEY is missing; live fixtures/results cannot be fetched.")
     if odds_provider == "missing_credentials":
         warnings.append("ODDS_API_KEY is missing; the configured odds aggregator cannot be queried.")
-    if api_football_provider == "missing_credentials":
-        warnings.append("API-Football non configurato: statistiche, precedenti e indisponibili di questa fonte non sono disponibili; PitchAPI può coprire alcune altre sezioni.")
     if not settings.PITCHAPI_API_KEY:
         warnings.append("PITCHAPI_API_KEY non configurata: formazioni e xG tramite PitchAPI non sono disponibili.")
-    if api_football_probe.get("status") == "error":
-        warnings.append("API-Football preflight failed: " + str(api_football_probe.get("message") or "provider non verificato"))
     if duplicate_match_rows:
         warnings.append(f"Rilevate {duplicate_match_rows} righe partita duplicate con stessa competizione, orario e squadre; verifica l'identità degli eventi prima di associare quote.")
     if odds_unknown_age:
@@ -551,19 +534,15 @@ def get_data_status(db: Session = Depends(get_db)):
                 "competitions_requested": [v.strip() for v in settings.FOOTBALL_DATA_COMPETITIONS.split(",") if v.strip()],
             },
             "pre_match_dossier": {
-                "provider": "API-Football v3",
-                "status": api_football_provider,
-                "credential_configured": bool(settings.API_FOOTBALL_KEY),
-                "last_preflight": api_football_probe or None,
+                "provider": "football-data.org v4 + PitchAPI",
+                "status": match_provider,
+                "credential_configured": bool(settings.FOOTBALL_DATA_API_KEY),
+                "last_preflight": (last_probe or {}).get("fixtures_and_results"),
                 "quota_policy": {
-                    "estimated_provider_calls_per_dossier": 9,
-                    "daily_call_limit": 70,
-                    "daily_calls_reserved": api_football_calls_today,
-                    "maximum_dossiers_per_day": 7,
                     "cache_ttl_seconds": 21600,
                     "automatic_polling": False,
                 },
-                "coverage_note": "Statistiche, precedenti e indisponibili quando restituiti dal piano. Le formazioni e gli xG possono arrivare separatamente da PitchAPI.",
+                "coverage_note": "Calendario, risultati, classifica e forma tramite football-data.org; xG e formazioni solo quando PitchAPI restituisce dati verificati per la partita. Nessun feed infortuni garantito.",
             },
             "pitchapi": {
                 "provider": "PitchAPI · free tier",
@@ -627,7 +606,7 @@ def get_data_status(db: Session = Depends(get_db)):
             "provider_reachability_verified": bool(last_probe and (
                 last_probe.get("fixtures_and_results", {}).get("status") == "reachable"
                 or last_probe.get("sisal_odds", {}).get("status") == "reachable"
-                or last_probe.get("api_football", {}).get("status") == "reachable"
+                or last_probe.get("pitchapi", {}).get("status") == "reachable"
             )),
             "value_scanner_enabled": False,
             "bet_builder_enabled": False,
@@ -671,7 +650,6 @@ def probe_live_data(db: Session = Depends(get_db)):
         "cooldown_seconds": _PROBE_COOLDOWN_SECONDS,
         "fixtures_and_results": {"status": "skipped", "message": "Modalità LIVE o credenziale non configurata."},
         "sisal_odds": {"status": "skipped", "message": "Credenziale non configurata."},
-        "api_football": {"status": "skipped", "message": "API_FOOTBALL_KEY non configurata."},
     }
 
     if settings.DATA_MODE == "LIVE" and settings.FOOTBALL_DATA_API_KEY:
@@ -696,35 +674,6 @@ def probe_live_data(db: Session = Depends(get_db)):
         except Exception as exc:
             db.rollback()
             report["fixtures_and_results"] = _safe_provider_error(exc)
-
-    if settings.API_FOOTBALL_KEY:
-        try:
-            # One explicit status request verifies the API-Sports application key.
-            # It runs only when the user presses Probe and does not reserve a dossier
-            # budget or fetch fixtures/statistics.
-            ApiFootballProvider(api_key=settings.API_FOOTBALL_KEY).validate_credentials()
-            report["api_football"] = {
-                "status": "reachable",
-                "message": "Chiave API-Football accettata; endpoint account status raggiungibile.",
-                "quota_note": "Preflight account-status only; no fixtures, statistics or dossier calls were made.",
-            }
-        except ApiFootballInvalidKey:
-            report["api_football"] = {
-                "status": "error",
-                "message": "API-Football rifiuta la chiave. Verifica che sia una chiave API-Sports del dashboard API-Football, non RapidAPI.",
-            }
-        except ApiFootballAccountSuspended:
-            report["api_football"] = {
-                "status": "error",
-                "message": "Account API-Football sospeso; richieste dossier messe in pausa dal circuit breaker.",
-            }
-        except httpx.HTTPStatusError as exc:
-            report["api_football"] = _safe_provider_error(exc)
-        except (httpx.HTTPError, ValueError):
-            report["api_football"] = {
-                "status": "error",
-                "message": "Preflight API-Football non riuscito: risposta non valida o provider irraggiungibile.",
-            }
 
     if settings.ODDS_API_KEY:
         try:
@@ -762,7 +711,7 @@ def probe_live_data(db: Session = Depends(get_db)):
     # is shared by all backend workers using the same PostgreSQL database.
     checked_at = datetime.fromisoformat(report["checked_at"].replace("Z", "+00:00")).replace(tzinfo=None)
     try:
-        for provider_key in ("fixtures_and_results", "sisal_odds", "api_football"):
+        for provider_key in ("fixtures_and_results", "sisal_odds"):
             payload = report[provider_key]
             row = db.query(ProviderProbeStatus).filter(ProviderProbeStatus.provider == provider_key).first()
             if row is None:
