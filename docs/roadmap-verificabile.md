@@ -7,8 +7,8 @@ Questa roadmap distingue codice presente, codice testato e funzionalita effettiv
 | Fase | Stato | Evidenza / condizione residua |
 |---|---|---|
 | 0. Stabilizzazione e allineamento | In corso | PR #129 contiene hardening sessioni, feed quote, modello e dossier. CI verde sul commit `5f5d154a96f33876528927470b59b6c056eb5645`: 391 test backend superati, build frontend superata e audit dipendenze eseguiti. Rimane un warning di deprecazione proveniente da Starlette TestClient/httpx. PR non integrata; produzione resta sul commit a8a41bef. Database persistente va verificato tramite configurazione e smoke test live. |
-| 1. Data Intelligence Foundation | In corso | Registro centrale provider aggiunto (configurazione distinta da reachability, capacità e limiti); probe fixture ora persiste fonte e timestamp dichiarato in UTC; diagnostica e UI espongono il registro. Conteggi osservati per cinque campionati, fonti storiche e record non classificati; migrazione non distruttiva e cache con provenienza conservata; collector legacy privato di valori sintetici. Mancano ancora un catalogo provider centralizzato con stato configurazione/reachability, capacità e limiti; probe fixture ora persiste provider e timestamp normalizzati in UTC. Restano da verificare end-to-end le fonti effettivamente abilitate in produzione. |
-| 2. Historical Data Engine | Parziale | Import OpenFootball per i cinque campionati e deduplicazione presenti. La copertura osservata non dimostra completezza delle stagioni; servono audit di squadre, stagioni, risultati mancanti e cambi di denominazione. |
+| 1. Data Intelligence Foundation | In corso | Registro centrale provider aggiunto (configurazione distinta da reachability, capacità e limiti); probe fixture ora persiste fonte e timestamp dichiarato in UTC; diagnostica e UI espongono il registro. Conteggi osservati per cinque campionati, fonti storiche e record non classificati; migrazione non distruttiva e cache con provenienza conservata; collector legacy privato di valori sintetici. Restano da verificare end-to-end le fonti effettivamente abilitate in produzione e la persistenza PostgreSQL sull'istanza Render. |
+| 2. Historical Data Engine | Parziale | Import OpenFootball per i cinque campionati; deduplicazione bulk e intra-file; audit read-only di duplicati, risultati discordanti, possibili inversioni casa/trasferta, punteggi anomali, gap temporali, varianti/alias squadra e date fuori finestra stagione. La copertura osservata non dimostra completezza: serve un manifesto fixture autorevole. |
 | 3. Prediction Engine | Parziale | Poisson, Dixon-Coles, walk-forward e backtest ensemble train/validation/test nel branch. Mancano valutazioni ripetute su più stagioni, benchmark di mercato robusti, intervalli di confidenza e stabilità temporale. |
 | 4. Quote Intelligence | Parziale | Snapshot append-only, controlli Sisal, sospensione, freschezza, provenienza e CLV condizionato. Storico limitato al periodo dall'attivazione; closing odds non garantite. |
 | 5. Value Scanner | Disabilitato intenzionalmente | Non abilitare finché probabilità per competizione/mercato, quote dirette verificabili, matching fixture e validazione economica non superano gate documentati. |
@@ -36,6 +36,9 @@ Questa roadmap distingue codice presente, codice testato e funzionalita effettiv
 
 ### Fase 2 — Historical Data Engine
 - Report per competizione/stagione con numero record, intervallo date, fonti e duplicati.
+- Audit read-only con esempi limitati e flag separati per possibili duplicati, risultati discordanti, inversioni casa/trasferta, anomalie goal, gap, alias e date fuori finestra.
+- Import bulk deduplicato anche all'interno dello stesso file; query fingerprint suddivise in blocchi per dataset grandi.
+- Nessuna correzione automatica di nomi, punteggi o stagioni: i candidati richiedono verifica.
 - Controlli di anomalie su risultati, date, squadre e partite invertite.
 - Nessuna stagione dichiarata completa senza confronto con un calendario/manifesto autorevole.
 - Fonti e licenze compatibili con l'uso previsto.
