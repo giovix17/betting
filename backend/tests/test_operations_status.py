@@ -349,3 +349,29 @@ def test_data_status_reports_observed_top_five_coverage_and_unknown_competitions
     assert result["unclassified_competition_records"]["historical_matches"] == 1
     assert result["historical_sources"][0] == {"source": "OpenFootball CC0", "records": 2}
     engine.dispose()
+
+
+def test_data_status_reports_fixture_provenance_coverage():
+    from datetime import datetime
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.database.models import Base, Match
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        db.add_all([
+            Match(id=901, competition="Serie A", season="2026", kickoff=datetime(2026, 12, 16, 19, 45),
+                home_team="Roma", away_team="Milan", status="scheduled",
+                source="football-data.org", source_updated_at=datetime(2026, 12, 16, 10, 0)),
+            Match(id=902, competition="Serie A", season="2026", kickoff=datetime(2026, 12, 17, 19, 45),
+                home_team="Lazio", away_team="Napoli", status="scheduled"),
+        ])
+        db.commit()
+        result = operations.get_data_status(db)
+    stored = result["stored_data"]
+    assert stored["matches_with_source"] == 1
+    assert stored["matches_with_source_timestamp"] == 1
+    assert stored["latest_fixture_source_update_at"] == "2026-12-16T10:00:00Z"
+    assert stored["fixture_sources"] == [{"source": None, "records": 1}, {"source": "football-data.org", "records": 1}] or stored["fixture_sources"] == [{"source": "football-data.org", "records": 1}, {"source": None, "records": 1}]
+    engine.dispose()
