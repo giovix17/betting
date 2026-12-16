@@ -114,6 +114,7 @@ export const getOddsMovement = (eventId: string, market?: string, selection?: st
 export const buildTicket = (mode: string) => isDemoMode ? demoUnavailable() : api.post('/tickets/build', null, { params: { mode } });
 export const getHistoricalSummary = () => isDemoMode ? demoResponse({ datasets: [], total_matches: 0 }) : api.get('/historical/summary');
 export const getHistoricalCoverage = () => isDemoMode ? demoResponse({ leagues: [], total_matches: 0, seasons_available: 0, source_policy: 'Demo mode has no verified historical coverage.' }) : api.get('/historical/coverage');
+export const getHistoricalCoverageAudit = () => isDemoMode ? demoResponse({ records_audited: 0, checks: {}, policy: 'Demo mode has no verified archive audit.' }) : api.get('/historical/coverage/audit');
 export const importHistoricalCsv = (csv: string, competition: string, season: string) => isDemoMode ? demoUnavailable() : api.post('/historical/import', csv, { params: { competition, season }, headers: { 'Content-Type': 'text/csv' }, timeout: 60000 });
 export const runHistoricalBacktest = (competition: string, season: string, testFraction = 0.2) => isDemoMode ? demoUnavailable() : api.post('/historical/backtest', null, { params: { competition, season, test_fraction: testFraction }, timeout: 120000 });
 export const runCalibratedEnsembleBacktest = (competition: string, season: string) => isDemoMode ? demoUnavailable() : api.post('/historical/calibrated-ensemble', null, { params: { competition, season, train_fraction: 0.6, validation_fraction: 0.2 }, timeout: 180000 });
