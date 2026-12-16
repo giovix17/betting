@@ -2,12 +2,12 @@
 
 Questa roadmap distingue codice presente, codice testato e funzionalita effettivamente disponibili in produzione. Nessuna fase si considera completata per la sola presenza di componenti o schermate.
 
-## Stato al 16 dicembre 2026 — migrazione provider in corso
+## Stato al 16 dicembre 2026 — migrazione provider integrata e pubblicata
 
 | Fase | Stato | Evidenza / condizione residua |
 |---|---|---|
-| 0. Stabilizzazione e allineamento | In corso | PR #129 contiene hardening sessioni, feed quote, modello e dossier. CI verde sul commit `73bd1fd864c8471feb156d2d25af7ad509b80e71`: 396 test backend superati, build frontend superata e audit dipendenze eseguiti. Rimane un warning di deprecazione proveniente da Starlette TestClient/httpx. PR non integrata; produzione resta sul commit a8a41bef. Database persistente va verificato tramite configurazione e smoke test live. |
-| 1. Data Intelligence Foundation | In corso | Registro centrale provider aggiunto (configurazione distinta da reachability, capacità e limiti); probe fixture ora persiste fonte e timestamp dichiarato in UTC; diagnostica e UI espongono il registro. Conteggi osservati per cinque campionati, fonti storiche e record non classificati; migrazione non distruttiva e cache con provenienza conservata; collector legacy privato di valori sintetici. Restano da verificare end-to-end le fonti effettivamente abilitate in produzione e la persistenza PostgreSQL sull'istanza Render. |
+| 0. Stabilizzazione e allineamento | Completata per la migrazione provider | PR #132 integrata nel commit `81dbd288e040555b0d8502c75d10171fd628598b`. CI sul commit candidato: 394 test backend superati, build frontend superata, audit dipendenze Python e frontend superati. Backend e frontend Render risultano LIVE sul commit integrato; health check backend HTTP 200. La variabile API_FOOTBALL_KEY è stata svuotata. Persistenza effettiva del database esterno e smoke test autenticati dei provider restano da verificare. |
+| 1. Data Intelligence Foundation | In corso | API-Football rimosso da configurazione, registry, probe, dossier e UI; football-data.org v4 è fonte primaria per SA, PL, BL1, PD, FL1. Il dossier degrada in modo esplicito quando i dati non sono disponibili e non interroga provider in modalità DISABLED. PitchAPI è bloccato per uso betting tramite PITCHAPI_BETTING_USE_AUTHORIZED=false finché non arriva conferma scritta specifica. ODSS resta aggregatore indipendente e uso free limitato ad analisi interna. Da verificare con credenziali reali: copertura per lega, timestamp, limiti, DB e provenienza quote. |
 | 2. Historical Data Engine | Parziale | Import OpenFootball per i cinque campionati; deduplicazione bulk e intra-file; audit read-only di duplicati, risultati discordanti, possibili inversioni casa/trasferta, punteggi anomali, gap temporali, varianti/alias squadra e date fuori finestra stagione. La copertura osservata non dimostra completezza: serve un manifesto fixture autorevole. |
 | 3. Prediction Engine | Parziale | Poisson, Dixon-Coles, walk-forward e backtest ensemble train/validation/test nel branch. Mancano valutazioni ripetute su più stagioni, benchmark di mercato robusti, intervalli di confidenza e stabilità temporale. |
 | 4. Quote Intelligence | Parziale | Snapshot append-only, controlli Sisal, sospensione, freschezza, provenienza e CLV condizionato. Storico limitato al periodo dall'attivazione; closing odds non garantite. |
@@ -24,7 +24,7 @@ Questa roadmap distingue codice presente, codice testato e funzionalita effettiv
 - Avvio applicazione, autenticazione, health e readiness verificati in CI; startup migrato a lifespan FastAPI e route root resa univoca. Persistenza PostgreSQL live non ancora verificata da questo intervento.
 - PostgreSQL persistente confermato in produzione; nessuna dipendenza da filesystem effimero.
 - README, configurazione Render e commit distribuito coerenti.
-- Nessun deploy o merge automatico senza approvazione del proprietario.
+- Merge e deploy richiedono approvazione esplicita del proprietario; per la migrazione PR #132 l'approvazione è stata data con la richiesta di procedere.
 
 ### Fase 1 — Data Intelligence Foundation
 - Ogni record mostra provider, timestamp, identità, stato di freschezza e copertura. Per le fixture la fonte e il timestamp restituito dal provider sono persistiti e conservati anche nella cache obsoleta.
@@ -80,8 +80,8 @@ Questa roadmap distingue codice presente, codice testato e funzionalita effettiv
 API-Football è stato ritirato dalla pipeline applicativa: nessuna richiesta, preflight, quota o variabile API_FOOTBALL_KEY deve essere necessaria per l'avvio o l'utilizzo del prodotto.
 
 - Fonte primaria calendario, risultati, classifica e forma: football-data.org v4, limitata ai codici SA, PL, BL1, PD e FL1.
-- Arricchimento dossier: PitchAPI, esclusivamente per campi effettivamente restituiti e con copertura per singola fixture.
-- Quote: pipeline indipendente odss-api; non confondere feed aggregato con API first-party Sisal.
+- PitchAPI: integrazione disabilitata per uso betting fino a conferma scritta specifica; il provider dichiara di non essere un feed con licenza per betting integration.
+- Quote: pipeline indipendente odss-api; non confondere feed aggregato con API first-party Sisal. Il piano gratuito è limitato all'analisi interna e non autorizza la redistribuzione di quote o segnali senza licenza.
 - Se football-data.org non è configurato o non copre la competizione, il dossier deve dichiarare il limite e non simulare dati.
 - Il piano gratuito football-data.org ritarda i punteggi e limita la frequenza: il prodotto deve esporre questa freschezza e non presentare dati ritardati come live.
 - Nessun upgrade o provider a pagamento viene attivato senza autorizzazione esplicita.
