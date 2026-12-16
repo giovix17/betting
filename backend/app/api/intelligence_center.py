@@ -252,7 +252,7 @@ def archive_from_research_evaluation(match_id: int, db: Session = Depends(get_db
     input_hash = hashlib.sha256(json.dumps(input_material, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     payload = PredictionArchiveCreate(
         event_id=f"fixture:{match.id}",
-        competition=match.competition,
+        competition=model_run.competition,
         home_team=match.home_team,
         away_team=match.away_team,
         kickoff=kickoff,
