@@ -20,7 +20,7 @@ All endpoints are private and registered under `/api/intelligence`.
 ## Data Quality Center
 - `GET /quality/overview` reports fixture, historical-result and odds provenance/freshness dimensions separately.
 - Empty datasets are marked `unavailable`; absent information is never counted as a pass or fabricated as a numeric quality score.
-- Fixture freshness currently means source timestamp within 24 hours; this is a monitoring heuristic, not proof that the upstream feed itself is complete.
+- Fixture freshness is evaluated only on upcoming fixtures and means source timestamp within 24 hours; this is a monitoring heuristic, not proof that the upstream feed itself is complete.
 
 ## Walk-forward comparisons
 - `GET /validation/comparisons` returns persisted chronological runs with fold count, sample sizes and available aggregate metrics.
