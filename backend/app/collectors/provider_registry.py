@@ -21,7 +21,7 @@ _PROVIDER_DEFINITIONS = (
         "category": "dossier_enrichment",
         "probe_key": "pitchapi",
         "capabilities": ["lineups_when_covered", "shot_xg_when_covered", "competition_results_when_covered"],
-        "limitations": "Provider opzionale; disponibilità per fixture da verificare. Non sostituisce un feed infortuni o quote.",
+        "limitations": "Provider opzionale; disponibilità per fixture da verificare. Non sostituisce un feed infortuni o quote. Verificare per iscritto i diritti d'uso per analisi betting prima di usare gli output in segnali o prodotti.",
     },
     {
         "id": "odds_aggregator",
