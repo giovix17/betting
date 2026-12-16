@@ -174,3 +174,28 @@ def test_frosinone_and_lazio_provider_names_are_reconciled():
     assert _team_key("Frosinone Calcio") == _team_key("Frosinone")
     assert _team_key("SS Lazio") == _team_key("Lazio")
     assert _team_key("Lazio Calcio") == _team_key("Lazio")
+
+
+def test_pitchapi_is_blocked_for_betting_without_explicit_license_authorization(monkeypatch):
+    from datetime import datetime
+    from app.api import dossier
+    from app.database.models import Match
+
+    monkeypatch.setattr(dossier.settings, "DATA_MODE", "LIVE")
+    monkeypatch.setattr(dossier.settings, "PITCHAPI_API_KEY", "configured-pitch-key")
+    monkeypatch.setattr(dossier.settings, "PITCHAPI_BETTING_USE_AUTHORIZED", False)
+    monkeypatch.setattr(
+        dossier, "PitchAPIProvider",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("PitchAPI must remain blocked")),
+    )
+    match = Match(
+        id=993, competition="Serie A", season="2026",
+        kickoff=datetime(2026, 12, 20, 19, 45),
+        home_team="Roma", away_team="Lazio", status="scheduled",
+    )
+    result = {"coverage": {"warnings": []}}
+
+    dossier._attach_pitchapi_data(result, match, None)
+
+    assert result["pitchapi"]["status"] == "blocked_licensing"
+    assert any("feed con licenza" in warning for warning in result["coverage"]["warnings"])
