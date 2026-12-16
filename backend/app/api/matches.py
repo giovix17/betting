@@ -40,7 +40,8 @@ def _fixture_identity(item: dict) -> tuple | None:
     if not isinstance(kickoff, datetime):
         return None
     if kickoff.tzinfo:
-        kickoff = kickoff.replace(tzinfo=None)
+        # Compare absolute instants: stripping offsets would collapse distinct kickoffs.
+        kickoff = kickoff.astimezone(ZoneInfo("UTC")).replace(tzinfo=None)
     # Minute precision tolerates formatting differences, not materially different kickoffs.
     return competition, kickoff.replace(second=0, microsecond=0), home, away
 
