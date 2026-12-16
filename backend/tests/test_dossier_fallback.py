@@ -18,7 +18,7 @@ def test_partial_dossier_uses_only_returned_table_and_form():
          "goals_for": 25, "goals_against": 9, "goal_difference": 16, "points": 34, "form": "D,W,W,D,W"},
     ]}
     result = build_partial_dossier(match, payload, fallback_reason="football-data.org non disponibile")
-    assert result["source"] == "football-data.org (fallback parziale)"
+    assert result["source"] == "football-data.org (dossier parziale)"
     assert result["coverage"]["standings"] is True
     assert result["coverage"]["recent_form"] is True
     assert result["coverage"]["lineups"] is False
