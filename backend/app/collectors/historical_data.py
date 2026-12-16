@@ -50,7 +50,13 @@ def parse_results_csv(csv_text):
     reader = csv.DictReader(io.StringIO(csv_text.lstrip("\ufeff")), dialect=dialect)
     if not reader.fieldnames:
         raise ValueError("CSV header row is missing")
-    columns = {name.strip().lower(): name for name in reader.fieldnames if name}
+    normalized_headers = [(name or "").strip().lower() for name in reader.fieldnames]
+    if any(not name for name in normalized_headers):
+        raise ValueError("CSV contains an empty column name")
+    duplicates = sorted({name for name in normalized_headers if normalized_headers.count(name) > 1})
+    if duplicates:
+        raise ValueError("CSV contains duplicate or ambiguous columns: " + ", ".join(duplicates))
+    columns = dict(zip(normalized_headers, reader.fieldnames))
     missing = REQUIRED_COLUMNS - set(columns)
     if missing:
         raise ValueError("missing required columns: " + ", ".join(sorted(missing)))
@@ -58,6 +64,8 @@ def parse_results_csv(csv_text):
     rows, errors = [], []
     for line_number, raw in enumerate(reader, start=2):
         try:
+            if None in raw:
+                raise ValueError("row contains more values than the header")
             home = (raw.get(columns["hometeam"]) or "").strip()
             away = (raw.get(columns["awayteam"]) or "").strip()
             if not home or not away or home.casefold() == away.casefold():
