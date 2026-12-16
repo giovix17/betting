@@ -151,6 +151,11 @@ def _attach_pitchapi_data(result: dict, match: Match, db: Session) -> dict:
         result["pitchapi"] = {"configured": False, "active": False, "status": "not_configured",
                               "note": "PitchAPI non configurato. La chiave gratuita abilita xG recenti e formazioni previste/confermate."}
         return result
+    if not settings.PITCHAPI_BETTING_USE_AUTHORIZED:
+        warning = "PitchAPI non viene interrogato: il provider dichiara che il servizio non è un feed con licenza per integrazioni betting. Richiesta conferma scritta prima di attivare l'integrazione."
+        result["pitchapi"] = {"configured": True, "active": False, "status": "blocked_licensing", "warning": warning}
+        result.setdefault("coverage", {}).setdefault("warnings", []).append(warning)
+        return result
     if not _reserve_pitchapi_budget(db):
         warning = "Budget giornaliero PitchAPI non disponibile o raggiunto: nessuna richiesta aggiuntiva è stata inviata."
         result["pitchapi"] = {"configured": True, "active": False, "status": "quota_limited", "warning": warning}
