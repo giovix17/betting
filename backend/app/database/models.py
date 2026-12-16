@@ -14,6 +14,8 @@ class Match(Base):
     home_team = Column(String)
     away_team = Column(String)
     status = Column(String, default="scheduled")
+    source = Column(String(120), nullable=True)
+    source_updated_at = Column(DateTime, nullable=True, index=True)
 
 class Team(Base):
     __tablename__ = "teams"
