@@ -309,3 +309,43 @@ def test_saved_odds_kickoff_is_normalized_to_utc_and_invalid_timestamp_is_reject
         assert saved.event_id == "utc-normalized"
         assert saved.commence_time == datetime(2026, 12, 15, 19, 0)
     engine.dispose()
+
+
+def test_data_status_reports_observed_top_five_coverage_and_unknown_competitions():
+    from datetime import datetime
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.database.models import Base, HistoricalMatch, Match, OddsSnapshot
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        db.add_all([
+            HistoricalMatch(fingerprint="a" * 64, competition="SA", season="2024-2025",
+                match_date=datetime(2024, 8, 17), home_team="Roma", away_team="Milan",
+                home_goals=2, away_goals=1, source="OpenFootball CC0"),
+            HistoricalMatch(fingerprint="b" * 64, competition="Serie A", season="2024-2025",
+                match_date=datetime(2024, 8, 24), home_team="Milan", away_team="Roma",
+                home_goals=0, away_goals=0, source="OpenFootball CC0"),
+            HistoricalMatch(fingerprint="c" * 64, competition="Unknown Cup", season="2024",
+                match_date=datetime(2024, 1, 1), home_team="A", away_team="B",
+                home_goals=1, away_goals=0, source="unknown-source"),
+            Match(id=9001, competition="Premier League", season="2025", kickoff=datetime(2025, 1, 1),
+                home_team="Arsenal", away_team="Chelsea", status="scheduled"),
+            OddsSnapshot(event_id="odds-1", event="Roma - Milan", league="Serie A", market="1x2",
+                selection="HOME", bookmaker="sisal", odds=2.1, source="odss-api.com",
+                fetched_at=datetime(2026, 12, 16)),
+        ])
+        db.commit()
+        result = operations.get_data_status(db)
+
+    leagues = {item["competition"]: item for item in result["league_coverage"]}
+    assert set(leagues) == {"SA", "PL", "BL1", "PD", "FL1"}
+    assert leagues["SA"]["historical_matches"] == 2
+    assert leagues["SA"]["historical_seasons"][0]["distinct_sources"] == 1
+    assert leagues["SA"]["quote_snapshots"] == 1
+    assert leagues["PL"]["fixtures_stored"] == 1
+    assert leagues["BL1"]["status"] == "no_data"
+    assert result["unclassified_competition_records"]["historical_matches"] == 1
+    assert result["historical_sources"][0] == {"source": "OpenFootball CC0", "records": 2}
+    engine.dispose()
