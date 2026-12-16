@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 
 type Pick = { id: number; label: string; odds: string };
 const TicketBuilder = () => {
@@ -32,7 +32,7 @@ const TicketBuilder = () => {
         <label className="field-label">Evento e selezione<input className="field-input" value={label} onChange={e=>setLabel(e.target.value)} placeholder="Es. Roma – Lazio · Under 2.5"/></label>
         <div className="flex flex-wrap items-end gap-3"><label className="field-label flex-1">Quota decimale<input className="field-input" type="number" min="1.01" max="1000" step="0.01" value={price} onChange={e=>setPrice(e.target.value)} placeholder="1.85"/></label><button onClick={add} className="btn-primary" disabled={!label.trim() || !(Number(price)>1) || Number(price)>1000}>Aggiungi</button></div>
         <div className="space-y-2">{picks.map((p,i)=><div key={p.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/50 p-3"><div className="min-w-0"><small className="text-slate-500">Selezione {i+1}</small><div className="truncate text-sm font-medium">{p.label}</div></div><div className="flex shrink-0 items-center gap-3"><strong className="font-mono">{Number(p.odds).toFixed(2)}</strong><button onClick={()=>remove(p.id)} className="text-xs text-red-300 hover:text-red-200">Rimuovi</button></div></div>)}
-        {!picks.length && <div className="empty-state">Non hai ancora aggiunto selezioni. Apri <a href="/#/quotes" className="font-semibold text-lime-300">Mercati</a> per importare una quota osservata.</div>}</div>
+        {!picks.length && <div className="empty-state">Non hai ancora aggiunto selezioni. Apri <Link to="/quotes" className="font-semibold text-lime-300">Mercati</Link> per importare una quota osservata.</div>}</div>
         <button onClick={()=>setPicks([])} disabled={!picks.length} className="btn-secondary">Svuota calcolatore</button>
       </section>
       <section className="panel space-y-4"><h2 className="section-title">Riepilogo matematico</h2>
