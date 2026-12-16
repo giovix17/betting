@@ -216,6 +216,7 @@ const Dossier = () => {
   const requestedMatchId = Number(searchParams.get('matchId'));
   const validRequestedMatchId = Number.isSafeInteger(requestedMatchId) && requestedMatchId > 0 ? requestedMatchId : null;
   const autoLoadAttempted = useRef(false);
+  const dossierRequestId = useRef(0);
   const [matches, setMatches] = useState<MatchItem[]>([]);
   const [selectedId, setSelectedId] = useState<number | ''>(() => validRequestedMatchId ?? '');
   const [data, setData] = useState<Dossier | null>(null);
@@ -282,18 +283,25 @@ const Dossier = () => {
 
   const loadDossier = async () => {
     if (!selectedId) return;
+    const requestId = ++dossierRequestId.current;
+    const requestedId = Number(selectedId);
     setLoading(true); setElapsedSeconds(0); setError(''); setData(null);
     try {
-      const dossierResult = await getPreMatchDossier(Number(selectedId)).then(value => ({ status: 'fulfilled' as const, value }), reason => ({ status: 'rejected' as const, reason }));
+      const dossierResult = await getPreMatchDossier(requestedId).then(value => ({ status: 'fulfilled' as const, value }), reason => ({ status: 'rejected' as const, reason }));
+      if (requestId !== dossierRequestId.current) return;
       if (dossierResult.status === 'fulfilled') {
         setData(dossierResult.value.data);
       } else {
         const dossierError = dossierResult.reason as any;
         setError((dossierError?.code === 'ECONNABORTED' || dossierError?.code === 'ETIMEDOUT' ? 'La richiesta ha superato il tempo massimo di attesa. Il provider potrebbe essere lento o non rispondere: riprova tra poco. Non è stato generato un dossier parziale.' : dossierError?.response?.status === 401 ? 'Sessione scaduta o non valida. Esci e accedi nuovamente.' : dossierError?.response?.status === 403 ? 'Richiesta bloccata dal controllo di sicurezza del backend. Verifica l’origine autorizzata.' : dossierError?.response?.data?.detail ?? (dossierError?.message === 'Network Error' ? 'Connessione al backend non riuscita: controlla rete, CORS e stato Render.' : dossierError?.message)) ?? 'Dossier sportivo non disponibile.');
       }
-    } finally { setLoading(false); }
+    } finally {
+      if (requestId === dossierRequestId.current) setLoading(false);
+    }
   };
 
+
+  useEffect(() => () => { dossierRequestId.current += 1; }, []);
 
   useEffect(() => {
     if (!loading) { setElapsedSeconds(0); return; }
@@ -323,7 +331,7 @@ const Dossier = () => {
             <label className="block text-sm text-slate-300">Cerca squadra o partita<input value={matchSearch} onChange={e => setMatchSearch(e.target.value)} placeholder="Es. Inter, Milan, Juventus…" className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-3 text-sm text-white" /></label>
             <label className="block text-sm text-slate-300">Competizione<select value={competitionFilter} onChange={e => setCompetitionFilter(e.target.value)} className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-3 text-sm text-white"><option value="ALL">Tutte le competizioni</option>{competitions.map(name => <option key={name} value={name}>{name}</option>)}</select></label>
           </div>
-          <label className="block text-sm text-slate-300">Seleziona partita · {filteredMatches.length} risultati<select className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-3 text-sm text-white" value={selectedId} onChange={e => { setSelectedId(Number(e.target.value)); setData(null); setError(''); }} disabled={loadingMatches}><option value="">{loadingMatches ? 'Caricamento calendario…' : 'Seleziona una partita'}</option>{filteredMatches.map(match => <option key={match.id} value={match.id}>{dateTime(match.kickoff)} · {match.home_team} – {match.away_team} · {match.competition ?? ''}</option>)}</select></label>
+          <label className="block text-sm text-slate-300">Seleziona partita · {filteredMatches.length} risultati<select className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-3 text-sm text-white" value={selectedId} onChange={e => { dossierRequestId.current += 1; setLoading(false); setSelectedId(Number(e.target.value)); setData(null); setError(''); }} disabled={loadingMatches}><option value="">{loadingMatches ? 'Caricamento calendario…' : 'Seleziona una partita'}</option>{filteredMatches.map(match => <option key={match.id} value={match.id}>{dateTime(match.kickoff)} · {match.home_team} – {match.away_team} · {match.competition ?? ''}</option>)}</select></label>
         </div>
         <button className="btn-primary" onClick={() => void loadDossier()} disabled={!selectedId || loading || loadingMatches}>{loading ? 'Analisi in corso…' : 'Genera dossier prepartita'}</button>
       </div>
