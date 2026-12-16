@@ -97,11 +97,20 @@ class SisalOddsFeed:
     BASE_URL = "https://odss-api.com"
 
     def __init__(self, api_key: str, bookmakers: str = "sisal", timeout: float = 20.0, base_url: str | None = None):
-        if not api_key or not api_key.strip():
+        if not isinstance(api_key, str) or not api_key.strip():
             raise ValueError("ODDS_API_KEY is required")
+        if not isinstance(bookmakers, str) or not bookmakers.strip():
+            raise ValueError("At least one bookmaker identifier is required")
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout <= 0 or timeout > 120:
+            raise ValueError("timeout must be a finite number between 0 and 120 seconds")
+        normalized_books = [value.strip().lower() for value in bookmakers.split(",") if value.strip()]
+        if not normalized_books or any(not re.fullmatch(r"[a-z0-9_-]{1,40}", value) for value in normalized_books):
+            raise ValueError("bookmaker identifiers contain invalid values")
+        if base_url is not None and (not isinstance(base_url, str) or not base_url.startswith(("https://", "http://"))):
+            raise ValueError("base_url must be an absolute HTTP(S) URL")
         self.api_key = api_key.strip()
-        self.bookmakers = bookmakers.strip() or "sisal"
-        self.timeout = timeout
+        self.bookmakers = ",".join(dict.fromkeys(normalized_books))
+        self.timeout = float(timeout)
         self.base_url = (base_url or self.BASE_URL).rstrip("/")
 
     def get_odds(
@@ -111,8 +120,12 @@ class SisalOddsFeed:
         markets: str = "1x2",
         limit: int = 5000,
     ):
-        if not 1 <= limit <= 5000:
-            raise ValueError("limit must be between 1 and 5000")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 5000:
+            raise ValueError("limit must be an integer between 1 and 5000")
+        if not isinstance(sport, str) or not sport.strip():
+            raise ValueError("sport must be a non-empty string")
+        if not isinstance(markets, str) or not markets.strip():
+            raise ValueError("markets must be a non-empty string")
         params = {
             "sport": sport,
             "market": markets,
@@ -121,7 +134,6 @@ class SisalOddsFeed:
             "playable_it": "true",
             "state": "prematch",
             "content": "match",
-            "country": "IT",
             "limit": limit,
         }
         if league:
@@ -204,8 +216,9 @@ class SisalOddsFeed:
                         if updated.tzinfo is None:
                             updated = updated.replace(tzinfo=timezone.utc)
                         age = (datetime.now(timezone.utc) - updated.astimezone(timezone.utc)).total_seconds()
-                        if age >= -120:
-                            age_seconds = max(0.0, age)
+                        # A future provider timestamp is not evidence of freshness.
+                        if age >= 0:
+                            age_seconds = age
                     except (TypeError, ValueError):
                         age_seconds = None
                 is_stale = age_seconds is None or age_seconds > 900
