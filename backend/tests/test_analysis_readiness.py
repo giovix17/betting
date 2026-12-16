@@ -62,6 +62,9 @@ def test_value_scanner_fails_closed_when_no_model_or_backtest_exists():
         assert result["items"] == []
         assert result["checks"]
         assert result["safety"]["signals_emitted"] is False
+        economic = next(item for item in result["checks"] if item["id"] == "economic_backtest")
+        assert economic["status"] == "fail"
+        assert result["safety"]["economic_edge_confirmed"] is False
     finally:
         engine.dispose()
 
@@ -107,3 +110,36 @@ def test_complete_market_rejects_unknown_suspension_status():
         for selection in ("HOME", "DRAW", "AWAY")
     ]
     assert _complete_sisal_market_count(rows) == 0
+
+
+
+def test_value_scanner_does_not_pool_historical_matches_across_competitions():
+    from datetime import datetime
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.api.analysis import value_scanner
+    from app.database.models import Base, HistoricalBacktestRun, HistoricalMatch
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        for index in range(500):
+            db.add(HistoricalMatch(
+                fingerprint=f"{index:064x}", competition="PL", season="2025-2026",
+                match_date=datetime(2025, 8, 1), home_team=f"Home {index}",
+                away_team=f"Away {index}", home_goals=1, away_goals=0,
+                source="verified-test-source",
+            ))
+        db.add(HistoricalBacktestRun(
+            competition="SA", season="2025-2026", training_matches=400,
+            test_matches_available=100, test_matches_evaluated=100,
+            cutoff_date=datetime(2025, 8, 1), metrics_json="{}",
+            status="expanding_window_walk_forward_research",
+        ))
+        db.commit()
+        result = value_scanner(db)
+    historical = next(item for item in result["checks"] if item["id"] == "historical_data")
+    assert historical["observed"] == 0
+    assert historical["status"] == "fail"
+    assert result["data"]["historical_matches_all_competitions"] == 500
+    engine.dispose()
