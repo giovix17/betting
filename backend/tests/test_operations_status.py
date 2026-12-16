@@ -373,5 +373,5 @@ def test_data_status_reports_fixture_provenance_coverage():
     assert stored["matches_with_source"] == 1
     assert stored["matches_with_source_timestamp"] == 1
     assert stored["latest_fixture_source_update_at"] == "2026-12-16T10:00:00Z"
-    assert stored["fixture_sources"] == [{"source": None, "records": 1}, {"source": "football-data.org", "records": 1}] or stored["fixture_sources"] == [{"source": "football-data.org", "records": 1}, {"source": None, "records": 1}]
+    assert {item["source"]: item["records"] for item in stored["fixture_sources"]} == {"unknown": 1, "football-data.org": 1}
     engine.dispose()
