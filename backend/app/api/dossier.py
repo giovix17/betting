@@ -9,7 +9,6 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
-from app.collectors.api_football_provider import ApiFootballAccountSuspended, ApiFootballInvalidKey, ApiFootballProvider
 from app.collectors.dossier_fallback import build_partial_dossier, competition_code
 from app.collectors.pitchapi_provider import PitchAPIError, PitchAPIProvider
 from app.collectors.football_data_provider import FootballDataProvider
@@ -19,8 +18,6 @@ from app.database.models import DossierCache, Match, ProviderDailyUsage
 
 router = APIRouter()
 _CACHE_TTL = 6 * 60 * 60
-_MAX_DAILY_PROVIDER_CALLS = 70
-_PROVIDER_CALLS_PER_DOSSIER = 9
 _PITCHAPI_DAILY_CALL_LIMIT = 3000
 _PITCHAPI_MAX_CALLS_PER_DOSSIER = 15
 _DOSSIER_CACHE_SCHEMA = 2
@@ -32,7 +29,6 @@ def _match_signature(match: Match) -> str:
     identity = {
         "schema": _DOSSIER_CACHE_SCHEMA,
         "providers": {
-            "api_football": bool(settings.API_FOOTBALL_KEY),
             "football_data": bool(settings.FOOTBALL_DATA_API_KEY),
             "pitchapi": bool(settings.PITCHAPI_API_KEY),
         },
@@ -122,35 +118,6 @@ def _store_dossier_cache(db: Session, match: Match, payload: dict, now: datetime
         raise HTTPException(status_code=503, detail="Persistent dossier cache could not be updated.") from exc
 
 
-def _reserve_budget(db: Session, now: datetime | None = None) -> None:
-    """Atomically reserve the dossier's provider-call budget in persistent storage."""
-    usage_date = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).date().isoformat()
-    table = ProviderDailyUsage.__table__
-    dialect = db.get_bind().dialect.name
-    if dialect == "postgresql":
-        insert_statement = pg_insert(table)
-    elif dialect == "sqlite":
-        insert_statement = sqlite_insert(table)
-    else:
-        raise HTTPException(status_code=503, detail="Database dialect does not support atomic provider quota reservations.")
-
-    statement = insert_statement.values(
-        provider="api_football", usage_date=usage_date, calls=_PROVIDER_CALLS_PER_DOSSIER,
-    ).on_conflict_do_update(
-        index_elements=[table.c.provider, table.c.usage_date],
-        set_={"calls": table.c.calls + _PROVIDER_CALLS_PER_DOSSIER},
-        where=table.c.calls + _PROVIDER_CALLS_PER_DOSSIER <= _MAX_DAILY_PROVIDER_CALLS,
-    ).returning(table.c.calls)
-    try:
-        reserved_calls = db.execute(statement).scalar_one_or_none()
-        db.commit()
-    except Exception as exc:
-        db.rollback()
-        raise HTTPException(status_code=503, detail="Impossibile verificare il budget giornaliero API-Football sul database.") from exc
-    if reserved_calls is None:
-        raise HTTPException(status_code=429, detail="Budget prudenziale API-Football raggiunto: massimo 7 dossier completi al giorno per data UTC. La quota del provider resta separata.")
-
-
 def _reserve_pitchapi_budget(db: Session, now: datetime | None = None) -> bool:
     """Reserve the worst-case request count atomically before calling PitchAPI."""
     usage_date = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).date().isoformat()
@@ -177,9 +144,17 @@ def _reserve_pitchapi_budget(db: Session, now: datetime | None = None) -> bool:
 
 def _attach_pitchapi_data(result: dict, match: Match, db: Session) -> dict:
     """Enrich the dossier with free-tier xG and lineup data when a key is configured."""
+    if settings.DATA_MODE != "LIVE":
+        result["pitchapi"] = {"configured": bool(settings.PITCHAPI_API_KEY), "active": False, "status": "disabled_by_mode", "note": "Modalità dati non LIVE: nessuna richiesta PitchAPI inviata."}
+        return result
     if not settings.PITCHAPI_API_KEY:
         result["pitchapi"] = {"configured": False, "active": False, "status": "not_configured",
                               "note": "PitchAPI non configurato. La chiave gratuita abilita xG recenti e formazioni previste/confermate."}
+        return result
+    if not settings.PITCHAPI_BETTING_USE_AUTHORIZED:
+        warning = "PitchAPI non viene interrogato: il provider dichiara che il servizio non è un feed con licenza per integrazioni betting. Richiesta conferma scritta prima di attivare l'integrazione."
+        result["pitchapi"] = {"configured": True, "active": False, "status": "blocked_licensing", "warning": warning}
+        result.setdefault("coverage", {}).setdefault("warnings", []).append(warning)
         return result
     if not _reserve_pitchapi_budget(db):
         warning = "Budget giornaliero PitchAPI non disponibile o raggiunto: nessuna richiesta aggiuntiva è stata inviata."
@@ -217,7 +192,7 @@ def _attach_pitchapi_data(result: dict, match: Match, db: Session) -> dict:
     season_data = xg_data.pop("season_data", None) or {}
     result["xg_data"] = xg_data
     # Reuse the same free league-results response for useful pre-match context.
-    # Never overwrite richer API-Football/football-data fields with a smaller sample.
+    # Never overwrite richer football-data.org fields with a smaller sample.
     if season_data:
         if not coverage.get("team_statistics") and season_data.get("team_statistics"):
             result["team_statistics"] = season_data["team_statistics"]
@@ -261,104 +236,92 @@ def _attach_pitchapi_data(result: dict, match: Match, db: Session) -> dict:
 
 
 def _fallback_dossier(match: Match, reason: str) -> dict:
-    if not settings.FOOTBALL_DATA_API_KEY:
-        if settings.PITCHAPI_API_KEY:
-            match_payload = {"id": match.id, "competition": match.competition,
-                             "kickoff": match.kickoff.isoformat() if match.kickoff else None,
-                             "home_team": match.home_team, "away_team": match.away_team, "status": match.status}
-            result = build_partial_dossier(match_payload,
-                {"table": [], "competition": match.competition, "season": None},
-                fallback_reason=reason, recent_results={"home": [], "away": []})
-            result["source"] = "PitchAPI (dossier parziale)"
-            result["fallback"]["provider"] = "PitchAPI"
-            result["fallback"]["coverage"] = "lineups_and_recent_xg_when_covered"
-            result["lineups"]["note"] = "Formazioni previste o confermate tramite PitchAPI, quando disponibili per la partita."
-            result["injuries"]["note"] = "Non disponibile: PitchAPI non fornisce un feed infortuni verificato e nessuna fonte alternativa verificata è collegata."
-            result["coverage"]["warnings"] = [
-                f"API-Football non disponibile: {reason}",
-                "FOOTBALL_DATA_API_KEY non configurata: classifica e forma risultati non disponibili.",
-                "Indisponibili non disponibili: nessun feed alternativo verificato è collegato."]
-            result["notice"] = "Dossier parziale: PitchAPI può fornire formazioni e xG descrittivi quando coperti. Non fornisce un feed infortuni né quote; i dati mancanti non vengono stimati. I termini PitchAPI consentono un ampio uso degli output API, anche commerciale e con redistribuzione, ma non concedono diritti esclusivi sui dati di terze parti. Verificare i diritti applicabili sui dati delle competizioni prima di qualsiasi distribuzione pubblica o commerciale."
-            return result
-        raise HTTPException(status_code=503, detail=f"API-Football non disponibile ({reason}). Configura FOOTBALL_DATA_API_KEY oppure PITCHAPI_API_KEY per il dossier alternativo gratuito.")
+    """Return an honest partial dossier even when an upstream feed is unavailable."""
+    match_payload = {
+        "id": match.id, "competition": match.competition,
+        "kickoff": match.kickoff.isoformat() if match.kickoff else None,
+        "home_team": match.home_team, "away_team": match.away_team, "status": match.status,
+    }
+    standings = {"table": [], "competition": match.competition, "season": None}
+    recent_results = {"home": [], "away": []}
+    warnings = []
     code = competition_code(match.competition)
-    if not code:
-        raise HTTPException(status_code=503, detail=f"API-Football non disponibile ({reason}). Il fallback football-data.org non riconosce la competizione {match.competition!r}.")
     allowed_competitions = {
         item.strip().upper()
         for item in settings.FOOTBALL_DATA_COMPETITIONS.split(",")
         if item.strip()
     }
-    if code not in allowed_competitions:
-        raise HTTPException(
-            status_code=503,
-            detail=f"Fallback non disponibile: {code} non è incluso in FOOTBALL_DATA_COMPETITIONS. Verifica anche la copertura del piano football-data.org.",
-        )
-    try:
-        standings = FootballDataProvider(
+    provider = None
+    if settings.DATA_MODE != "LIVE":
+        warnings.append("Modalità dati non LIVE: football-data.org non viene interrogato.")
+    elif not settings.FOOTBALL_DATA_API_KEY:
+        warnings.append("FOOTBALL_DATA_API_KEY non configurata: classifica e forma esterna non verificabili.")
+    elif not code:
+        warnings.append(f"football-data.org non riconosce la competizione {match.competition!r}.")
+    elif code not in allowed_competitions:
+        warnings.append(f"Competizione {code} non inclusa nella allowlist configurata o nel piano del provider.")
+    elif settings.DATA_MODE == "LIVE":
+        provider = FootballDataProvider(
             api_key=settings.FOOTBALL_DATA_API_KEY,
             competitions=settings.FOOTBALL_DATA_COMPETITIONS,
-        ).get_standings(code)
-    except httpx.HTTPStatusError as exc:
-        status = exc.response.status_code
-        detail = ("football-data.org: chiave non valida." if status == 401
-                  else "football-data.org: competizione non inclusa nel piano gratuito o accesso negato." if status == 403
-                  else "football-data.org: limite gratuito raggiunto." if status == 429
-                  else f"football-data.org ha restituito HTTP {status}.")
-        raise HTTPException(status_code=503, detail=f"Fallback non disponibile. {detail} API-Football: {reason}") from exc
-    except httpx.HTTPError as exc:
-        raise HTTPException(status_code=503, detail=f"Entrambi i provider sono temporaneamente irraggiungibili. API-Football: {reason}") from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=503, detail=f"Risposta football-data.org non valida o non coerente: {exc}") from exc
-    provider = FootballDataProvider(
-        api_key=settings.FOOTBALL_DATA_API_KEY,
-        competitions=settings.FOOTBALL_DATA_COMPETITIONS,
-    )
-    recent_results = {"home": [], "away": []}
-    recent_warnings = []
-    if match.kickoff:
-        for side, row in (
-            ("home", next((item for item in standings.get("table", []) if item.get("team") and item.get("team_id") and item.get("team") == match.home_team), None)),
-            ("away", next((item for item in standings.get("table", []) if item.get("team") and item.get("team_id") and item.get("team") == match.away_team), None)),
-        ):
+        )
+        try:
+            standings = provider.get_standings(code)
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            detail = (
+                "chiave non valida" if status == 401
+                else "competizione non inclusa nel piano o accesso negato" if status == 403
+                else "limite richieste raggiunto" if status == 429
+                else f"HTTP {status}"
+            )
+            warnings.append(f"football-data.org: {detail}. Classifica e forma non disponibili.")
+            provider = None
+        except (httpx.HTTPError, ValueError) as exc:
+            warnings.append(f"football-data.org non disponibile ({type(exc).__name__}). Classifica e forma non disponibili.")
+            provider = None
+
+    if provider and match.kickoff:
+        from app.collectors.dossier_fallback import _team_key
+        table = standings.get("table") or []
+        for side, target in (("home", match.home_team), ("away", match.away_team)):
+            row = next((item for item in table if item.get("team_id") and _team_key(item.get("team")) == _team_key(target)), None)
             if row is None:
-                # Match names can differ from provider labels. Use the same
-                # conservative normalized aliases as the dossier builder.
-                from app.collectors.dossier_fallback import _team_key
-                target = match.home_team if side == "home" else match.away_team
-                row = next((item for item in standings.get("table", []) if item.get("team_id") and _team_key(item.get("team")) == _team_key(target)), None)
-            if row is None:
-                recent_warnings.append(f"Forma {side}: squadra non riconciliata con la classifica football-data.org.")
+                warnings.append(f"Forma {side}: squadra non riconciliata con la classifica football-data.org.")
                 continue
             try:
                 recent_results[side] = provider.get_team_recent_matches(
-                    int(row["team_id"]),
-                    before=match.kickoff,
-                    competition_code=code,
+                    int(row["team_id"]), before=match.kickoff, competition_code=code,
                 )
             except httpx.HTTPStatusError as exc:
-                status = exc.response.status_code
-                recent_warnings.append(f"Forma {side}: football-data.org HTTP {status}.")
+                warnings.append(f"Forma {side}: football-data.org HTTP {exc.response.status_code}.")
             except (httpx.HTTPError, ValueError) as exc:
-                recent_warnings.append(f"Forma {side}: recupero risultati non riuscito ({type(exc).__name__}).")
-    else:
-        recent_warnings.append("Forma recente non disponibile: orario partita mancante.")
-    result = build_partial_dossier({
-        "id": match.id, "competition": match.competition,
-        "kickoff": match.kickoff.isoformat() if match.kickoff else None,
-        "home_team": match.home_team, "away_team": match.away_team, "status": match.status,
-    }, standings, fallback_reason=reason, recent_results=recent_results)
-    result["coverage"]["warnings"].extend(recent_warnings)
-    result["match"] = {
-        "id": match.id, "competition": match.competition,
-        "kickoff": match.kickoff.isoformat() if match.kickoff else None,
-        "home_team": match.home_team, "away_team": match.away_team, "status": match.status,
-    }
+                warnings.append(f"Forma {side}: recupero risultati non riuscito ({type(exc).__name__}).")
+
+    result = build_partial_dossier(
+        match_payload, standings, fallback_reason=reason, recent_results=recent_results,
+    )
+    result["coverage"]["warnings"].extend(warnings)
+    result["match"] = match_payload
+    result["source"] = (
+        "football-data.org (dossier parziale)"
+        if standings.get("table") else "Fonti esterne non disponibili (dossier parziale)"
+    )
+    result["notice"] = (
+        "Dossier parziale: sono mostrate soltanto informazioni verificate. "
+        "Formazioni, indisponibili, xG e quote restano assenti quando nessuna fonte "
+        "li restituisce per questa partita; non vengono stimati né generati."
+    )
     return result
 
 
 @router.get("/{match_id}")
 def get_pre_match_dossier(match_id: int, db: Session = Depends(get_db)):
+    """Build a transparent dossier from football-data.org plus PitchAPI enrichment.
+
+    football-data.org is the primary standings/results feed;
+    PitchAPI enriches only the fields it actually returns for this fixture.
+    """
     match = db.query(Match).filter(Match.id == match_id).first()
     if match is None:
         raise HTTPException(status_code=404, detail="Partita non trovata nel calendario locale.")
@@ -366,57 +329,10 @@ def get_pre_match_dossier(match_id: int, db: Session = Depends(get_db)):
     if cached is not None:
         return {**cached, "cache_hit": True}
 
-    # Do not fail the whole dossier when API-Football is not configured.
-    if not settings.API_FOOTBALL_KEY:
-        result = _fallback_dossier(match, "API_FOOTBALL_KEY non configurata")
-        _attach_pitchapi_data(result, match, db)
-        _store_dossier_cache(db, match, result)
-        return {**result, "cache_hit": False}
-
-    # A previous request may already have opened the account-wide circuit.
-    # Avoid reserving nine calls or touching API-Football again during cooldown.
-    suspended, suspension_reason = ApiFootballProvider.suspension_state()
-    if suspended:
-        result = _fallback_dossier(match, suspension_reason or "Account API-Football sospeso")
-        _attach_pitchapi_data(result, match, db)
-        _store_dossier_cache(db, match, result)
-        return {**result, "cache_hit": False}
-
-    provider = ApiFootballProvider(settings.API_FOOTBALL_KEY)
-    try:
-        # API-Football's /status endpoint does not consume fixture quota.
-        # Validate credentials before reserving nine calls for a dossier.
-        provider.validate_credentials()
-    except ApiFootballInvalidKey as exc:
-        result = _fallback_dossier(match, str(exc))
-    except ApiFootballAccountSuspended as exc:
-        result = _fallback_dossier(match, str(exc))
-    except ValueError as exc:
-        result = _fallback_dossier(match, str(exc))
-    else:
-        _reserve_budget(db)
-        provider_match = {
-            "kickoff": match.kickoff.isoformat() if match.kickoff else None,
-            "home_team": match.home_team, "away_team": match.away_team,
-            "competition": match.competition,
-        }
-        try:
-            result = provider.get_dossier(provider_match)
-        except ApiFootballAccountSuspended as exc:
-            result = _fallback_dossier(match, str(exc))
-        except httpx.HTTPStatusError as exc:
-            status = exc.response.status_code
-            if status in {401, 403, 429} or status >= 500:
-                result = _fallback_dossier(match, f"API-Football HTTP {status}")
-            else:
-                raise HTTPException(status_code=502, detail=f"API-Football ha restituito HTTP {status}.") from exc
-        except httpx.HTTPError:
-            result = _fallback_dossier(match, "API-Football temporaneamente irraggiungibile")
-        except LookupError as exc:
-            result = _fallback_dossier(match, str(exc))
-        except ValueError as exc:
-            result = _fallback_dossier(match, str(exc))
-
+    result = _fallback_dossier(
+        match,
+        "Dossier parziale: football-data.org fornisce classifica e risultati quando disponibili; PitchAPI può arricchire le sezioni coperte.",
+    )
     result["match"] = {
         "id": match.id, "competition": match.competition,
         "kickoff": match.kickoff.isoformat() if match.kickoff else None,

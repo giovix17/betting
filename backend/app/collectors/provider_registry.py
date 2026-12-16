@@ -16,20 +16,12 @@ _PROVIDER_DEFINITIONS = (
         "limitations": "Piano gratuito: copertura e ritardo dipendono dal piano; niente xG, infortuni o formazioni confermate.",
     },
     {
-        "id": "api_football",
-        "name": "API-Football v3",
-        "category": "dossier_enrichment",
-        "probe_key": "api_football",
-        "capabilities": ["team_statistics", "head_to_head", "injuries_when_available", "lineups_when_available"],
-        "limitations": "Credenziale e account possono essere sospesi o limitati dal piano; nessun dato è garantito per ogni partita.",
-    },
-    {
         "id": "pitchapi",
         "name": "PitchAPI",
         "category": "dossier_enrichment",
         "probe_key": "pitchapi",
         "capabilities": ["lineups_when_covered", "shot_xg_when_covered", "competition_results_when_covered"],
-        "limitations": "Provider opzionale; disponibilità per fixture da verificare. Non sostituisce un feed infortuni o quote.",
+        "limitations": "Non è dichiarato feed con licenza per integrazioni betting; blocco applicativo attivo finché il provider non conferma per iscritto l'uso previsto.",
     },
     {
         "id": "odds_aggregator",
@@ -66,13 +58,10 @@ def build_provider_registry(config, last_probe: dict | None = None) -> list[dict
             "configured": bool(config.FOOTBALL_DATA_API_KEY),
             "enabled": config.DATA_MODE == "LIVE",
         },
-        "api_football": {
-            "configured": bool(config.API_FOOTBALL_KEY),
-            "enabled": True,
-        },
         "pitchapi": {
             "configured": bool(config.PITCHAPI_API_KEY),
             "enabled": True,
+            "betting_use_authorized": bool(getattr(config, "PITCHAPI_BETTING_USE_AUTHORIZED", False)),
         },
         "odds_aggregator": {
             "configured": bool(config.ODDS_API_KEY),
@@ -92,6 +81,8 @@ def build_provider_registry(config, last_probe: dict | None = None) -> list[dict
         probe_result = probe.get(definition["probe_key"]) if definition["probe_key"] else None
         if definition["id"] == "sisal_direct":
             status = "not_implemented"
+        elif definition["id"] == "pitchapi" and configured and not runtime["betting_use_authorized"]:
+            status = "blocked_licensing"
         elif not enabled:
             status = "disabled" if not configured else "configured_but_mode_disabled"
         elif not configured:

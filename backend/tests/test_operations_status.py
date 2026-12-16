@@ -44,26 +44,6 @@ def test_provider_network_errors_return_safe_message():
 
 
 
-def test_data_status_reports_dossier_provider_configuration_and_budget(monkeypatch):
-    from sqlalchemy import create_engine
-    from sqlalchemy.orm import Session
-    from app.database.models import Base
-
-    engine = create_engine("sqlite:///:memory:")
-    Base.metadata.create_all(engine)
-    monkeypatch.setattr(operations.settings, "API_FOOTBALL_KEY", "configured-test-key")
-    with Session(engine) as db:
-        result = operations.get_data_status(db)
-
-    dossier = result["providers"]["pre_match_dossier"]
-    assert dossier["provider"] == "API-Football v3"
-    assert dossier["status"] == "configured_not_probed"
-    assert dossier["quota_policy"]["estimated_provider_calls_per_dossier"] == 9
-    assert dossier["quota_policy"]["maximum_dossiers_per_day"] == 7
-    assert dossier["quota_policy"]["automatic_polling"] is False
-    assert result["capabilities"]["value_scanner_enabled"] is False
-    engine.dispose()
-
 
 def test_provider_400_diagnostic_includes_safe_upstream_hint():
     request = httpx.Request("GET", "https://provider.example/api")
@@ -106,68 +86,6 @@ def test_data_status_reports_duplicate_fixtures_and_unknown_quote_age():
     engine.dispose()
 
 
-
-def test_probe_checks_api_football_key_with_single_status_call(monkeypatch):
-    from app.api import operations
-    from app.collectors.api_football_provider import ApiFootballProvider
-
-    calls = []
-    class FakeApiFootball:
-        def __init__(self, api_key):
-            assert api_key == "configured-test-key"
-        def validate_credentials(self):
-            calls.append("status")
-
-    monkeypatch.setattr(operations.settings, "API_FOOTBALL_KEY", "configured-test-key")
-    monkeypatch.setattr(operations.settings, "DATA_MODE", "DISABLED")
-    monkeypatch.setattr(operations.settings, "FOOTBALL_DATA_API_KEY", None)
-    monkeypatch.setattr(operations.settings, "ODDS_API_KEY", None)
-    monkeypatch.setattr(operations, "ApiFootballProvider", FakeApiFootball)
-    monkeypatch.setattr(operations, "_claim_probe_slot", lambda: 0)
-    operations._LAST_PROBE_SUMMARY = None
-
-    from sqlalchemy import create_engine
-    from sqlalchemy.orm import Session
-    from app.database.models import Base
-    engine = create_engine("sqlite:///:memory:")
-    Base.metadata.create_all(engine)
-    with Session(engine) as db:
-        result = operations.probe_live_data(db)
-
-    assert calls == ["status"]
-    assert result["api_football"]["status"] == "reachable"
-    assert result["api_football"]["quota_note"].startswith("Preflight account-status only")
-    engine.dispose()
-
-
-def test_probe_sanitizes_invalid_api_football_key(monkeypatch):
-    from app.api import operations
-    from app.collectors.api_football_provider import ApiFootballInvalidKey
-
-    class InvalidKeyProvider:
-        def __init__(self, api_key):
-            pass
-        def validate_credentials(self):
-            raise ApiFootballInvalidKey("do not expose token material")
-
-    monkeypatch.setattr(operations.settings, "API_FOOTBALL_KEY", "secret-value")
-    monkeypatch.setattr(operations.settings, "DATA_MODE", "DISABLED")
-    monkeypatch.setattr(operations.settings, "FOOTBALL_DATA_API_KEY", None)
-    monkeypatch.setattr(operations.settings, "ODDS_API_KEY", None)
-    monkeypatch.setattr(operations, "ApiFootballProvider", InvalidKeyProvider)
-    monkeypatch.setattr(operations, "_claim_probe_slot", lambda: 0)
-    from sqlalchemy import create_engine
-    from sqlalchemy.orm import Session
-    from app.database.models import Base
-    engine = create_engine("sqlite:///:memory:")
-    Base.metadata.create_all(engine)
-    with Session(engine) as db:
-        result = operations.probe_live_data(db)
-
-    assert result["api_football"]["status"] == "error"
-    assert "secret-value" not in str(result)
-    assert "do not expose token material" not in str(result)
-    engine.dispose()
 
 
 
@@ -258,7 +176,7 @@ def test_data_status_exposes_pitchapi_configuration_and_daily_budget(monkeypatch
         result = operations.get_data_status(db)
 
     provider = result["providers"]["pitchapi"]
-    assert provider["status"] == "configured_not_probed"
+    assert provider["status"] == "blocked_licensing"
     assert provider["credential_configured"] is True
     assert provider["quota_policy"]["calls_reserved_today"] == 45
     assert provider["quota_policy"]["calls_reserved_per_dossier"] == 15
@@ -440,7 +358,7 @@ def test_central_provider_registry_separates_config_from_verified_reachability()
 
     config = SimpleNamespace(
         DATA_MODE="LIVE", FOOTBALL_DATA_API_KEY="fixture-key",
-        API_FOOTBALL_KEY=None, PITCHAPI_API_KEY="pitch-key",
+        PITCHAPI_API_KEY="pitch-key", PITCHAPI_BETTING_USE_AUTHORIZED=False,
         ODDS_API_KEY="odds-key", SISAL_API_KEY="direct-key", SISAL_ENDPOINT="https://sisal.example",
     )
     registry = {item["id"]: item for item in build_provider_registry(config, {
@@ -450,8 +368,7 @@ def test_central_provider_registry_separates_config_from_verified_reachability()
     })}
     assert registry["football_data"]["status"] == "reachable"
     assert registry["football_data"]["credential_configured"] is True
-    assert registry["api_football"]["status"] == "missing_credentials"
-    assert registry["pitchapi"]["status"] == "configured_not_probed"
+    assert registry["pitchapi"]["status"] == "blocked_licensing"
     assert registry["odds_aggregator"]["status"] == "error"
     assert registry["sisal_direct"]["status"] == "not_implemented"
     assert registry["sisal_direct"]["enabled"] is False
@@ -459,7 +376,7 @@ def test_central_provider_registry_separates_config_from_verified_reachability()
 
 
 
-def test_data_status_restores_latest_provider_probe_from_database(monkeypatch):
+def test_data_status_ignores_retired_provider_probe_from_database(monkeypatch):
     from datetime import datetime
     from sqlalchemy import create_engine
     from sqlalchemy.orm import Session
@@ -469,16 +386,24 @@ def test_data_status_restores_latest_provider_probe_from_database(monkeypatch):
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
     with Session(engine) as db:
-        db.add(ProviderProbeStatus(
-            provider="api_football", status="error",
-            checked_at=datetime(2026, 12, 16, 10, 30),
-            payload_json='{"status":"error","message":"Account sospeso"}',
-        ))
+        db.add_all([
+            ProviderProbeStatus(
+                provider="api_football", status="error",
+                checked_at=datetime(2026, 12, 16, 10, 30),
+                payload_json='{"status":"error","message":"legacy suspended account"}',
+            ),
+            ProviderProbeStatus(
+                provider="fixtures_and_results", status="reachable",
+                checked_at=datetime(2026, 12, 16, 11, 0),
+                payload_json='{"status":"reachable"}',
+            ),
+        ])
         db.commit()
         result = operations.get_data_status(db)
-    assert result["last_probe"]["api_football"]["status"] == "error"
-    assert result["last_probe"]["api_football"]["message"] == "Account sospeso"
-    assert result["last_probe"]["checked_at"] == "2026-12-16T10:30:00Z"
+
+    assert "api_football" not in result["last_probe"]
+    assert result["last_probe"]["fixtures_and_results"]["status"] == "reachable"
+    assert result["last_probe"]["checked_at"] == "2026-12-16T11:00:00Z"
     assert "persistite nel database" in result["capabilities"]["note"]
     engine.dispose()
 
@@ -488,7 +413,6 @@ def test_probe_persists_provider_status_for_restart_recovery(monkeypatch):
     from sqlalchemy.orm import Session
     from app.database.models import Base, ProviderProbeStatus
 
-    monkeypatch.setattr(operations.settings, "API_FOOTBALL_KEY", None)
     monkeypatch.setattr(operations.settings, "DATA_MODE", "DISABLED")
     monkeypatch.setattr(operations.settings, "FOOTBALL_DATA_API_KEY", None)
     monkeypatch.setattr(operations.settings, "ODDS_API_KEY", None)
@@ -498,8 +422,7 @@ def test_probe_persists_provider_status_for_restart_recovery(monkeypatch):
     with Session(engine) as db:
         result = operations.probe_live_data(db)
         rows = {row.provider: row for row in db.query(ProviderProbeStatus).all()}
-    assert set(rows) == {"fixtures_and_results", "sisal_odds", "api_football"}
-    assert rows["api_football"].status == result["api_football"]["status"] == "skipped"
+    assert set(rows) == {"fixtures_and_results", "sisal_odds"}
     assert rows["fixtures_and_results"].payload_json
     engine.dispose()
 
