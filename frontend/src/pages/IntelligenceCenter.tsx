@@ -2,7 +2,7 @@ import React, { FormEvent, useCallback, useEffect, useState } from 'react';
 import {
   matchFixtureEvidence, getAvailableResearchFixtures, getPredictionArchive, archivePredictionSnapshot, archiveResearchEvaluation,
   recordPredictionOutcome, getDataQualityOverview, getValidationComparisons,
-  getPerformanceOverview,
+  runIntelligenceWalkForward, getPerformanceOverview,
 } from '../services/api';
 
 const localDateTime = (date: Date) => {
@@ -17,6 +17,8 @@ const IntelligenceCenter = () => {
   const [performance, setPerformance] = useState<any>(null);
   const [validations, setValidations] = useState<any[]>([]);
   const [predictions, setPredictions] = useState<any[]>([]);
+  const [validationCompetition, setValidationCompetition] = useState('SA');
+  const [runningValidation, setRunningValidation] = useState(false);
   const [availableFixtures, setAvailableFixtures] = useState<any[]>([]);
   const [selectedFixtureId, setSelectedFixtureId] = useState('');
   const [loading, setLoading] = useState(true);
@@ -121,6 +123,18 @@ const IntelligenceCenter = () => {
     finally { setArchivingEvaluation(false); }
   };
 
+  const runWalkForward = async () => {
+    setRunningValidation(true); setError(''); setNotice('');
+    try {
+      const result = await runIntelligenceWalkForward(validationCompetition, 'all', 4);
+      const data = result.data || {};
+      setNotice('Validazione completata e salvata · ' + (data.test_matches_evaluated ?? 0) + ' partite valutate · ' + (data.folds_completed ?? data.fold_results?.length ?? 0) + ' fold. Controlla le metriche e confrontale solo con run omogenee.');
+      await refresh();
+    } catch (err:any) {
+      setError(err?.response?.data?.detail || 'Validazione non eseguibile: verifica prima la copertura storica del campionato selezionato.');
+    } finally { setRunningValidation(false); }
+  };
+
   const settlePrediction = async (id: number, actual: string) => {
     if (!outcomeReference.trim()) { setError('Inserisci prima il riferimento verificabile della fonte del risultato.'); return; }
     setError(''); setNotice('');
@@ -205,7 +219,13 @@ const IntelligenceCenter = () => {
     </section>
 
     <section className="panel space-y-4">
-      <div><h2 className="section-title">4. Walk-forward validation</h2><p className="mt-1 text-xs text-slate-500">Confronto tra run cronologici già salvati. Non vengono aggregati campionati o protocolli differenti.</p></div>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div><h2 className="section-title">4. Walk-forward validation</h2><p className="mt-1 text-xs text-slate-500">Avvia una nuova validazione cronologica sui dati storici reali del campionato selezionato oppure confronta le run già salvate.</p></div>
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="field-label">Campionato<select className="field-input mt-1 min-w-40" value={validationCompetition} onChange={e=>setValidationCompetition(e.target.value)}>{[['SA','Serie A'],['PL','Premier League'],['BL1','Bundesliga'],['PD','La Liga'],['FL1','Ligue 1']].map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label>
+          <button type="button" className="btn-primary" onClick={()=>void runWalkForward()} disabled={runningValidation}>{runningValidation ? 'Calcolo walk-forward…' : 'Esegui validazione'}</button>
+        </div>
+      </div>
       <div className="overflow-x-auto"><table className="min-w-full text-left text-xs"><thead className="text-slate-500"><tr><th className="p-2">Campionato</th><th className="p-2">Run</th><th className="p-2">Fold</th><th className="p-2">Test</th><th className="p-2">Log Loss</th><th className="p-2">Brier</th><th className="p-2">Brier Skill</th></tr></thead><tbody>{validations.map((item:any)=><tr key={item.run_id} className="border-t border-slate-800"><td className="p-2">{item.competition} · {item.season}</td><td className="p-2">#{item.run_id}<small className="block text-slate-500">{item.status}</small></td><td className="p-2">{item.folds_completed ?? '—'}</td><td className="p-2">{item.test_matches_evaluated}</td><td className="p-2">{num(item.metrics?.log_loss)}</td><td className="p-2">{num(item.metrics?.brier_score)}</td><td className="p-2">{num(item.metrics?.brier_skill_vs_uniform)}</td></tr>)}</tbody></table></div>
       {!validations.length && <p className="empty-state">Nessuna validazione salvata.</p>}
     </section>
