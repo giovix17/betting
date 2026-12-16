@@ -15,6 +15,7 @@ type Health = {
 type DataStatus = {
   generated_at?: string;
   data_mode?: string;
+  provider_registry?: { id: string; name: string; category: string; status: string; credential_configured: boolean; enabled: boolean; last_checked_at?: string | null; capabilities: string[]; limitations: string }[];
   providers?: {
     fixtures_and_results?: { provider?: string; status?: string; coverage?: string; competitions_requested?: string[] };
     sisal_odds?: { provider?: string; status?: string; bookmakers_requested?: string[]; license_note?: string; quota_policy?: { daily_call_limit?: number; daily_calls_reserved?: number; monthly_call_limit?: number; monthly_calls_reserved?: number; automatic_polling?: boolean; shared_across_board_and_probe?: boolean } };
@@ -58,6 +59,7 @@ const statusLabel = (status?: string) => ({
   configured_but_mode_disabled: 'Configurato · modalità disattivata',
   error: 'Errore verifica provider',
   reachable: 'Raggiungibile · verificato',
+  not_implemented: 'Non implementato',
 }[status ?? ''] ?? 'Non disponibile');
 
 const StatusRow = ({ label, value, detail }: { label: string; value: string; detail?: string }) => (
@@ -217,10 +219,24 @@ const Settings = () => {
       <p className="mt-1 text-xs text-slate-500">“Configurato · non verificato” significa che la credenziale esiste, non che il provider sia raggiungibile o abbia restituito dati.</p>
       <div className="mt-3">
         <StatusRow label="Backend API" value={health.status === 'ok' ? 'Raggiungibile' : 'Non confermata'} />
-        <StatusRow label={providers.pre_match_dossier?.provider ?? "API-Football"} value={statusLabel(providers.pre_match_dossier?.status ?? (health.api_football_configured ? "configured_not_probed" : "missing_credentials"))} detail={(providers.pre_match_dossier?.coverage_note ?? "Dossier prepartita: dati disponibili solo se restituiti dal provider.") + " · " + (providers.pre_match_dossier?.last_preflight?.message ?? "Preflight account non ancora eseguito.") + " · Budget: " + (providers.pre_match_dossier?.quota_policy?.daily_calls_reserved ?? 0) + "/" + (providers.pre_match_dossier?.quota_policy?.daily_call_limit ?? 70) + " chiamate oggi; " + (providers.pre_match_dossier?.quota_policy?.estimated_provider_calls_per_dossier ?? 9) + " per dossier, massimo " + (providers.pre_match_dossier?.quota_policy?.maximum_dossiers_per_day ?? 7) + " dossier/giorno; cache 6h; nessun polling."} />
-        <StatusRow label={providers.pitchapi?.provider ?? 'PitchAPI'} value={statusLabel(providers.pitchapi?.status)} detail={(providers.pitchapi?.coverage ?? 'Formazioni e xG quando disponibili.') + ' · Budget applicativo: ' + (providers.pitchapi?.quota_policy?.calls_reserved_today ?? 0) + '/' + (providers.pitchapi?.quota_policy?.application_daily_call_budget ?? 3000) + ' chiamate oggi; ' + (providers.pitchapi?.quota_policy?.calls_reserved_per_dossier ?? 15) + ' riservate per dossier. ' + (providers.pitchapi?.licensing_note ?? '')} />
-        <StatusRow label={providers.fixtures_and_results?.provider ?? 'Football-data.org'} value={statusLabel(providers.fixtures_and_results?.status)} detail={providers.fixtures_and_results?.coverage} />
-        <StatusRow label={providers.sisal_odds?.provider ?? 'Quote Sisal via aggregatore'} value={statusLabel(providers.sisal_odds?.status)} detail={(providers.sisal_odds?.bookmakers_requested ?? []).join(', ') + ' · Budget condiviso: ' + (providers.sisal_odds?.quota_policy?.daily_calls_reserved ?? 0) + '/' + (providers.sisal_odds?.quota_policy?.daily_call_limit ?? 14) + ' richieste oggi, ' + (providers.sisal_odds?.quota_policy?.monthly_calls_reserved ?? 0) + '/' + (providers.sisal_odds?.quota_policy?.monthly_call_limit ?? 450) + ' questo mese. Cache e limiti condivisi tra board e verifica manuale.'} />
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full min-w-[640px] text-left text-xs">
+            <thead><tr className="border-b border-slate-800 text-[10px] uppercase tracking-wide text-slate-500"><th className="py-2 pr-3">Provider</th><th className="py-2 pr-3">Stato</th><th className="py-2 pr-3">Credenziale</th><th className="py-2">Copertura / limiti</th></tr></thead>
+            <tbody>{(data.provider_registry ?? []).map(provider => <tr key={provider.id} className="border-b border-slate-800/70 align-top last:border-0">
+              <td className="py-3 pr-3"><div className="font-medium text-slate-200">{provider.name}</div><div className="mt-1 text-[10px] text-slate-500">{provider.category}</div></td>
+              <td className="py-3 pr-3 text-slate-300">{statusLabel(provider.status)}</td>
+              <td className="py-3 pr-3 text-slate-400">{provider.credential_configured ? 'Configurata' : 'Assente'}</td>
+              <td className="py-3 text-slate-400"><div>{provider.capabilities.length ? provider.capabilities.join(' · ') : 'Nessuna capacità attiva'}</div><div className="mt-1 text-[10px] text-slate-500">{provider.limitations}</div></td>
+            </tr>)}</tbody>
+          </table>
+          {!data.provider_registry?.length && <p className="py-3 text-xs text-slate-500">Registro provider non disponibile.</p>}
+        </div>
+        <div className="mt-3 border-t border-slate-800 pt-3">
+          <div className="text-xs font-semibold text-slate-400">Budget e dettagli operativi</div>
+          <StatusRow label={providers.pre_match_dossier?.provider ?? "API-Football"} value={statusLabel(providers.pre_match_dossier?.status ?? (health.api_football_configured ? "configured_not_probed" : "missing_credentials"))} detail={(providers.pre_match_dossier?.coverage_note ?? "Dossier prepartita: dati disponibili solo se restituiti dal provider.") + " · " + (providers.pre_match_dossier?.last_preflight?.message ?? "Preflight account non ancora eseguito.") + " · Budget: " + (providers.pre_match_dossier?.quota_policy?.daily_calls_reserved ?? 0) + "/" + (providers.pre_match_dossier?.quota_policy?.daily_call_limit ?? 70) + " chiamate oggi; " + (providers.pre_match_dossier?.quota_policy?.estimated_provider_calls_per_dossier ?? 9) + " per dossier, massimo " + (providers.pre_match_dossier?.quota_policy?.maximum_dossiers_per_day ?? 7) + " dossier/giorno; cache 6h; nessun polling."} />
+          <StatusRow label={providers.pitchapi?.provider ?? 'PitchAPI'} value={statusLabel(providers.pitchapi?.status)} detail={(providers.pitchapi?.coverage ?? 'Formazioni e xG quando disponibili.') + ' · Budget applicativo: ' + (providers.pitchapi?.quota_policy?.calls_reserved_today ?? 0) + '/' + (providers.pitchapi?.quota_policy?.application_daily_call_budget ?? 3000) + ' chiamate oggi; ' + (providers.pitchapi?.quota_policy?.calls_reserved_per_dossier ?? 15) + ' riservate per dossier. ' + (providers.pitchapi?.licensing_note ?? '')} />
+          <StatusRow label={providers.sisal_odds?.provider ?? 'Quote Sisal via aggregatore'} value={statusLabel(providers.sisal_odds?.status)} detail={(providers.sisal_odds?.bookmakers_requested ?? []).join(', ') + ' · Budget condiviso: ' + (providers.sisal_odds?.quota_policy?.daily_calls_reserved ?? 0) + '/' + (providers.sisal_odds?.quota_policy?.daily_call_limit ?? 14) + ' richieste oggi, ' + (providers.sisal_odds?.quota_policy?.monthly_calls_reserved ?? 0) + '/' + (providers.sisal_odds?.quota_policy?.monthly_call_limit ?? 450) + ' questo mese. Cache e limiti condivisi tra board e verifica manuale.'} />
+        </div>
         <StatusRow label="Modalità dati" value={data.data_mode ?? health.data_mode ?? '—'} />
         <StatusRow label="Almeno una fonte verificata" value={capabilities.provider_reachability_verified ? 'Sì' : 'No'} />
         <StatusRow label="Value Scanner" value={capabilities.value_scanner_enabled ? 'Abilitato' : 'Disattivato'} />
