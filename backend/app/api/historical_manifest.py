@@ -12,7 +12,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.database.db import get_db
-from app.database.models import HistoricalMatch
+from app.database.models import HistoricalMatch, TeamIdentity, TeamAlias
 
 router = APIRouter()
 
@@ -23,11 +23,31 @@ def _normalize_team(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", value.casefold())
 
 
-def _fixture_key(item: dict):
+def _resolve_team_key(db: Session, competition: str, value: str) -> str:
+    """Resolve only exact canonical names or explicitly verified aliases."""
+    normalized = _normalize_team(value)
+    canonical = db.query(TeamIdentity).filter(
+        TeamIdentity.competition == competition,
+        TeamIdentity.canonical_key == normalized,
+    ).first()
+    if canonical:
+        return canonical.canonical_key
+    alias = db.query(TeamAlias).filter(
+        TeamAlias.competition == competition,
+        TeamAlias.alias_key == normalized,
+    ).first()
+    if alias:
+        team = db.query(TeamIdentity).filter(TeamIdentity.id == alias.team_identity_id).first()
+        if team:
+            return team.canonical_key
+    return normalized
+
+
+def _fixture_key(item: dict, db: Session, competition: str):
     return (
         date.fromisoformat(item["date"]),
-        _normalize_team(item["home_team"]),
-        _normalize_team(item["away_team"]),
+        _resolve_team_key(db, competition, item["home_team"]),
+        _resolve_team_key(db, competition, item["away_team"]),
     )
 
 
@@ -70,7 +90,7 @@ def audit_against_fixture_manifest(
             fixture_date = date.fromisoformat(item["date"])
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=f"fixtures[{index}].date must use YYYY-MM-DD") from exc
-        home_key, away_key = _normalize_team(item["home_team"]), _normalize_team(item["away_team"])
+        home_key, away_key = _resolve_team_key(db, competition, item["home_team"]), _resolve_team_key(db, competition, item["away_team"])
         if not home_key or not away_key or home_key == away_key:
             raise HTTPException(status_code=422, detail=f"fixtures[{index}] has invalid or identical teams")
         key = (fixture_date, home_key, away_key)
@@ -125,14 +145,14 @@ def audit_against_fixture_manifest(
     )
     observed_by_key = defaultdict(list)
     for row in observed_rows:
-        key = (row.match_date.date(), _normalize_team(row.home_team), _normalize_team(row.away_team))
+        key = (row.match_date.date(), _resolve_team_key(db, competition, row.home_team), _resolve_team_key(db, competition, row.away_team))
         observed_by_key[key].append(row)
 
     expected_keys = set(manifest_by_key)
     observed_keys = set(observed_by_key)
     missing = [
         {"date": item["date"], "home_team": item["home_team"], "away_team": item["away_team"]}
-        for item in normalized_manifest if _fixture_key(item) not in observed_keys
+        for item in normalized_manifest if _fixture_key(item, db, competition) not in observed_keys
     ]
     unexpected = [
         {"date": key[0].isoformat(), "home_team": values[0].home_team, "away_team": values[0].away_team}
@@ -147,7 +167,7 @@ def audit_against_fixture_manifest(
     for item in normalized_manifest:
         if item["home_goals"] is None:
             continue
-        key = _fixture_key(item)
+        key = _fixture_key(item, db, competition)
         for row in observed_by_key.get(key, []):
             if (row.home_goals, row.away_goals) != (item["home_goals"], item["away_goals"]):
                 score_conflicts.append({
@@ -172,5 +192,5 @@ def audit_against_fixture_manifest(
         "score_conflicts": {"count": len(score_conflicts), "examples": score_conflicts[:50], "truncated": len(score_conflicts) > 50},
         "identity_coverage_percent": round(matched_count / expected_count * 100, 2) if expected_count else None,
         "status": "manifest_comparison_research_only",
-        "policy": "Read-only comparison against the supplied manifest. Source authority and licensing must be independently verified; no fixture is created, corrected, deleted, aliased or marked complete automatically.",
+        "policy": "Read-only comparison against the supplied manifest. Exact canonical names and manually verified aliases are applied when registered; no fuzzy matching or automatic alias creation occurs. Source authority and licensing must be independently verified; no fixture is created, corrected, deleted or marked complete automatically.",
     }
