@@ -115,25 +115,57 @@ def test_partial_dossier_matches_calendar_names_to_standings_rows_before_fetchin
     assert result["coverage"]["recent_form"] is True
 
 
-def test_pitchapi_only_fallback_does_not_claim_editorial_injury_coverage(monkeypatch):
+def test_partial_dossier_without_primary_credentials_is_explicitly_empty(monkeypatch):
     from datetime import datetime
     from app.api import dossier
     from app.database.models import Match
 
+    monkeypatch.setattr(dossier.settings, "DATA_MODE", "LIVE")
     monkeypatch.setattr(dossier.settings, "FOOTBALL_DATA_API_KEY", None)
-    monkeypatch.setattr(dossier.settings, "PITCHAPI_API_KEY", "configured-test-key")
     match = Match(
         id=991, competition="Serie A", season="2026",
         kickoff=datetime(2026, 12, 20, 19, 45),
         home_team="Roma", away_team="Lazio", status="scheduled",
     )
 
-    result = dossier._fallback_dossier(match, "API-Football key missing")
+    result = dossier._fallback_dossier(match, "football-data.org key missing")
 
-    assert result["source"] == "PitchAPI (dossier parziale)"
-    assert "editoriale" not in result["source"].lower()
-    assert "nessuna fonte alternativa verificata" in result["injuries"]["note"].lower()
-    assert any("Indisponibili non disponibili" in warning for warning in result["coverage"]["warnings"])
+    assert result["source"] == "Fonti esterne non disponibili (dossier parziale)"
+    assert result["coverage"]["standings"] is False
+    assert result["coverage"]["recent_form"] is False
+    assert result["coverage"]["lineups"] is False
+    assert result["coverage"]["injuries"] is False
+    assert result["coverage"]["xg"] is False
+    assert any("FOOTBALL_DATA_API_KEY non configurata" in warning for warning in result["coverage"]["warnings"])
+
+
+def test_non_live_mode_never_calls_external_dossier_providers(monkeypatch):
+    from datetime import datetime
+    from app.api import dossier
+    from app.database.models import Match
+
+    monkeypatch.setattr(dossier.settings, "DATA_MODE", "DISABLED")
+    monkeypatch.setattr(dossier.settings, "FOOTBALL_DATA_API_KEY", "configured-test-key")
+    monkeypatch.setattr(dossier.settings, "PITCHAPI_API_KEY", "configured-pitch-key")
+    monkeypatch.setattr(
+        dossier, "FootballDataProvider",
+        lambda **kwargs: (_ for _ in ()).throw(AssertionError("football-data.org call in DISABLED mode")),
+    )
+    monkeypatch.setattr(
+        dossier, "PitchAPIProvider",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("PitchAPI call in DISABLED mode")),
+    )
+    match = Match(
+        id=992, competition="Serie A", season="2026",
+        kickoff=datetime(2026, 12, 20, 19, 45),
+        home_team="Roma", away_team="Lazio", status="scheduled",
+    )
+
+    result = dossier._fallback_dossier(match, "disabled mode")
+    dossier._attach_pitchapi_data(result, match, None)
+
+    assert result["pitchapi"]["status"] == "disabled_by_mode"
+    assert result["coverage"]["standings"] is False
 
 
 def test_frosinone_and_lazio_provider_names_are_reconciled():
