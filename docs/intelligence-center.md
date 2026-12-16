@@ -35,3 +35,16 @@ All endpoints are private and registered under `/api/intelligence`.
 
 ## Persistence and migration
 The two new tables are created by the existing non-destructive `Base.metadata.create_all` startup path. Existing records are not rewritten. Production PostgreSQL migration/readiness must be confirmed by deployment health checks after an explicitly authorized release.
+
+
+## Fixture discovery and top-five evaluation
+
+The Intelligence Center now lists real upcoming fixtures already stored in the database through `GET /api/intelligence/fixtures/available`. Each row includes the competition, kickoff, source, model run and a readiness state:
+- `READY_FOR_RESEARCH`: a model trained for that same competition and exact team mappings are available.
+- `MODEL_NOT_TRAINED`: no dedicated model exists for the competition.
+- `TEAM_MAPPING_UNAVAILABLE`: at least one team cannot be resolved exactly against the model's training set.
+- `MODEL_INVALID`: the stored model snapshot cannot be read.
+
+The existing research evaluator now resolves all five supported competitions (SA, PL, BL1, PD, FL1) and loads only the matching competition's `season=all` model. It never falls back to a model trained on another league. The selector in the Intelligence Center lets the user choose a real upcoming fixture and archive its actual model evaluation without manually looking up a local fixture ID.
+
+The evaluator remains research-only. This extension does not enable the Value Scanner, create betting recommendations, fabricate predictions, or relax calibration requirements. A league is usable only after its own historical archive and model have been prepared and its team mappings are available.
