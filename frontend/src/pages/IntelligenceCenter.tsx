@@ -20,7 +20,9 @@ const IntelligenceCenter = () => {
   const [validationCompetition, setValidationCompetition] = useState('SA');
   const [runningValidation, setRunningValidation] = useState(false);
   const [availableFixtures, setAvailableFixtures] = useState<any[]>([]);
+  const [fixtureCompetition, setFixtureCompetition] = useState('ALL');
   const [selectedFixtureId, setSelectedFixtureId] = useState('');
+  const [lastValidationResult, setLastValidationResult] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -128,6 +130,7 @@ const IntelligenceCenter = () => {
     try {
       const result = await runIntelligenceWalkForward(validationCompetition, 'all', 4);
       const data = result.data || {};
+      setLastValidationResult(data);
       setNotice('Validazione completata e salvata · ' + (data.test_matches_evaluated ?? 0) + ' partite valutate · ' + (data.folds_completed ?? data.fold_results?.length ?? 0) + ' fold. Controlla le metriche e confrontale solo con run omogenee.');
       await refresh();
     } catch (err:any) {
@@ -186,17 +189,27 @@ const IntelligenceCenter = () => {
       <div><h2 className="section-title">3. Prediction Archive</h2><p className="mt-1 text-xs text-slate-500">Snapshot append-only con versione del modello, hash degli input e provenienza. Per l'archiviazione manuale, inserisci esclusivamente probabilità effettivamente prodotte dal modello.</p></div>
       <div className="rounded-lg border border-cyan-900/60 bg-cyan-950/10 p-3">
         <p className="text-sm font-semibold text-slate-100">Acquisizione diretta dal modello</p>
-        <p className="mt-1 text-xs text-slate-500">Inserisci l'ID della fixture salvata: il backend richiama la valutazione Dixon-Coles effettiva, acquisisce probabilità, run del modello, hash del modello e provenienza fixture. Non devi ricopiare le probabilità.</p>
-        <div className="mt-3 grid gap-2 md:grid-cols-[minmax(0,1fr)_auto]">
-          <label className="field-label">Partita reale nel calendario
-            <select className="field-input mt-1" value={selectedFixtureId} onChange={e=>setSelectedFixtureId(e.target.value)}>
-              <option value="">Seleziona una fixture…</option>
-              {availableFixtures.map((item:any)=><option key={item.match_id} value={item.match_id}>{item.competition_label} · {item.home_team} – {item.away_team} · {item.kickoff ? new Date(item.kickoff).toLocaleString('it-IT') : 'orario N/D'} · {item.evaluation_status === 'READY_FOR_RESEARCH' ? 'modello disponibile' : item.evaluation_status === 'MODEL_NOT_TRAINED' ? 'modello non addestrato' : 'mappatura da verificare'}</option>)}
+        <p className="mt-1 text-xs text-slate-500">Scegli una partita reale già presente nel calendario. Il backend richiama la valutazione Dixon-Coles effettiva e acquisisce probabilità, run del modello, hash e provenienza: non devi inserire ID o ricopiare probabilità.</p>
+        <div className="mt-3 flex flex-wrap items-end gap-2">
+          <label className="field-label">Campionato
+            <select className="field-input mt-1 min-w-36" value={fixtureCompetition} onChange={e=>{setFixtureCompetition(e.target.value);setSelectedFixtureId('');}}>
+              <option value="ALL">Tutti</option><option value="SA">Serie A</option><option value="PL">Premier League</option><option value="BL1">Bundesliga</option><option value="PD">La Liga</option><option value="FL1">Ligue 1</option>
             </select>
           </label>
-          <div className="flex items-end"><button type="button" className="btn-secondary" disabled={archivingEvaluation || !selectedFixtureId || availableFixtures.find((item:any)=>String(item.match_id)===selectedFixtureId)?.evaluation_status !== 'READY_FOR_RESEARCH'} onClick={()=>void archiveLatestEvaluation()}>{archivingEvaluation ? 'Acquisizione…' : 'Archivia valutazione reale'}</button></div>
+          <label className="field-label min-w-0 flex-1">Partita reale nel calendario
+            <select className="field-input mt-1 w-full" value={selectedFixtureId} onChange={e=>setSelectedFixtureId(e.target.value)}>
+              <option value="">Seleziona una fixture…</option>
+              {availableFixtures.filter((item:any)=>fixtureCompetition==='ALL'||item.competition===fixtureCompetition).map((item:any)=><option key={item.match_id} value={item.match_id}>{item.competition_label} · {item.home_team} – {item.away_team} · {item.kickoff ? new Date(item.kickoff).toLocaleString('it-IT') : 'orario N/D'} · {item.evaluation_status === 'READY_FOR_RESEARCH' ? 'modello disponibile' : item.evaluation_status === 'MODEL_NOT_TRAINED' ? 'modello non addestrato' : item.evaluation_status === 'MODEL_INVALID' ? 'modello non valido' : 'mappatura da verificare'}</option>)}
+            </select>
+          </label>
+          <button type="button" className="btn-secondary" disabled={archivingEvaluation || !selectedFixtureId || availableFixtures.find((item:any)=>String(item.match_id)===selectedFixtureId)?.evaluation_status !== 'READY_FOR_RESEARCH'} onClick={()=>void archiveLatestEvaluation()}>{archivingEvaluation ? 'Acquisizione…' : 'Archivia valutazione reale'}</button>
         </div>
-        <p className="mt-2 text-xs text-slate-500">{availableFixtures.length ? availableFixtures.length + ' fixture reali nei prossimi 21 giorni.' : 'Nessuna fixture reale disponibile nei prossimi 21 giorni. Verifica prima il calendario e la preparazione dei modelli.'} I modelli sono separati per campionato; la selezione si abilita solo quando modello e squadre sono verificabili.</p>
+        <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
+          <span>{availableFixtures.filter((item:any)=>fixtureCompetition==='ALL'||item.competition===fixtureCompetition).length} fixture nel calendario</span>
+          <span>{availableFixtures.filter((item:any)=>(fixtureCompetition==='ALL'||item.competition===fixtureCompetition)&&item.evaluation_status==='READY_FOR_RESEARCH').length} valutabili</span>
+          <span>{availableFixtures.filter((item:any)=>(fixtureCompetition==='ALL'||item.competition===fixtureCompetition)&&item.evaluation_status==='MODEL_NOT_TRAINED').length} senza modello dedicato</span>
+        </div>
+        <p className="mt-1 text-xs text-slate-500">Finestra: prossimi 21 giorni. I modelli sono isolati per campionato; le partite non verificabili restano disabilitate.</p>
       </div>
       <details className="rounded-lg border border-slate-800 p-3"><summary className="cursor-pointer text-xs font-semibold text-slate-300">Archivia uno snapshot manuale (solo se hai già una previsione documentata)</summary>
       <form onSubmit={savePrediction} className="mt-3 grid gap-3 md:grid-cols-3">
@@ -226,6 +239,12 @@ const IntelligenceCenter = () => {
           <button type="button" className="btn-primary" onClick={()=>void runWalkForward()} disabled={runningValidation}>{runningValidation ? 'Calcolo walk-forward…' : 'Esegui validazione'}</button>
         </div>
       </div>
+      {lastValidationResult && <div className="grid gap-2 rounded-lg border border-cyan-900/50 bg-cyan-950/10 p-3 sm:grid-cols-4">
+        <div><p className="text-xs text-slate-500">Ultima run · test</p><p className="text-lg font-semibold tabular-nums">{num(lastValidationResult.test_matches_evaluated)}</p></div>
+        <div><p className="text-xs text-slate-500">Fold completati</p><p className="text-lg font-semibold tabular-nums">{num(lastValidationResult.folds_completed ?? lastValidationResult.fold_results?.length)}</p></div>
+        <div><p className="text-xs text-slate-500">Log Loss</p><p className="text-lg font-semibold tabular-nums">{num(lastValidationResult.aggregate_metrics?.log_loss ?? lastValidationResult.metrics?.log_loss)}</p></div>
+        <div><p className="text-xs text-slate-500">Brier Score</p><p className="text-lg font-semibold tabular-nums">{num(lastValidationResult.aggregate_metrics?.brier_score ?? lastValidationResult.metrics?.brier_score)}</p></div>
+      </div>}
       <div className="overflow-x-auto"><table className="min-w-full text-left text-xs"><thead className="text-slate-500"><tr><th className="p-2">Campionato</th><th className="p-2">Run</th><th className="p-2">Fold</th><th className="p-2">Test</th><th className="p-2">Log Loss</th><th className="p-2">Brier</th><th className="p-2">Brier Skill</th></tr></thead><tbody>{validations.map((item:any)=><tr key={item.run_id} className="border-t border-slate-800"><td className="p-2">{item.competition} · {item.season}</td><td className="p-2">#{item.run_id}<small className="block text-slate-500">{item.status}</small></td><td className="p-2">{item.folds_completed ?? '—'}</td><td className="p-2">{item.test_matches_evaluated}</td><td className="p-2">{num(item.metrics?.log_loss)}</td><td className="p-2">{num(item.metrics?.brier_score)}</td><td className="p-2">{num(item.metrics?.brier_skill_vs_uniform)}</td></tr>)}</tbody></table></div>
       {!validations.length && <p className="empty-state">Nessuna validazione salvata.</p>}
     </section>
