@@ -49,3 +49,37 @@ def test_archive_event_selector_uses_only_upcoming_playable_top_five_sisal_rows(
         assert result["items"][0]["event_id"] == "serie-a-1"
         assert len(result["items"][0]["selections"]) == 3
     engine.dispose()
+
+
+def test_archive_board_reads_latest_sisal_snapshots_without_provider_calls():
+    from app.api.odds import get_sisal_odds_archive_board
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    kickoff = datetime.utcnow() + timedelta(days=2)
+    now = datetime.utcnow()
+    with Session(engine) as db:
+        fresh = _snapshot("serie-a-board", "Serie A", "HOME", kickoff)
+        fresh.last_update = now.isoformat() + "Z"
+        fresh.age_seconds = 12
+        db.add_all([
+            fresh,
+            _snapshot("serie-a-board", "Serie A", "DRAW", kickoff),
+            _snapshot("other-country", "Serie A", "HOME", kickoff, bookmaker_country="GB"),
+            _snapshot("not-playable", "Serie A", "HOME", kickoff, playable=False),
+            _snapshot("other-book", "Serie A", "HOME", kickoff, bookmaker="bet365"),
+            _snapshot("other-league", "MLS", "HOME", kickoff),
+        ])
+        db.commit()
+
+        result = get_sisal_odds_archive_board(league=None, markets="1x2", limit=100, db=db)
+
+        assert result["provider_calls"] == 0
+        assert result["archive_read"] is True
+        assert result["count"] == 2
+        assert {item["event_id"] for item in result["items"]} == {"serie-a-board"}
+        home = next(item for item in result["items"] if item["selection"] == "HOME")
+        assert home["age_seconds"] >= 0
+        assert home["is_stale"] is False
+        assert home["playable_it"] is True
+    engine.dispose()
