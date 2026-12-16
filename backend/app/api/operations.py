@@ -288,6 +288,93 @@ def get_data_status(db: Session = Depends(get_db)):
     duplicate_match_rows = sum(max(0, int(row[4]) - 1) for row in duplicate_match_groups)
     stale_ratio_pct = round((odds_stale / odds_total) * 100, 1) if odds_total else None
 
+    # League-level coverage is based only on rows actually stored. A missing
+    # competition is reported as no_data; no fixture or season completeness is inferred.
+    competition_registry = {
+        "SA": {"name": "Serie A", "aliases": ("serie a", "italy serie a", "italian serie a")},
+        "PL": {"name": "Premier League", "aliases": ("premier league", "england premier league")},
+        "BL1": {"name": "Bundesliga", "aliases": ("bundesliga", "germany bundesliga")},
+        "PD": {"name": "La Liga", "aliases": ("la liga", "primera division", "spain la liga")},
+        "FL1": {"name": "Ligue 1", "aliases": ("ligue 1", "france ligue 1")},
+    }
+    import unicodedata
+    import re
+    def _league_code(value):
+        normalized = unicodedata.normalize("NFKD", str(value or ""))
+        normalized = "".join(char for char in normalized if not unicodedata.combining(char)).lower()
+        normalized = re.sub(r"[^a-z0-9]+", " ", normalized).strip()
+        if normalized.upper() in competition_registry:
+            return normalized.upper()
+        for code, metadata in competition_registry.items():
+            if normalized in metadata["aliases"] or normalized == metadata["name"].lower():
+                return code
+        return None
+
+    historical_groups = db.query(
+        HistoricalMatch.competition, HistoricalMatch.season,
+        func.count(HistoricalMatch.id), func.min(HistoricalMatch.match_date),
+        func.max(HistoricalMatch.match_date), func.count(func.distinct(HistoricalMatch.source)),
+    ).group_by(HistoricalMatch.competition, HistoricalMatch.season).all()
+    fixture_groups = db.query(
+        Match.competition, Match.season, func.count(Match.id),
+        func.min(Match.kickoff), func.max(Match.kickoff),
+    ).group_by(Match.competition, Match.season).all()
+    quote_groups = db.query(
+        OddsSnapshot.league, func.count(OddsSnapshot.id),
+        func.max(OddsSnapshot.fetched_at),
+    ).group_by(OddsSnapshot.league).all()
+    league_coverage = {
+        code: {"competition": code, "name": meta["name"], "historical_matches": 0,
+               "historical_seasons": [], "fixtures_stored": 0, "fixture_seasons": [],
+               "quote_snapshots": 0, "latest_quote_at": None, "status": "no_data"}
+        for code, meta in competition_registry.items()
+    }
+    unclassified_historical = 0
+    for competition, season, count, first_date, last_date, source_count in historical_groups:
+        code = _league_code(competition)
+        if code is None:
+            unclassified_historical += int(count)
+            continue
+        target = league_coverage[code]
+        target["historical_matches"] += int(count)
+        target["historical_seasons"].append({
+            "season": season, "matches": int(count),
+            "from": first_date.date().isoformat() if first_date else None,
+            "to": last_date.date().isoformat() if last_date else None,
+            "distinct_sources": int(source_count),
+        })
+    unclassified_fixtures = 0
+    for competition, season, count, first_date, last_date in fixture_groups:
+        code = _league_code(competition)
+        if code is None:
+            unclassified_fixtures += int(count)
+            continue
+        target = league_coverage[code]
+        target["fixtures_stored"] += int(count)
+        target["fixture_seasons"].append({
+            "season": season, "matches": int(count),
+            "from": first_date.date().isoformat() if first_date else None,
+            "to": last_date.date().isoformat() if last_date else None,
+        })
+    for competition, count, latest in quote_groups:
+        code = _league_code(competition)
+        if code is None:
+            continue
+        target = league_coverage[code]
+        target["quote_snapshots"] += int(count)
+        if latest and (target["latest_quote_at"] is None or latest.isoformat() > target["latest_quote_at"]):
+            target["latest_quote_at"] = latest.isoformat() + "Z"
+    for target in league_coverage.values():
+        target["status"] = "available" if (target["historical_matches"] or target["fixtures_stored"] or target["quote_snapshots"]) else "no_data"
+        target["historical_seasons"].sort(key=lambda row: row["season"] or "")
+        target["fixture_seasons"].sort(key=lambda row: row["season"] or "")
+
+    historical_sources = [
+        {"source": source or "unknown", "records": int(count)}
+        for source, count in db.query(HistoricalMatch.source, func.count(HistoricalMatch.id))
+            .group_by(HistoricalMatch.source).order_by(func.count(HistoricalMatch.id).desc()).all()
+    ]
+
     odds_sources = [
         {"source": source or "unknown", "records": count}
         for source, count in (
@@ -423,6 +510,9 @@ def get_data_status(db: Session = Depends(get_db)):
                 "license_note": "Free-plan use is subject to provider terms and may be limited to internal personal analysis. Verify current terms before redistribution.",
             },
         },
+        "league_coverage": list(league_coverage.values()),
+        "historical_sources": historical_sources,
+        "unclassified_competition_records": {"historical_matches": unclassified_historical, "fixtures": unclassified_fixtures},
         "stored_data": {
             "matches": match_total,
             "historical_matches": historical_total,
