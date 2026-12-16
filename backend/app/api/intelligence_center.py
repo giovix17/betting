@@ -123,7 +123,7 @@ def match_fixture(payload: FixtureMatchRequest, db: Session = Depends(get_db)):
         })
     candidates.sort(key=lambda item: (-item["score"], item["match_id"]))
     top = candidates[:payload.limit]
-    unambiguous = len(top) == 1
+    unambiguous = len(candidates) == 1
     best_score = top[0]["score"] if top else 0
     status = "MATCHED_HIGH_CONFIDENCE" if unambiguous and best_score >= 95 else "REVIEW_REQUIRED" if top else "UNMATCHED"
     return {
