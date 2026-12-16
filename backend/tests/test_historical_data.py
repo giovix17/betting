@@ -41,3 +41,34 @@ def test_match_fingerprint_is_stable_and_competition_scoped():
     first = match_fingerprint("SA", "2025-2026", rows[0])
     assert first == match_fingerprint("sa", "2025-2026", rows[0])
     assert first != match_fingerprint("PL", "2025-2026", rows[0])
+
+
+def test_historical_import_deduplicates_inside_batch_and_against_database():
+    from datetime import datetime
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.api.historical import _persist_historical_rows
+    from app.database.models import Base, HistoricalMatch
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    row = {
+        "date": datetime(2025, 8, 1),
+        "home_team": "Inter",
+        "away_team": "Juventus",
+        "home_goals": 2,
+        "away_goals": 1,
+    }
+    with Session(engine) as db:
+        inserted, duplicates = _persist_historical_rows(
+            db, "SA", "2025-2026", [row, dict(row), {**row, "home_team": "INTER"}], "test-import"
+        )
+        assert (inserted, duplicates) == (1, 2)
+        db.commit()
+        inserted_again, duplicates_again = _persist_historical_rows(
+            db, "SA", "2025-2026", [row], "second-import"
+        )
+        assert (inserted_again, duplicates_again) == (0, 1)
+        db.commit()
+        assert db.query(HistoricalMatch).count() == 1
+    engine.dispose()
