@@ -267,13 +267,19 @@ def data_quality_overview(db: Session = Depends(get_db)):
     odds = db.query(OddsSnapshot).all()
     fixtures_missing_source = sum(not bool((row.source or "").strip()) for row in matches)
     fixtures_missing_timestamp = sum(row.source_updated_at is None for row in matches)
-    fixtures_stale = sum(row.source_updated_at is None or row.source_updated_at < now - timedelta(hours=24) for row in matches)
+    upcoming_matches = [
+        row for row in matches
+        if _utc_naive(row.kickoff or row.date) is not None
+        and _utc_naive(row.kickoff or row.date) >= now
+        and str(row.status or "").casefold() not in {"finished", "complete", "completed"}
+    ]
+    fixtures_stale = sum(row.source_updated_at is None or row.source_updated_at < now - timedelta(hours=24) for row in upcoming_matches)
     historical_missing_source = sum(not bool((row.source or "").strip()) for row in historical)
     odds_stale = sum(bool(row.is_stale) for row in odds)
     odds_missing_provenance = sum(not bool((row.source or "").strip()) or row.derived_from is not None for row in odds)
     dimensions = [
         {"id": "fixtures_source", "label": "Fixture con fonte dichiarata", "observed": len(matches)-fixtures_missing_source, "total": len(matches), "missing": fixtures_missing_source, "status": "unavailable" if not matches else "pass" if fixtures_missing_source == 0 else "warning"},
-        {"id": "fixtures_freshness", "label": "Fixture aggiornate nelle ultime 24 ore", "observed": len(matches)-fixtures_stale, "total": len(matches), "missing": fixtures_stale, "status": "unavailable" if not matches else "warning" if fixtures_stale else "pass"},
+        {"id": "fixtures_freshness", "label": "Fixture future aggiornate nelle ultime 24 ore", "observed": len(upcoming_matches)-fixtures_stale, "total": len(upcoming_matches), "missing": fixtures_stale, "status": "unavailable" if not upcoming_matches else "warning" if fixtures_stale else "pass"},
         {"id": "fixtures_source_timestamp", "label": "Timestamp fonte fixture", "observed": len(matches)-fixtures_missing_timestamp, "total": len(matches), "missing": fixtures_missing_timestamp, "status": "unavailable" if not matches else "warning" if fixtures_missing_timestamp else "pass"},
         {"id": "historical_source", "label": "Risultati storici con fonte", "observed": len(historical)-historical_missing_source, "total": len(historical), "missing": historical_missing_source, "status": "unavailable" if not historical else "warning" if historical_missing_source else "pass"},
         {"id": "odds_freshness", "label": "Quote non marcate obsolete", "observed": len(odds)-odds_stale, "total": len(odds), "missing": odds_stale, "status": "unavailable" if not odds else "warning" if odds_stale else "pass"},
