@@ -134,6 +134,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .dossier-section-nav a { flex: 0 0 auto; border-radius: 7px; padding: 7px 10px; color: #9aa9b6; font-size: 11px; font-weight: 650; text-decoration: none; }
 .dossier-section-nav a:hover { background: #1a281b; color: #d7f59c; }
 .dossier-section-nav a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.quote-view-tabs { display: flex; width: fit-content; max-width: 100%; gap: 4px; overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: #0c131b; padding: 4px; }
+.quote-view-tabs button { border-radius: 7px; padding: 8px 13px; color: #91a0ad; font-size: 11px; font-weight: 650; white-space: nowrap; }
+.quote-view-tabs button:hover { color: #e7edf2; }
+.quote-view-tabs button.active { background: #26371d; color: #d7f59c; }
 @media (max-width: 1023px) {
  .workspace-sidebar { display: none; }
  .workspace-main { margin-left: 0; }
