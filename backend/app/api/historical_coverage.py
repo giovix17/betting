@@ -223,6 +223,34 @@ def historical_archive_audit(db: Session = Depends(get_db)):
         {"competition": key[0], "normalized_name": key[1], "spellings": sorted(values)}
         for key, values in team_spellings.items() if len(values) > 1
     ]
+    conflicting_scorelines = [
+        {
+            "competition": key[0], "season": key[1], "date": key[2].isoformat(),
+            "home_team": values[0].home_team, "away_team": values[0].away_team,
+            "scorelines": sorted({f"{item.home_goals}-{item.away_goals}" for item in values}),
+            "record_ids": [item.id for item in values],
+        }
+        for key, values in duplicate_groups.items()
+        if len({(item.home_goals, item.away_goals) for item in values}) > 1
+    ]
+    orientation_groups = defaultdict(set)
+    outcome_counts = Counter()
+    total_goals = 0
+    for row in rows:
+        home_key, away_key = _team_identity(row.home_team), _team_identity(row.away_team)
+        orientation_groups[(row.competition, row.season, row.match_date.date(), tuple(sorted((home_key, away_key))))].add((home_key, away_key))
+        if row.home_goals > row.away_goals:
+            outcome_counts["home_win"] += 1
+        elif row.home_goals == row.away_goals:
+            outcome_counts["draw"] += 1
+        else:
+            outcome_counts["away_win"] += 1
+        if row.home_goals is not None and row.away_goals is not None:
+            total_goals += max(0, row.home_goals) + max(0, row.away_goals)
+    reversed_fixtures = [
+        {"competition": key[0], "season": key[1], "date": key[2].isoformat(), "teams": list(key[3])}
+        for key, orientations in orientation_groups.items() if len(orientations) > 1
+    ]
     gaps = []
     for (competition, season), dates in season_dates.items():
         ordered = sorted(set(dates))
@@ -245,11 +273,19 @@ def historical_archive_audit(db: Session = Depends(get_db)):
         "leagues_audited": sorted({row.competition for row in rows}),
         "checks": {
             "duplicate_fixture_identity": examples(duplicates),
+            "conflicting_scorelines_for_same_fixture": examples(conflicting_scorelines),
+            "possible_home_away_reversals": examples(reversed_fixtures),
             "same_or_unresolvable_home_away_team": examples(same_team),
             "extreme_score_over_10_goals": examples(extreme_scores),
             "invalid_goal_values": examples(invalid_scores),
             "team_name_variants_after_basic_normalization": examples(variants),
             "observed_date_gaps_over_21_days": examples(gaps),
+            "outcome_distribution": {
+                "home_wins": outcome_counts["home_win"],
+                "draws": outcome_counts["draw"],
+                "away_wins": outcome_counts["away_win"],
+                "average_total_goals": round(total_goals / len(rows), 3) if rows else None,
+            },
             "source_distribution": [
                 {"competition": competition, "source": source, "records": count}
                 for (competition, source), count in sorted(source_counts.items())
