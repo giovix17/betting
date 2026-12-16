@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { getCalendar, getPreMatchDossier } from '../services/api';
+import { getStoredCalendar, getPreMatchDossier } from '../services/api';
 
 type MatchItem = { id: number; competition?: string; competition_code?: string; kickoff?: string; home_team: string; away_team: string; status?: string };
 type Dossier = {
@@ -228,7 +228,7 @@ const Dossier = () => {
   const [competitionFilter, setCompetitionFilter] = useState('ALL');
 
   useEffect(() => {
-    getCalendar(14).then(response => {
+    getStoredCalendar(14).then(response => {
       const list = (response.data.items ?? []) as MatchItem[];
       setMatches(list);
       if (list.length) {
