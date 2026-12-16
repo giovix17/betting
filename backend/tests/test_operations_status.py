@@ -176,7 +176,7 @@ def test_data_status_exposes_pitchapi_configuration_and_daily_budget(monkeypatch
         result = operations.get_data_status(db)
 
     provider = result["providers"]["pitchapi"]
-    assert provider["status"] == "configured_not_probed"
+    assert provider["status"] == "blocked_licensing"
     assert provider["credential_configured"] is True
     assert provider["quota_policy"]["calls_reserved_today"] == 45
     assert provider["quota_policy"]["calls_reserved_per_dossier"] == 15
@@ -358,7 +358,7 @@ def test_central_provider_registry_separates_config_from_verified_reachability()
 
     config = SimpleNamespace(
         DATA_MODE="LIVE", FOOTBALL_DATA_API_KEY="fixture-key",
-        PITCHAPI_API_KEY="pitch-key",
+        PITCHAPI_API_KEY="pitch-key", PITCHAPI_BETTING_USE_AUTHORIZED=False,
         ODDS_API_KEY="odds-key", SISAL_API_KEY="direct-key", SISAL_ENDPOINT="https://sisal.example",
     )
     registry = {item["id"]: item for item in build_provider_registry(config, {
@@ -368,7 +368,7 @@ def test_central_provider_registry_separates_config_from_verified_reachability()
     })}
     assert registry["football_data"]["status"] == "reachable"
     assert registry["football_data"]["credential_configured"] is True
-    assert registry["pitchapi"]["status"] == "configured_not_probed"
+    assert registry["pitchapi"]["status"] == "blocked_licensing"
     assert registry["odds_aggregator"]["status"] == "error"
     assert registry["sisal_direct"]["status"] == "not_implemented"
     assert registry["sisal_direct"]["enabled"] is False
