@@ -22,7 +22,7 @@ def test_dossier_uses_partial_fallback_and_optional_enrichment_without_legacy_pr
         monkeypatch.setattr(dossier_api, "_fallback_dossier", lambda match, reason: {"coverage": {"warnings": []}, "reason": reason})
         monkeypatch.setattr(
             dossier_api, "_attach_pitchapi_data",
-            lambda result, match, db: {**result, "pitchapi": {"status": "disabled_by_mode"}},
+            lambda result, match, db: (result.update({"pitchapi": {"status": "disabled_by_mode"}}) or result),
         )
         monkeypatch.setattr(dossier_api, "_store_dossier_cache", lambda *args, **kwargs: None)
 
