@@ -127,8 +127,8 @@ def build_partial_dossier(
     home_form = form_block(by_team.get(_team_key(match.get("home_team"))), recent_results.get("home"))
     away_form = form_block(by_team.get(_team_key(match.get("away_team"))), recent_results.get("away"))
     warnings = [
-        f"API-Football non disponibile: {fallback_reason}",
-        "Fallback football-data.org: classifica ufficiale e forma recente ricostruita dai risultati conclusi disponibili per ciascuna squadra. La forma può essere parziale se il provider non restituisce abbastanza partite.",
+        f"Fonte statistica primaria non disponibile: {fallback_reason}",
+        "football-data.org: classifica e forma recente ricostruita dai risultati conclusi disponibili per ciascuna squadra. La forma può essere parziale se il provider non restituisce abbastanza partite.",
         "Formazioni, indisponibili, xG, scontri diretti e statistiche avanzate non sono forniti da questa fonte e restano non disponibili.",
     ]
     standings = [{
