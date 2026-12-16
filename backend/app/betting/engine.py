@@ -76,7 +76,8 @@ class BettingEngine:
                 "value_score": 0.0,
                 "confidence_score": round(data_confidence, 1),
                 "risk_score": 9.0,
-                "verdict": "NO BET"
+                "verdict": "RESEARCH_ONLY_LOW_SCORE",
+                "betting_recommendation": False
             }
 
         ev_component = min(max(ev / 0.20, 0.0), 1.0) * 40.0
