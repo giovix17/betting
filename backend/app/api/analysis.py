@@ -315,7 +315,8 @@ def value_scanner(db: Session = Depends(get_db)):
         "checks": checks,
         "data": {
             "matches": match_count,
-            "historical_matches": historical_count,\n            "historical_matches_all_competitions": historical_count_total,
+            "historical_matches": historical_count,
+            "historical_matches_all_competitions": historical_count_total,
             "fresh_1x2_quotes_15m": fresh_quotes,
             "fresh_sisal_quotes_15m": fresh_quotes,
             "complete_sisal_1x2_markets_15m": complete_sisal_markets,
