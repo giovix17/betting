@@ -237,6 +237,14 @@ def get_data_status(db: Session = Depends(get_db)):
     )
     latest_odds = db.query(func.max(OddsSnapshot.fetched_at)).scalar()
     latest_match = db.query(func.max(Match.kickoff)).scalar()
+    latest_fixture_source_update = db.query(func.max(Match.source_updated_at)).scalar()
+    matches_with_source = db.query(func.count(Match.id)).filter(Match.source.is_not(None)).scalar() or 0
+    matches_with_source_timestamp = db.query(func.count(Match.id)).filter(Match.source_updated_at.is_not(None)).scalar() or 0
+    fixture_sources = [
+        {"source": source or "unknown", "records": int(count)}
+        for source, count in db.query(Match.source, func.count(Match.id))
+            .group_by(Match.source).order_by(func.count(Match.id).desc()).all()
+    ]
     historical_total = db.query(func.count(HistoricalMatch.id)).scalar() or 0
     match_total = db.query(func.count(Match.id)).scalar() or 0
     odds_unknown_age = (
@@ -515,6 +523,10 @@ def get_data_status(db: Session = Depends(get_db)):
         "unclassified_competition_records": {"historical_matches": unclassified_historical, "fixtures": unclassified_fixtures},
         "stored_data": {
             "matches": match_total,
+            "matches_with_source": matches_with_source,
+            "matches_with_source_timestamp": matches_with_source_timestamp,
+            "latest_fixture_source_update_at": latest_fixture_source_update.isoformat() + "Z" if latest_fixture_source_update else None,
+            "fixture_sources": fixture_sources,
             "historical_matches": historical_total,
             "odds_snapshots_total": odds_total,
             "odds_snapshots_last_24h": odds_recent,
