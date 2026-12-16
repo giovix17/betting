@@ -644,6 +644,18 @@ def probe_live_data(db: Session = Depends(get_db)):
     capped at 1,000 records) and one fixtures request for the next seven days.
     """
     global _LAST_PROBE_SUMMARY
+    # Persisted cooldown survives process restarts and prevents each new Render
+    # worker from immediately repeating the same quota-consuming probe.
+    latest_persisted_probe = db.query(func.max(ProviderProbeStatus.checked_at)).scalar()
+    if latest_persisted_probe is not None:
+        elapsed = (datetime.utcnow() - latest_persisted_probe).total_seconds()
+        if elapsed < _PROBE_COOLDOWN_SECONDS:
+            retry_after = int(_PROBE_COOLDOWN_SECONDS - elapsed) + 1
+            raise HTTPException(
+                status_code=429,
+                detail=f"Controllo già eseguito di recente. Riprova tra circa {retry_after} secondi.",
+                headers={"Retry-After": str(retry_after)},
+            )
     retry_after = _claim_probe_slot()
     if retry_after:
         raise HTTPException(
