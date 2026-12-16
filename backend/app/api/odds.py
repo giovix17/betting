@@ -459,7 +459,9 @@ def get_sisal_odds_archive_board(
                 updated = datetime.fromisoformat(str(row.last_update).replace("Z", "+00:00"))
                 if updated.tzinfo is None:
                     updated = updated.replace(tzinfo=timezone.utc)
-                age_seconds = (datetime.now(timezone.utc) - updated.astimezone(timezone.utc)).total_seconds()
+                fetched_at = row.fetched_at.replace(tzinfo=timezone.utc) if row.fetched_at and row.fetched_at.tzinfo is None else row.fetched_at
+                reference_time = fetched_at.astimezone(timezone.utc) if fetched_at else datetime.now(timezone.utc)
+                age_seconds = (reference_time - updated.astimezone(timezone.utc)).total_seconds()
             except (TypeError, ValueError):
                 age_seconds = None
         elif row.age_seconds is not None and row.fetched_at is not None:
