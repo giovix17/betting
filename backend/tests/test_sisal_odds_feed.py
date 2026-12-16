@@ -538,3 +538,26 @@ def test_sisal_feed_rejects_empty_sport_or_market(sport, markets):
     feed = SisalOddsFeed(api_key="test-key")
     with pytest.raises(ValueError):
         feed.get_odds(sport=sport, markets=markets)
+
+
+def test_empty_suspension_metadata_is_not_reported_as_verified(monkeypatch):
+    now = datetime.now(timezone.utc).isoformat()
+    payload = {"odds": [{
+        "event_id": "empty-suspension-metadata",
+        "commence_time": _future_kickoff(),
+        "league": "Serie A",
+        "market": "1x2",
+        "bookmakers": [{
+            "key": "sisal", "playable_it": True, "country": "IT",
+            "last_update": now, "suspended": "",
+            "outcomes": {"HOME": 2.0},
+        }],
+    }]}
+
+    def fake_get(url, params, headers, timeout):
+        return httpx.Response(200, json=payload, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr("app.collectors.sisal_odds_feed.httpx.get", fake_get)
+    result = SisalOddsFeed(api_key="test-key").get_odds(markets="1x2", limit=10)
+    assert len(result["items"]) == 1
+    assert result["items"][0]["suspension_known"] is False
