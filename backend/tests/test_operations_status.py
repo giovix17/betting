@@ -499,3 +499,29 @@ def test_probe_persists_provider_status_for_restart_recovery(monkeypatch):
     assert rows["api_football"].status == result["api_football"]["status"] == "skipped"
     assert rows["fixtures_and_results"].payload_json
     engine.dispose()
+
+
+
+def test_probe_cooldown_survives_backend_restart(monkeypatch):
+    from datetime import datetime, timedelta
+    import pytest
+    from fastapi import HTTPException
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.database.models import Base, ProviderProbeStatus
+
+    monkeypatch.setattr(operations, "_LAST_PROBE_AT", 0.0)
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        db.add(ProviderProbeStatus(
+            provider="sisal_odds", status="reachable",
+            checked_at=datetime.utcnow() - timedelta(seconds=30),
+            payload_json='{"status":"reachable"}',
+        ))
+        db.commit()
+        with pytest.raises(HTTPException) as exc:
+            operations.probe_live_data(db)
+    assert exc.value.status_code == 429
+    assert "Riprova tra circa" in exc.value.detail
+    engine.dispose()
