@@ -196,7 +196,7 @@ class SisalOddsFeed:
                 if book.get("derived_from"):
                     continue
                 suspended_value = book.get("suspended")
-                suspension_known = isinstance(suspended_value, list) or isinstance(suspended_value, str)
+                suspension_known = isinstance(suspended_value, list) or (isinstance(suspended_value, str) and bool(suspended_value.strip()))
                 suspended_raw = suspended_value or []
                 if isinstance(suspended_raw, str):
                     suspended_raw = [suspended_raw]
