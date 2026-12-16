@@ -106,6 +106,9 @@ The Match Center can retrieve upcoming fixtures for a 1–15 day window and, on 
 
 ## Copertura dati e provenienza
 
-La diagnostica `GET /api/operations/data-status` espone i conteggi realmente presenti nel database per Serie A, Premier League, Bundesliga, La Liga e Ligue 1: risultati storici per stagione, fixture archiviate e snapshot quote. I campionati non riconosciuti vengono conteggiati separatamente e non assegnati per supposizione. La diagnostica non dimostra che una stagione sia completa: descrive esclusivamente i record osservati. La UI mostra inoltre le fonti dichiarate per i risultati storici.
+Roadmap e criteri di accettazione: [docs/roadmap-verificabile.md](docs/roadmap-verificabile.md).
+
+
+La diagnostica `GET /api/operations/data-status` espone i conteggi realmente presenti nel database per Serie A, Premier League, Bundesliga, La Liga e Ligue 1: risultati storici per stagione, fixture archiviate e snapshot quote. I campionati non riconosciuti vengono conteggiati separatamente e non assegnati per supposizione. La diagnostica non dimostra che una stagione sia completa: descrive esclusivamente i record osservati. La UI mostra inoltre le fonti dichiarate per i risultati storici. Le fixture persistono il provider e il timestamp restituito dal provider; il fallback di cache conserva questa provenienza ma marca sempre le righe come obsolete.
 
 La normalizzazione dell'identità fixture confronta i timestamp come istanti UTC assoluti; orari con offset differenti ma riferiti allo stesso istante coincidono, mentre kickoff realmente differenti restano distinti. Il collector legacy TheSportsDB non genera più orari, stagioni, xG, confidence score o stati di formazione di default e non è una fonte operativa della pipeline principale.
