@@ -228,99 +228,80 @@ def _attach_pitchapi_data(result: dict, match: Match, db: Session) -> dict:
 
 
 def _fallback_dossier(match: Match, reason: str) -> dict:
-    if not settings.FOOTBALL_DATA_API_KEY:
-        if settings.PITCHAPI_API_KEY:
-            match_payload = {"id": match.id, "competition": match.competition,
-                             "kickoff": match.kickoff.isoformat() if match.kickoff else None,
-                             "home_team": match.home_team, "away_team": match.away_team, "status": match.status}
-            result = build_partial_dossier(match_payload,
-                {"table": [], "competition": match.competition, "season": None},
-                fallback_reason=reason, recent_results={"home": [], "away": []})
-            result["source"] = "PitchAPI (dossier parziale)"
-            result["fallback"]["provider"] = "PitchAPI"
-            result["fallback"]["coverage"] = "lineups_and_recent_xg_when_covered"
-            result["lineups"]["note"] = "Formazioni previste o confermate tramite PitchAPI, quando disponibili per la partita."
-            result["injuries"]["note"] = "Non disponibile: PitchAPI non fornisce un feed infortuni verificato e nessuna fonte alternativa verificata è collegata."
-            result["coverage"]["warnings"] = [
-                f"Provider statistico principale non disponibile: {reason}",
-                "FOOTBALL_DATA_API_KEY non configurata: classifica e forma risultati non disponibili.",
-                "Indisponibili non disponibili: nessun feed alternativo verificato è collegato."]
-            result["notice"] = "Dossier parziale: PitchAPI può fornire formazioni e xG descrittivi quando coperti. Non fornisce un feed infortuni né quote; i dati mancanti non vengono stimati. I termini PitchAPI consentono un ampio uso degli output API, anche commerciale e con redistribuzione, ma non concedono diritti esclusivi sui dati di terze parti. Verificare i diritti applicabili sui dati delle competizioni prima di qualsiasi distribuzione pubblica o commerciale."
-            return result
-        raise HTTPException(status_code=503, detail=f"Fonti dati non configurate ({reason}). Configura FOOTBALL_DATA_API_KEY e/o PITCHAPI_API_KEY.")
+    """Return an honest partial dossier even when an upstream feed is unavailable."""
+    match_payload = {
+        "id": match.id, "competition": match.competition,
+        "kickoff": match.kickoff.isoformat() if match.kickoff else None,
+        "home_team": match.home_team, "away_team": match.away_team, "status": match.status,
+    }
+    standings = {"table": [], "competition": match.competition, "season": None}
+    recent_results = {"home": [], "away": []}
+    warnings = []
     code = competition_code(match.competition)
-    if not code:
-        raise HTTPException(status_code=503, detail=f"football-data.org non riconosce la competizione {match.competition!r}.")
     allowed_competitions = {
         item.strip().upper()
         for item in settings.FOOTBALL_DATA_COMPETITIONS.split(",")
         if item.strip()
     }
-    if code not in allowed_competitions:
-        raise HTTPException(
-            status_code=503,
-            detail=f"Fallback non disponibile: {code} non è incluso in FOOTBALL_DATA_COMPETITIONS. Verifica anche la copertura del piano football-data.org.",
-        )
-    try:
-        standings = FootballDataProvider(
+    provider = None
+    if not settings.FOOTBALL_DATA_API_KEY:
+        warnings.append("FOOTBALL_DATA_API_KEY non configurata: classifica e forma esterna non verificabili.")
+    elif not code:
+        warnings.append(f"football-data.org non riconosce la competizione {match.competition!r}.")
+    elif code not in allowed_competitions:
+        warnings.append(f"Competizione {code} non inclusa nella allowlist configurata o nel piano del provider.")
+    else:
+        provider = FootballDataProvider(
             api_key=settings.FOOTBALL_DATA_API_KEY,
             competitions=settings.FOOTBALL_DATA_COMPETITIONS,
-        ).get_standings(code)
-    except httpx.HTTPStatusError as exc:
-        status = exc.response.status_code
-        detail = ("football-data.org: chiave non valida." if status == 401
-                  else "football-data.org: competizione non inclusa nel piano gratuito o accesso negato." if status == 403
-                  else "football-data.org: limite gratuito raggiunto." if status == 429
-                  else f"football-data.org ha restituito HTTP {status}.")
-        raise HTTPException(status_code=503, detail=f"Fallback football-data.org non disponibile. {detail} Dettaglio: {reason}") from exc
-    except httpx.HTTPError as exc:
-        raise HTTPException(status_code=503, detail=f"football-data.org è temporaneamente irraggiungibile. Dettaglio: {reason}") from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=503, detail=f"Risposta football-data.org non valida o non coerente: {exc}") from exc
-    provider = FootballDataProvider(
-        api_key=settings.FOOTBALL_DATA_API_KEY,
-        competitions=settings.FOOTBALL_DATA_COMPETITIONS,
-    )
-    recent_results = {"home": [], "away": []}
-    recent_warnings = []
-    if match.kickoff:
-        for side, row in (
-            ("home", next((item for item in standings.get("table", []) if item.get("team") and item.get("team_id") and item.get("team") == match.home_team), None)),
-            ("away", next((item for item in standings.get("table", []) if item.get("team") and item.get("team_id") and item.get("team") == match.away_team), None)),
-        ):
+        )
+        try:
+            standings = provider.get_standings(code)
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            detail = (
+                "chiave non valida" if status == 401
+                else "competizione non inclusa nel piano o accesso negato" if status == 403
+                else "limite richieste raggiunto" if status == 429
+                else f"HTTP {status}"
+            )
+            warnings.append(f"football-data.org: {detail}. Classifica e forma non disponibili.")
+            provider = None
+        except (httpx.HTTPError, ValueError) as exc:
+            warnings.append(f"football-data.org non disponibile ({type(exc).__name__}). Classifica e forma non disponibili.")
+            provider = None
+
+    if provider and match.kickoff:
+        from app.collectors.dossier_fallback import _team_key
+        table = standings.get("table") or []
+        for side, target in (("home", match.home_team), ("away", match.away_team)):
+            row = next((item for item in table if item.get("team_id") and _team_key(item.get("team")) == _team_key(target)), None)
             if row is None:
-                # Match names can differ from provider labels. Use the same
-                # conservative normalized aliases as the dossier builder.
-                from app.collectors.dossier_fallback import _team_key
-                target = match.home_team if side == "home" else match.away_team
-                row = next((item for item in standings.get("table", []) if item.get("team_id") and _team_key(item.get("team")) == _team_key(target)), None)
-            if row is None:
-                recent_warnings.append(f"Forma {side}: squadra non riconciliata con la classifica football-data.org.")
+                warnings.append(f"Forma {side}: squadra non riconciliata con la classifica football-data.org.")
                 continue
             try:
                 recent_results[side] = provider.get_team_recent_matches(
-                    int(row["team_id"]),
-                    before=match.kickoff,
-                    competition_code=code,
+                    int(row["team_id"]), before=match.kickoff, competition_code=code,
                 )
             except httpx.HTTPStatusError as exc:
-                status = exc.response.status_code
-                recent_warnings.append(f"Forma {side}: football-data.org HTTP {status}.")
+                warnings.append(f"Forma {side}: football-data.org HTTP {exc.response.status_code}.")
             except (httpx.HTTPError, ValueError) as exc:
-                recent_warnings.append(f"Forma {side}: recupero risultati non riuscito ({type(exc).__name__}).")
-    else:
-        recent_warnings.append("Forma recente non disponibile: orario partita mancante.")
-    result = build_partial_dossier({
-        "id": match.id, "competition": match.competition,
-        "kickoff": match.kickoff.isoformat() if match.kickoff else None,
-        "home_team": match.home_team, "away_team": match.away_team, "status": match.status,
-    }, standings, fallback_reason=reason, recent_results=recent_results)
-    result["coverage"]["warnings"].extend(recent_warnings)
-    result["match"] = {
-        "id": match.id, "competition": match.competition,
-        "kickoff": match.kickoff.isoformat() if match.kickoff else None,
-        "home_team": match.home_team, "away_team": match.away_team, "status": match.status,
-    }
+                warnings.append(f"Forma {side}: recupero risultati non riuscito ({type(exc).__name__}).")
+
+    result = build_partial_dossier(
+        match_payload, standings, fallback_reason=reason, recent_results=recent_results,
+    )
+    result["coverage"]["warnings"].extend(warnings)
+    result["match"] = match_payload
+    result["source"] = (
+        "football-data.org (dossier parziale)"
+        if standings.get("table") else "Fonti esterne non disponibili (dossier parziale)"
+    )
+    result["notice"] = (
+        "Dossier parziale: sono mostrate soltanto informazioni verificate. "
+        "Formazioni, indisponibili, xG e quote restano assenti quando nessuna fonte "
+        "li restituisce per questa partita; non vengono stimati né generati."
+    )
     return result
 
 
