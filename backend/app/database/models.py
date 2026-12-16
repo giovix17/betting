@@ -248,6 +248,15 @@ class ProviderMonthlyUsage(Base):
     calls = Column(Integer, nullable=False, default=0)
 
 
+class ProviderProbeStatus(Base):
+    """Latest durable health check for each external provider."""
+    __tablename__ = "provider_probe_status"
+    provider = Column(String(80), primary_key=True)
+    status = Column(String(32), nullable=False)
+    checked_at = Column(DateTime, nullable=False, index=True)
+    payload_json = Column(Text, nullable=False)
+
+
 class PredictionArchive(Base):
     """Append-only snapshot of a model prediction and the exact evidence used."""
     __tablename__ = "prediction_archive"

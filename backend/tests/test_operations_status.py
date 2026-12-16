@@ -245,6 +245,9 @@ def test_data_status_exposes_pitchapi_configuration_and_daily_budget(monkeypatch
             ProviderMonthlyUsage(provider="odds_aggregator", usage_month=datetime.utcnow().strftime("%Y-%m"), calls=123),
             OddsSnapshot(event_id="direct", event="Roma - Lazio", market="1x2", selection="HOME",
                          bookmaker="sisal", bookmaker_country="IT", playable_it=True, odds=2.0, source="test", fetched_at=datetime.utcnow()),
+            OddsSnapshot(event_id="official", event="Juventus - Inter", market="1x2", selection="HOME",
+                         bookmaker="sisal", bookmaker_country="IT", playable_it=True, odds=2.0,
+                         source="SISAL.COM", fetched_at=datetime.utcnow()),
             OddsSnapshot(event_id="copied", event="Inter - Milan", market="1x2", selection="HOME",
                          bookmaker="sisal", bookmaker_country="IT", odds=2.0, source="test", fetched_at=datetime.utcnow(),
                          derived_from="pokerstars"),
@@ -266,6 +269,7 @@ def test_data_status_exposes_pitchapi_configuration_and_daily_budget(monkeypatch
     assert odds_quota["monthly_calls_reserved"] == 123
     assert odds_quota["shared_across_board_and_probe"] is True
     assert result["stored_data"]["odds_snapshots_sisal_direct"] == 1
+    assert result["stored_data"]["odds_snapshots_sisal_aggregated"] == 2
     assert result["stored_data"]["odds_snapshots_sisal_derived"] == 1
     assert result["stored_data"]["odds_snapshots_sisal_unknown_country"] == 1
     assert any("copiati da altri bookmaker" in warning for warning in result["warnings"])
@@ -452,3 +456,75 @@ def test_central_provider_registry_separates_config_from_verified_reachability()
     assert registry["sisal_direct"]["status"] == "not_implemented"
     assert registry["sisal_direct"]["enabled"] is False
     assert registry["thesportsdb_legacy"]["status"] == "disabled"
+
+
+
+def test_data_status_restores_latest_provider_probe_from_database(monkeypatch):
+    from datetime import datetime
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.database.models import Base, ProviderProbeStatus
+
+    monkeypatch.setattr(operations, "_LAST_PROBE_SUMMARY", None)
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        db.add(ProviderProbeStatus(
+            provider="api_football", status="error",
+            checked_at=datetime(2026, 12, 16, 10, 30),
+            payload_json='{"status":"error","message":"Account sospeso"}',
+        ))
+        db.commit()
+        result = operations.get_data_status(db)
+    assert result["last_probe"]["api_football"]["status"] == "error"
+    assert result["last_probe"]["api_football"]["message"] == "Account sospeso"
+    assert result["last_probe"]["checked_at"] == "2026-12-16T10:30:00Z"
+    assert "persistite nel database" in result["capabilities"]["note"]
+    engine.dispose()
+
+
+def test_probe_persists_provider_status_for_restart_recovery(monkeypatch):
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.database.models import Base, ProviderProbeStatus
+
+    monkeypatch.setattr(operations.settings, "API_FOOTBALL_KEY", None)
+    monkeypatch.setattr(operations.settings, "DATA_MODE", "DISABLED")
+    monkeypatch.setattr(operations.settings, "FOOTBALL_DATA_API_KEY", None)
+    monkeypatch.setattr(operations.settings, "ODDS_API_KEY", None)
+    monkeypatch.setattr(operations, "_claim_probe_slot", lambda: 0)
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        result = operations.probe_live_data(db)
+        rows = {row.provider: row for row in db.query(ProviderProbeStatus).all()}
+    assert set(rows) == {"fixtures_and_results", "sisal_odds", "api_football"}
+    assert rows["api_football"].status == result["api_football"]["status"] == "skipped"
+    assert rows["fixtures_and_results"].payload_json
+    engine.dispose()
+
+
+
+def test_probe_cooldown_survives_backend_restart(monkeypatch):
+    from datetime import datetime, timedelta
+    import pytest
+    from fastapi import HTTPException
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.database.models import Base, ProviderProbeStatus
+
+    monkeypatch.setattr(operations, "_LAST_PROBE_AT", 0.0)
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        db.add(ProviderProbeStatus(
+            provider="sisal_odds", status="reachable",
+            checked_at=datetime.utcnow() - timedelta(seconds=30),
+            payload_json='{"status":"reachable"}',
+        ))
+        db.commit()
+        with pytest.raises(HTTPException) as exc:
+            operations.probe_live_data(db)
+    assert exc.value.status_code == 429
+    assert "Riprova tra circa" in exc.value.detail
+    engine.dispose()
