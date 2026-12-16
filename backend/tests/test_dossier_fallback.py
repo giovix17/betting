@@ -17,7 +17,7 @@ def test_partial_dossier_uses_only_returned_table_and_form():
         {"position": 2, "team": "Juventus", "played": 15, "won": 10, "drawn": 4, "lost": 1,
          "goals_for": 25, "goals_against": 9, "goal_difference": 16, "points": 34, "form": "D,W,W,D,W"},
     ]}
-    result = build_partial_dossier(match, payload, fallback_reason="account API-Football sospeso")
+    result = build_partial_dossier(match, payload, fallback_reason="football-data.org non disponibile")
     assert result["source"] == "football-data.org (fallback parziale)"
     assert result["coverage"]["standings"] is True
     assert result["coverage"]["recent_form"] is True
