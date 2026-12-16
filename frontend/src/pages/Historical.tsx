@@ -64,6 +64,8 @@ type BacktestResult = {
     uniform_baseline_brier: number;
     brier_skill_vs_uniform: number;
     top_class_expected_calibration_error: number;
+    confidence_intervals_95?: { accuracy?: { lower: number | null; upper: number | null }; brier_score?: { lower: number | null; upper: number | null }; log_loss?: { lower: number | null; upper: number | null } };
+    uncertainty_note?: string;
   };
   warning: string;
 };
@@ -477,6 +479,13 @@ const Historical = () => {
             <p>Test: {calibratedBacktest.partitions.test.from} → {calibratedBacktest.partitions.test.to}</p>
             <p className="mt-2 text-amber-200">Il peso e la temperatura sono scelti esclusivamente sulla validation. La stima della generalizzazione è quella del test finale, non quella della validation.</p>
           </div>
+          <div className="rounded-lg border border-slate-700 bg-slate-950/60 p-3 text-xs text-slate-300">
+            <p className="font-semibold text-slate-200">Intervalli di confidenza 95% · test finale</p>
+            <p className="mt-1">Accuracy (Wilson): {calibratedBacktest.partitions.test.metrics.confidence_intervals_95?.accuracy?.lower?.toFixed(3) ?? "—"}–{calibratedBacktest.partitions.test.metrics.confidence_intervals_95?.accuracy?.upper?.toFixed(3) ?? "—"}</p>
+            <p>Brier: {calibratedBacktest.partitions.test.metrics.confidence_intervals_95?.brier_score?.lower?.toFixed(4) ?? "—"}–{calibratedBacktest.partitions.test.metrics.confidence_intervals_95?.brier_score?.upper?.toFixed(4) ?? "—"}</p>
+            <p>Log loss: {calibratedBacktest.partitions.test.metrics.confidence_intervals_95?.log_loss?.lower?.toFixed(4) ?? "—"}–{calibratedBacktest.partitions.test.metrics.confidence_intervals_95?.log_loss?.upper?.toFixed(4) ?? "—"}</p>
+            <p className="mt-2 text-slate-500">{calibratedBacktest.partitions.test.metrics.uncertainty_note}</p>
+          </div>
           <p className="text-xs leading-5 text-amber-200">{calibratedBacktest.warning}</p>
         </section>
       )}
@@ -506,6 +515,13 @@ const Historical = () => {
               <p className="text-slate-400">Errore calibrazione top-class</p>
               <p className="mt-1 font-semibold text-white">{backtest.metrics.top_class_expected_calibration_error.toFixed(4)}</p>
             </div>
+          </div>
+          <div className="rounded-lg border border-slate-700 bg-slate-950/60 p-3 text-xs text-slate-300">
+            <p className="font-semibold text-slate-200">Intervalli di confidenza 95% · holdout</p>
+            <p className="mt-1">Accuracy (Wilson): {backtest.metrics.confidence_intervals_95?.accuracy?.lower?.toFixed(3) ?? "—"}–{backtest.metrics.confidence_intervals_95?.accuracy?.upper?.toFixed(3) ?? "—"}</p>
+            <p>Brier: {backtest.metrics.confidence_intervals_95?.brier_score?.lower?.toFixed(4) ?? "—"}–{backtest.metrics.confidence_intervals_95?.brier_score?.upper?.toFixed(4) ?? "—"}</p>
+            <p>Log loss: {backtest.metrics.confidence_intervals_95?.log_loss?.lower?.toFixed(4) ?? "—"}–{backtest.metrics.confidence_intervals_95?.log_loss?.upper?.toFixed(4) ?? "—"}</p>
+            <p className="mt-2 text-slate-500">{backtest.metrics.uncertainty_note}</p>
           </div>
           <p className="text-xs leading-5 text-amber-200">{backtest.warning}</p>
         </section>
