@@ -58,6 +58,7 @@ const statusLabel = (status?: string) => ({
   configured_not_probed: 'Configurato · non verificato',
   configured_but_mode_disabled: 'Configurato · modalità disattivata',
   error: 'Errore verifica provider',
+  blocked_licensing: 'Bloccato · licenza betting da verificare',
   reachable: 'Raggiungibile · verificato',
   not_implemented: 'Non implementato',
 }[status ?? ''] ?? 'Non disponibile');
@@ -234,7 +235,7 @@ const Settings = () => {
         <div className="mt-3 border-t border-slate-800 pt-3">
           <div className="text-xs font-semibold text-slate-400">Budget e dettagli operativi</div>
           <StatusRow label={providers.pre_match_dossier?.provider ?? "football-data.org + PitchAPI"} value={statusLabel(providers.pre_match_dossier?.status ?? (health.live_match_provider ? "configured_not_probed" : "missing_credentials"))} detail={(providers.pre_match_dossier?.coverage_note ?? "Dossier prepartita: dati disponibili solo se restituiti dal provider.") + " · Cache 6h; nessun polling automatico."} />
-          <StatusRow label={providers.pitchapi?.provider ?? 'PitchAPI'} value={statusLabel(providers.pitchapi?.status)} detail={(providers.pitchapi?.coverage ?? 'Formazioni e xG quando disponibili.') + ' · Budget applicativo: ' + (providers.pitchapi?.quota_policy?.calls_reserved_today ?? 0) + '/' + (providers.pitchapi?.quota_policy?.application_daily_call_budget ?? 3000) + ' chiamate oggi; ' + (providers.pitchapi?.quota_policy?.calls_reserved_per_dossier ?? 15) + ' riservate per dossier. ' + (providers.pitchapi?.licensing_note ?? '')} />
+          <StatusRow label={providers.pitchapi?.provider ?? 'PitchAPI'} value={statusLabel(providers.pitchapi?.status)} detail={(providers.pitchapi?.coverage ?? 'Disattivato per uso betting finché non viene confermata la licenza.') + ' · ' + (providers.pitchapi?.licensing_note ?? 'In attesa di autorizzazione scritta per integrazione betting.')} />
           <StatusRow label={providers.sisal_odds?.provider ?? 'Quote Sisal via aggregatore'} value={statusLabel(providers.sisal_odds?.status)} detail={(providers.sisal_odds?.bookmakers_requested ?? []).join(', ') + ' · Budget condiviso: ' + (providers.sisal_odds?.quota_policy?.daily_calls_reserved ?? 0) + '/' + (providers.sisal_odds?.quota_policy?.daily_call_limit ?? 14) + ' richieste oggi, ' + (providers.sisal_odds?.quota_policy?.monthly_calls_reserved ?? 0) + '/' + (providers.sisal_odds?.quota_policy?.monthly_call_limit ?? 450) + ' questo mese. Cache e limiti condivisi tra board e verifica manuale.'} />
         </div>
         <StatusRow label="Modalità dati" value={data.data_mode ?? health.data_mode ?? '—'} />
