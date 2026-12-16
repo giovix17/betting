@@ -2,7 +2,7 @@
 
 Questa roadmap distingue codice presente, codice testato e funzionalita effettivamente disponibili in produzione. Nessuna fase si considera completata per la sola presenza di componenti o schermate.
 
-## Stato al 16 dicembre 2026
+## Stato al 16 dicembre 2026 — migrazione provider in corso
 
 | Fase | Stato | Evidenza / condizione residua |
 |---|---|---|
@@ -73,3 +73,15 @@ Questa roadmap distingue codice presente, codice testato e funzionalita effettiv
 - Nessuna redistribuzione di dati oltre i diritti concessi dal provider.
 - Value Scanner e segnali automatici restano disabilitati finché i gate non sono superati.
 - Un test automatico verde non dimostra da solo correttezza dei dati, edge o redditività.
+
+
+## Decisione provider — rimozione API-Football
+
+API-Football è stato ritirato dalla pipeline applicativa: nessuna richiesta, preflight, quota o variabile API_FOOTBALL_KEY deve essere necessaria per l'avvio o l'utilizzo del prodotto.
+
+- Fonte primaria calendario, risultati, classifica e forma: football-data.org v4, limitata ai codici SA, PL, BL1, PD e FL1.
+- Arricchimento dossier: PitchAPI, esclusivamente per campi effettivamente restituiti e con copertura per singola fixture.
+- Quote: pipeline indipendente odss-api; non confondere feed aggregato con API first-party Sisal.
+- Se football-data.org non è configurato o non copre la competizione, il dossier deve dichiarare il limite e non simulare dati.
+- Il piano gratuito football-data.org ritarda i punteggi e limita la frequenza: il prodotto deve esporre questa freschezza e non presentare dati ritardati come live.
+- Nessun upgrade o provider a pagamento viene attivato senza autorizzazione esplicita.
