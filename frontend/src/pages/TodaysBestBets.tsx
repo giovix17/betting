@@ -124,7 +124,8 @@ function noVigProbability(group: Quote[], quote: Quote): number | null {
   if (!required.length || !eventKey(quote) || !quote.bookmaker) return null;
 
   const sameMarket = group.filter(item =>
-    item.suspension_known === true && marketGroupKey(item) === marketGroupKey(quote) &&
+    item.is_stale === false && item.playable_it === true && !item.derived_from &&
+    marketGroupKey(item) === marketGroupKey(quote) &&
     typeof item.odds === 'number' && Number.isFinite(item.odds) && item.odds > 1
   );
   const byOutcome = new Map<string, Quote[]>();
@@ -332,7 +333,7 @@ const TodaysBestBets = () => {
     <section className="workspace-surface overflow-hidden">
       <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3"><h2 className="text-sm font-semibold text-white">Partite e mercati</h2><span className="text-xs text-slate-500">{groupedEvents.length} partite</span></div>
       {loading && !board && <div className="empty-state m-4">Caricamento quote…</div>}
-      {!groupedEvents.length && <div className="empty-state m-4"><strong className="block text-slate-300">{board?.items?.length ? 'Nessun mercato corrisponde ai filtri' : 'Nessuna quota recente disponibile'}</strong><span className="mt-2 block">{board?.items?.length ? 'Rimuovi alcuni filtri o amplia l’intervallo delle quote.' : 'Aggiorna il feed. Se non arrivano prezzi freschi e verificabili, il sistema non inventa alternative.'}</span></div>}
+      {!groupedEvents.length && <div className="empty-state m-4"><strong className="block text-slate-300">{board?.items?.length ? 'Nessun mercato corrisponde ai filtri' : 'Nessuna quota recente disponibile'}</strong><span className="mt-2 block">{board?.items?.length ? 'Rimuovi alcuni filtri o amplia l’intervallo delle quote.' : 'L’archivio locale è vuoto. Usa “Aggiorna feed live” per acquisire nuove osservazioni: la richiesta consuma quota del provider e può essere limitata.'}</span><div className="mt-3 flex flex-wrap justify-center gap-3"><Link to="/settings" className="text-xs font-semibold text-lime-300">Verifica configurazione fonti</Link><Link to="/historical" className="text-xs font-semibold text-lime-300">Apri dati storici</Link></div></div>}
       {groupedEvents.map(event => {
         const first = event.items[0];
         return <article key={event.key} className="border-b border-slate-800 last:border-0">
