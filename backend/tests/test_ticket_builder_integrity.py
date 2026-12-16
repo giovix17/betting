@@ -118,9 +118,9 @@ def test_builder_rejects_negative_ev_and_low_score_candidates():
 
 def test_builder_sorts_by_score_then_ev_and_returns_audit_reasons():
     rows = [
-        candidate(event_id="a", value_score=80, ev=0.10),
-        candidate(event_id="b", value_score=90, ev=0.08),
-        candidate(event_id="c", value_score=90, ev=0.15),
+        candidate(event_id="a", value_score=80, odds=1.9, ev=0.14),
+        candidate(event_id="b", value_score=90, odds=2.1, ev=0.26),
+        candidate(event_id="c", value_score=90, odds=2.25, ev=0.35),
         candidate(event_id="d", price_verified=False),
     ]
     result = build_smart_ticket(rows, "VALUE")
