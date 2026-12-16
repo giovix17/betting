@@ -4,7 +4,7 @@ Questa lista è un backlog tecnico verificabile, non una dichiarazione che tutte
 
 ## A. Integrità e importazione dello storico
 
-1. **Completato in questa tranche** — Deduplicazione bulk degli import tramite query a blocchi, evitando una query per ogni riga.
+1. **Completato in questa tranche** — Deduplicazione bulk degli import CSV e OpenFootball tramite query a blocchi, evitando una query per ogni riga.
 2. **Completato in questa tranche** — Riconoscimento dei duplicati interni allo stesso file, non soltanto di quelli già nel database.
 3. **Completato in questa tranche** — Chunk delle query di fingerprint per non superare limiti conservativi dei parametri SQLite/PostgreSQL.
 4. **Da fare** — Preview dell'import con conteggi e anomalie prima del commit.
