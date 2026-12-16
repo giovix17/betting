@@ -16,13 +16,13 @@ Piattaforma di ricerca e analisi quantitativa calcistica, con backend FastAPI e 
 | Poisson indipendente | Baseline matematica disponibile |
 | Monte Carlo | Simulazione Poisson riproducibile con seed opzionale |
 | Dixon-Coles MLE | Implementato come funzione di fit/predizione; richiede storico verificato e non è ancora collegato allo scanner |
-| Ensemble calibrato | Non disponibile |
+| Ensemble calibrato | Pipeline train/validation/test implementata per ricerca; non collegata a segnali betting e non equivale a redditività dimostrata |
 | Feed partite LIVE | Adapter football-data.org v4 pronto; richiede API key |
 | Dossier prepartita | API-Football v3 per statistiche/infortuni quando coperti; PitchAPI per formazioni, xG da tiri e contesto stagionale quando coperti; fallback football-data.org. Le fonti sono indipendenti e dichiarate per sezione |
 | Quote Sisal LIVE | Adapter odss-api.com pronto; richiede ODDS_API_KEY; snapshot e storico locale |
 | Value Scanner | Fail-closed fino a dati reali e probabilità validate |
 | Bet Builder | Disabilitato finché non esistono selezioni verificate e correlazioni modellate |
-| Backtesting / calibrazione | Holdout cronologico e walk-forward expanding-window implementati; nessuna validazione su quote closing o redditività |
+| Backtesting / calibrazione | Holdout cronologico, walk-forward e backtest ensemble calibrato implementati; validazione economica su quote closing e redditività non dimostrata |
 
 ## Avvio locale (Windows)
 
@@ -103,3 +103,9 @@ Nel frontend configurare VITE_API_BASE_URL con l'URL pubblico del backend seguit
 ### Free match intelligence coverage
 
 The Match Center can retrieve upcoming fixtures for a 1–15 day window and, on explicit user action, league standings and recent results from football-data.org. The pre-match dossier optionally combines API-Football v3 (`API_FOOTBALL_KEY`) for statistics, H2H and injuries with PitchAPI (`PITCHAPI_API_KEY`) for predicted/confirmed lineups, shot-level xG and same-competition results when covered. Fixture identity is checked before any provider data is attached. API-Football reserves nine calls per complete dossier within a persistent 70-call/day budget. PitchAPI reserves 15 calls per dossier within a persistent 3,000-call/day application budget. Both integrations are on-demand, cached and do not poll automatically. Missing xG, injuries or lineups are never synthesized. PitchAPI's terms allow broad use of API outputs, including commercial use and redistribution, but do not grant exclusive rights to third-party data. Verify applicable rights to underlying competition data before public or commercial distribution. The operations panel reports credential configuration separately from verified provider reachability.
+
+## Copertura dati e provenienza
+
+La diagnostica `GET /api/operations/data-status` espone i conteggi realmente presenti nel database per Serie A, Premier League, Bundesliga, La Liga e Ligue 1: risultati storici per stagione, fixture archiviate e snapshot quote. I campionati non riconosciuti vengono conteggiati separatamente e non assegnati per supposizione. La diagnostica non dimostra che una stagione sia completa: descrive esclusivamente i record osservati. La UI mostra inoltre le fonti dichiarate per i risultati storici.
+
+La normalizzazione dell'identità fixture confronta i timestamp come istanti UTC assoluti; orari con offset differenti ma riferiti allo stesso istante coincidono, mentre kickoff realmente differenti restano distinti. Il collector legacy TheSportsDB non genera più orari, stagioni, xG, confidence score o stati di formazione di default e non è una fonte operativa della pipeline principale.
