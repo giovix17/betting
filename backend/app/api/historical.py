@@ -131,26 +131,9 @@ async def import_openfootball_results(
         )
 
     source = "openfootball/football.json (CC0-1.0)"
-    inserted = 0
-    duplicates = 0
-    for row in rows:
-        fingerprint = match_fingerprint(competition, season, row)
-        exists = db.query(HistoricalMatch.id).filter(HistoricalMatch.fingerprint == fingerprint).first()
-        if exists:
-            duplicates += 1
-            continue
-        db.add(HistoricalMatch(
-            fingerprint=fingerprint,
-            competition=competition.strip().upper(),
-            season=season.strip(),
-            match_date=row["date"],
-            home_team=row["home_team"],
-            away_team=row["away_team"],
-            home_goals=row["home_goals"],
-            away_goals=row["away_goals"],
-            source=source,
-        ))
-        inserted += 1
+    # Use the same bulk/idempotent persistence path as CSV imports. This avoids
+    # one SELECT per fixture and catches duplicates within the JSON payload too.
+    inserted, duplicates = _persist_historical_rows(db, competition, season, rows, source)
     try:
         db.commit()
     except Exception as exc:
