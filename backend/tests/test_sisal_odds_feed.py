@@ -561,3 +561,37 @@ def test_empty_suspension_metadata_is_not_reported_as_verified(monkeypatch):
     result = SisalOddsFeed(api_key="test-key").get_odds(markets="1x2", limit=10)
     assert len(result["items"]) == 1
     assert result["items"][0]["suspension_known"] is False
+
+
+@pytest.mark.parametrize("payload", [
+    [],
+    "not-an-object",
+    {"odds": {}},
+    {"odds": "not-a-list"},
+    {"partial_sources": {"italy": True}, "odds": []},
+])
+def test_sisal_feed_fails_closed_on_malformed_top_level_payload(payload, monkeypatch):
+    def fake_get(url, params, headers, timeout):
+        return httpx.Response(200, json=payload, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr("app.collectors.sisal_odds_feed.httpx.get", fake_get)
+    with pytest.raises(ValueError, match="Malformed odds response"):
+        SisalOddsFeed(api_key="test-key").get_odds(markets="1x2", limit=10)
+
+
+def test_sisal_feed_skips_malformed_rows_and_marks_unparseable_timestamps_stale(monkeypatch):
+    payload = {"odds": [
+        None,
+        {"event_id": "bad-bookmakers", "commence_time": _future_kickoff(), "league": "Serie A",
+         "market": "1x2", "bookmakers": "not-a-list"},
+        {"event_id": "bad-outcomes", "commence_time": _future_kickoff(), "league": "Serie A",
+         "market": "1x2", "bookmakers": [{"key": "sisal", "country": "IT", "playable_it": True,
+         "last_update": {"unexpected": "object"}, "outcomes": ["HOME", 2.0]}]},
+    ]}
+
+    def fake_get(url, params, headers, timeout):
+        return httpx.Response(200, json=payload, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr("app.collectors.sisal_odds_feed.httpx.get", fake_get)
+    result = SisalOddsFeed(api_key="test-key").get_odds(markets="1x2", limit=10)
+    assert result["items"] == []
