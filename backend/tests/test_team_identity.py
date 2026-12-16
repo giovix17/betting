@@ -10,7 +10,7 @@ from app.api.team_identity import (
 )
 
 
-def test_team_identity_normalizes_accents_and_resolves_verified_alias():
+def test_team_identity_normalizes_case_and_punctuation_for_verified_alias():
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
     with Session(engine) as db:
@@ -24,7 +24,7 @@ def test_team_identity_normalizes_accents_and_resolves_verified_alias():
             source_name="Official competition feed",
             verification_note="Cross-checked against the official club identity.",
         ), db)
-        resolved = resolve_team_name("sa", "INTERNATIONALE-MILANO", db)
+        resolved = resolve_team_name("sa", "INTERNAZIONALE-MILANO", db)
         assert resolved["resolved"] is True
         assert resolved["match_type"] == "verified_alias"
         assert resolved["team"]["id"] == team_id
