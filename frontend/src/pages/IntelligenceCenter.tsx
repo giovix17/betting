@@ -40,7 +40,9 @@ const IntelligenceCenter = () => {
   const [provenance, setProvenance] = useState('');
   const [inputHash, setInputHash] = useState('');
   const [saving, setSaving] = useState(false);
-  const [sourceMatchId, setSourceMatchId] = useState('');\n  const [archivingEvaluation, setArchivingEvaluation] = useState(false);\n  const [outcomeSource, setOutcomeSource] = useState('football-data.org');
+  const [sourceMatchId, setSourceMatchId] = useState('');
+  const [archivingEvaluation, setArchivingEvaluation] = useState(false);
+  const [outcomeSource, setOutcomeSource] = useState('football-data.org');
   const [outcomeReference, setOutcomeReference] = useState('');
 
   const refresh = useCallback(async () => {
