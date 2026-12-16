@@ -157,6 +157,7 @@ export const getArchivedSisalEvents = (league?: string, limit = 100) => isDemoMo
 
 
 // Evidence-first intelligence center. Mutations are explicit and append-only.
+export const getAvailableResearchFixtures = (competition?: string, days = 21, limit = 150) => isDemoMode ? demoResponse({ items: [], count: 0, window_days: days, policy: 'La modalità demo non contiene fixture reali.' }) : api.get('/intelligence/fixtures/available', { params: { competition, days, limit } });
 export const matchFixtureEvidence = (payload: any) => isDemoMode ? demoUnavailable() : api.post('/intelligence/fixtures/match', payload);
 export const getPredictionArchive = (competition?: string, limit = 100) => isDemoMode ? demoResponse({ items: [], count: 0, immutable: true }) : api.get('/intelligence/predictions/archive', { params: { competition, limit } });
 export const archivePredictionSnapshot = (payload: any) => isDemoMode ? demoUnavailable() : api.post('/intelligence/predictions/archive', payload);
