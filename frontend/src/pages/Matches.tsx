@@ -9,7 +9,7 @@ const parsedDate = (value?: string) => { if (!value) return null; const d = new 
 const dayKey = (value?: string) => { const d = parsedDate(value); return d ? new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d) : 'unknown'; };
 const dayLabel = (value?: string) => { const d = parsedDate(value); return d ? new Intl.DateTimeFormat('it-IT', { weekday: 'long', day: 'numeric', month: 'long', timeZone: TZ }).format(d) : 'Data non disponibile'; };
 const timeLabel = (value?: string) => { const d = parsedDate(value); return d ? new Intl.DateTimeFormat('it-IT', { hour: '2-digit', minute: '2-digit', timeZone: TZ }).format(d) : '—'; };
-const statusOf = (value?: string) => {
+const statusOf = (value?: string): 'LIVE' | 'FINISHED' | 'POSTPONED' | 'UPCOMING' => {
  const key = (value || '').toUpperCase();
  if (['IN_PLAY','PAUSED','LIVE'].includes(key)) return 'LIVE';
  if (['FINISHED','AWARDED'].includes(key)) return 'FINISHED';
