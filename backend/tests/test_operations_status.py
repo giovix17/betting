@@ -376,7 +376,7 @@ def test_central_provider_registry_separates_config_from_verified_reachability()
 
 
 
-def test_data_status_restores_latest_provider_probe_from_database(monkeypatch):
+def test_data_status_ignores_retired_provider_probe_from_database(monkeypatch):
     from datetime import datetime
     from sqlalchemy import create_engine
     from sqlalchemy.orm import Session
@@ -386,10 +386,24 @@ def test_data_status_restores_latest_provider_probe_from_database(monkeypatch):
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
     with Session(engine) as db:
-            db.commit()
+        db.add_all([
+            ProviderProbeStatus(
+                provider="api_football", status="error",
+                checked_at=datetime(2026, 12, 16, 10, 30),
+                payload_json='{"status":"error","message":"legacy suspended account"}',
+            ),
+            ProviderProbeStatus(
+                provider="fixtures_and_results", status="reachable",
+                checked_at=datetime(2026, 12, 16, 11, 0),
+                payload_json='{"status":"reachable"}',
+            ),
+        ])
+        db.commit()
         result = operations.get_data_status(db)
+
     assert "api_football" not in result["last_probe"]
-    assert result["last_probe"]["checked_at"] == "2026-12-16T10:30:00Z"
+    assert result["last_probe"]["fixtures_and_results"]["status"] == "reachable"
+    assert result["last_probe"]["checked_at"] == "2026-12-16T11:00:00Z"
     assert "persistite nel database" in result["capabilities"]["note"]
     engine.dispose()
 
