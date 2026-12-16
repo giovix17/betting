@@ -24,10 +24,16 @@ def _persist_historical_rows(db: Session, competition: str, season: str, rows: l
     fingerprints = [match_fingerprint(competition, season, row) for row in rows]
     if not fingerprints:
         return 0, 0
-    existing = {
-        value for (value,) in db.query(HistoricalMatch.fingerprint)
-        .filter(HistoricalMatch.fingerprint.in_(set(fingerprints))).all()
-    }
+    # Keep each IN clause below conservative SQLite/PostgreSQL bind limits,
+    # including large but valid 10 MB imports.
+    unique_fingerprints = list(set(fingerprints))
+    existing = set()
+    for offset in range(0, len(unique_fingerprints), 500):
+        chunk = unique_fingerprints[offset:offset + 500]
+        existing.update(
+            value for (value,) in db.query(HistoricalMatch.fingerprint)
+            .filter(HistoricalMatch.fingerprint.in_(chunk)).all()
+        )
     seen = set()
     pending = []
     duplicates = 0
