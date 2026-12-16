@@ -375,3 +375,80 @@ def test_data_status_reports_fixture_provenance_coverage():
     assert stored["latest_fixture_source_update_at"] == "2026-12-16T10:00:00Z"
     assert {item["source"]: item["records"] for item in stored["fixture_sources"]} == {"unknown": 1, "football-data.org": 1}
     engine.dispose()
+
+
+def test_fixture_probe_persists_provider_provenance_and_normalizes_utc():
+    from datetime import datetime, timezone, timedelta
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.api.operations import _persist_fixture_observations
+    from app.database.models import Base, Match
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        count = _persist_fixture_observations(db, [{
+            "id": 42001, "competition": "Serie A", "season": "2026",
+            "kickoff": datetime(2026, 12, 16, 20, 45, tzinfo=timezone(timedelta(hours=1))),
+            "home_team": "Roma", "away_team": "Milan", "status": "scheduled",
+            "source": "football-data.org",
+            "source_updated_at": "2026-12-16T18:00:00+00:00",
+        }])
+        db.commit()
+        match = db.get(Match, 42001)
+        assert count == 1
+        assert match.kickoff == datetime(2026, 12, 16, 19, 45)
+        assert match.date == datetime(2026, 12, 16, 0, 0)
+        assert match.source == "football-data.org"
+        assert match.source_updated_at == datetime(2026, 12, 16, 18, 0)
+    engine.dispose()
+
+
+def test_fixture_probe_skips_invalid_kickoff_and_keeps_unknown_timestamp_explicit():
+    from datetime import datetime, timezone
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.api.operations import _persist_fixture_observations
+    from app.database.models import Base, Match
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        count = _persist_fixture_observations(db, [
+            {"id": 42002, "competition": "Serie A", "kickoff": "not-a-date",
+             "home_team": "Roma", "away_team": "Milan", "source": "football-data.org"},
+            {"id": 42003, "competition": "Serie A", "kickoff": datetime(2026, 12, 16, 19, 45, tzinfo=timezone.utc),
+             "home_team": "Roma", "away_team": "Lazio", "source": "football-data.org",
+             "source_updated_at": "invalid-timestamp"},
+        ])
+        db.commit()
+        assert count == 1
+        match = db.get(Match, 42003)
+        assert match.source == "football-data.org"
+        assert match.source_updated_at is None
+        assert db.get(Match, 42002) is None
+    engine.dispose()
+
+
+def test_central_provider_registry_separates_config_from_verified_reachability():
+    from types import SimpleNamespace
+    from app.collectors.provider_registry import build_provider_registry
+
+    config = SimpleNamespace(
+        DATA_MODE="LIVE", FOOTBALL_DATA_API_KEY="fixture-key",
+        API_FOOTBALL_KEY=None, PITCHAPI_API_KEY="pitch-key",
+        ODDS_API_KEY="odds-key", SISAL_API_KEY="direct-key", SISAL_ENDPOINT="https://sisal.example",
+    )
+    registry = {item["id"]: item for item in build_provider_registry(config, {
+        "checked_at": "2026-12-16T10:00:00Z",
+        "fixtures_and_results": {"status": "reachable"},
+        "sisal_odds": {"status": "error"},
+    })}
+    assert registry["football_data"]["status"] == "reachable"
+    assert registry["football_data"]["credential_configured"] is True
+    assert registry["api_football"]["status"] == "missing_credentials"
+    assert registry["pitchapi"]["status"] == "configured_not_probed"
+    assert registry["odds_aggregator"]["status"] == "error"
+    assert registry["sisal_direct"]["status"] == "not_implemented"
+    assert registry["sisal_direct"]["enabled"] is False
+    assert registry["thesportsdb_legacy"]["status"] == "disabled"
