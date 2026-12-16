@@ -225,8 +225,8 @@ def get_stored_calendar(
     """Read previously persisted fixtures without making a provider request."""
     target_date = datetime.now(ZoneInfo("Europe/Rome")).date()
     date_to = target_date + timedelta(days=days - 1)
-    start = datetime.combine(target_date, datetime.min.time())
-    end = datetime.combine(date_to + timedelta(days=1), datetime.min.time())
+    start = datetime.combine(target_date, datetime.min.time(), tzinfo=ZoneInfo("Europe/Rome")).astimezone(ZoneInfo("UTC")).replace(tzinfo=None)
+    end = datetime.combine(date_to + timedelta(days=1), datetime.min.time(), tzinfo=ZoneInfo("Europe/Rome")).astimezone(ZoneInfo("UTC")).replace(tzinfo=None)
     rows = (
         db.query(Match)
         .filter(Match.kickoff >= start, Match.kickoff < end)
