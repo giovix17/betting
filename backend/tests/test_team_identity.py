@@ -73,3 +73,25 @@ def test_team_identity_requires_supported_competition_and_existing_target():
             ), db)
         assert missing.value.status_code == 404
     engine.dispose()
+
+
+def test_team_identity_normalizes_unicode_accents_without_fuzzy_matching():
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        created = create_team_identity(TeamIdentityCreate(
+            competition="PD", canonical_name="Atlético Madrid", country="Spain"
+        ), db)
+        create_team_alias(TeamAliasCreate(
+            team_identity_id=created["team"]["id"],
+            alias_name="Atletico de Madrid",
+            source_name="Official competition feed",
+            verification_note="Verified against the official competition participant list.",
+        ), db)
+
+        resolved = resolve_team_name("PD", "ATLÉTICO-DE-MADRID", db)
+        assert resolved["resolved"] is True
+        assert resolved["match_type"] == "verified_alias"
+        assert resolved["team"]["canonical_name"] == "Atlético Madrid"
+        assert resolve_team_name("PD", "Atletico Madrid CF", db)["resolved"] is False
+    engine.dispose()
