@@ -469,7 +469,7 @@ def validation_comparisons(
 
 @router.get("/performance/overview")
 def performance_overview(db: Session = Depends(get_db)):
-    bets = db.query(BetPlacement).order_by(BetPlacement.placed_at.asc()).limit(5000).all()
+    bets = db.query(BetPlacement).order_by(BetPlacement.placed_at.asc()).all()
     settled = sorted([row for row in bets if row.status in {"won", "lost", "void"} and row.profit is not None], key=lambda row: row.settled_at or row.placed_at)
     stake = sum(float(row.stake) for row in settled)
     profit = sum(float(row.profit) for row in settled)
@@ -480,13 +480,13 @@ def performance_overview(db: Session = Depends(get_db)):
         cumulative += float(row.profit)
         peak = max(peak, cumulative)
         drawdown = max(drawdown, peak-cumulative)
-    clv = []
-    from app.api.bet_ledger import _clv_for_bet
-    for bet in bets:
-        if bet.kickoff:
-            result = _clv_for_bet(db, bet)
-            if result.get("available"):
-                clv.append(result["clv_percent"])
+    from app.api.bet_ledger import _clv_for_bets
+    clv_results = _clv_for_bets(db, bets)
+    clv = [
+        result["clv_percent"]
+        for result in clv_results.values()
+        if result.get("available")
+    ]
     outcome_rows = (
         db.query(PredictionArchive, PredictionOutcome)
         .join(PredictionOutcome, PredictionOutcome.prediction_id == PredictionArchive.id)
