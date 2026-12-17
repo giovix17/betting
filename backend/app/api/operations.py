@@ -671,18 +671,18 @@ def probe_live_data(db: Session = Depends(get_db), scope: str = "all"):
         previous = db.query(ProviderProbeStatus).filter(
             ProviderProbeStatus.provider == provider_key
         ).first()
-        # A previous successful/error attempt enforces a provider-specific
-        # cooldown. A "skipped" result (for example, missing credentials) does
-        # not block a later attempt after the configuration is corrected.
+        # A cooldown is local to this provider: it must never prevent an
+        # independent provider in scope=all from being queried.
         if previous and previous.checked_at and previous.status in {"reachable", "error"}:
             elapsed = (now - previous.checked_at).total_seconds()
             if elapsed < _PROBE_COOLDOWN_SECONDS:
                 retry_after = int(_PROBE_COOLDOWN_SECONDS - elapsed) + 1
-                raise HTTPException(
-                    status_code=429,
-                    detail=f"Provider già controllato. Riprova tra circa {retry_after} secondi.",
-                    headers={"Retry-After": str(retry_after)},
-                )
+                report[provider_key] = {
+                    "status": "cooldown",
+                    "retry_after_seconds": retry_after,
+                    "message": f"Provider già controllato. Riprova tra circa {retry_after} secondi.",
+                }
+                continue
 
         enabled = (
             settings.DATA_MODE == "LIVE" and bool(settings.FOOTBALL_DATA_API_KEY)
@@ -694,11 +694,12 @@ def probe_live_data(db: Session = Depends(get_db), scope: str = "all"):
 
         retry_after = _claim_probe_slot(provider=provider_key)
         if retry_after:
-            raise HTTPException(
-                status_code=429,
-                detail=f"Provider già controllato. Riprova tra circa {retry_after} secondi.",
-                headers={"Retry-After": str(retry_after)},
-            )
+            report[provider_key] = {
+                "status": "cooldown",
+                "retry_after_seconds": retry_after,
+                "message": f"Provider già controllato. Riprova tra circa {retry_after} secondi.",
+            }
+            continue
         ready.add(provider_key)
 
     if "fixtures_and_results" in ready:
