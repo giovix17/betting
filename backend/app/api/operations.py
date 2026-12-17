@@ -690,6 +690,12 @@ def probe_live_data(db: Session = Depends(get_db), scope: str = "all"):
             elapsed = (now - previous.checked_at).total_seconds()
             if elapsed < _PROBE_COOLDOWN_SECONDS:
                 retry_after = int(_PROBE_COOLDOWN_SECONDS - elapsed) + 1
+                if scope != "all":
+                    raise HTTPException(
+                        status_code=429,
+                        detail=f"Provider già controllato. Riprova tra circa {retry_after} secondi.",
+                        headers={"Retry-After": str(retry_after)},
+                    )
                 report[provider_key] = {
                     "status": "cooldown",
                     "retry_after_seconds": retry_after,
@@ -707,6 +713,12 @@ def probe_live_data(db: Session = Depends(get_db), scope: str = "all"):
 
         retry_after = _claim_probe_slot(provider=provider_key)
         if retry_after:
+            if scope != "all":
+                raise HTTPException(
+                    status_code=429,
+                    detail=f"Provider già controllato. Riprova tra circa {retry_after} secondi.",
+                    headers={"Retry-After": str(retry_after)},
+                )
             report[provider_key] = {
                 "status": "cooldown",
                 "retry_after_seconds": retry_after,
