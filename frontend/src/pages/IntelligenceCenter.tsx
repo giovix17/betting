@@ -176,6 +176,8 @@ const IntelligenceCenter = () => {
     <section id="intelligence-quality" className="panel space-y-4">
       <div><h2 className="section-title">2. Data Quality Center</h2><p className="mt-1 text-xs text-slate-500">Controlli separati per calendario, archivio storico e quote. “Non disponibile” non viene trattato come un dato valido.</p></div>
       {quality ? <>
+        {quality.overall_status === 'PARTIAL' && <div role="status" className="rounded-lg border border-amber-800 bg-amber-950/30 p-3 text-sm text-amber-200">Valutazione parziale: alcune dimensioni non dispongono ancora di dati sufficienti. L’assenza di dati non equivale a un controllo superato.</div>}
+        {quality.overall_status === 'WARNINGS' && <div role="status" className="rounded-lg border border-amber-800 bg-amber-950/30 p-3 text-sm text-amber-200">Sono presenti anomalie di qualità o aggiornamento. Consulta le singole dimensioni prima di utilizzare i dati.</div>}
         <div className="grid gap-3 sm:grid-cols-3">
           {Object.entries(quality.counts || {}).map(([key,value])=><div key={key} className="metric-card"><span>{key === 'fixtures' ? 'Fixture' : key === 'historical_results' ? 'Risultati storici' : 'Snapshot quote'}</span><strong>{num(value)}</strong></div>)}
         </div>
