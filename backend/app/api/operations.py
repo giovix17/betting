@@ -761,6 +761,10 @@ def probe_live_data(db: Session = Depends(get_db), scope: str = "all"):
     try:
         for provider_key in selected:
             payload = report[provider_key]
+            # A cooldown response is not a new provider check and must not
+            # extend the persisted cooldown window.
+            if payload.get("status") == "cooldown":
+                continue
             row = db.query(ProviderProbeStatus).filter(ProviderProbeStatus.provider == provider_key).first()
             if row is None:
                 row = ProviderProbeStatus(provider=provider_key)
