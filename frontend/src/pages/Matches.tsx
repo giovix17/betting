@@ -51,16 +51,12 @@ export default function Matches() {
  const acquireLive = async () => {
   setSyncing(true); setSyncMessage(''); setError('');
   try {
-   const result = await probeLiveData();
+   const result = await probeLiveData('fixtures');
    const fixtures = result.data.fixtures_and_results || {};
-   const odds = result.data.sisal_odds || {};
    const fixtureText = fixtures.status === 'reachable'
     ? String(fixtures.matches_persisted ?? 0) + ' fixture salvate'
-    : 'Fixture: ' + (fixtures.message || fixtures.status || 'non acquisite');
-   const oddsText = odds.status === 'reachable'
-    ? String(odds.snapshots_saved ?? 0) + ' nuove quote archiviate'
-    : 'Quote: ' + (odds.message || odds.status || 'non acquisite');
-   setSyncMessage(fixtureText + ' · ' + oddsText);
+    : fixtures.message || (fixtures.status === 'cooldown' ? 'Aggiornamento già eseguito di recente.' : 'Fixture non acquisite.');
+   setSyncMessage(fixtureText + ' · nessuna richiesta quote effettuata.');
    await refresh();
   } catch (e: any) {
    setError(e?.response?.data?.detail || e?.message || 'Acquisizione live non riuscita.');
@@ -78,7 +74,7 @@ export default function Matches() {
  const stale = data.is_stale === true || data.data_mode === 'STALE_CACHE';
  const liveCount = rows.filter(m => statusOf(m.status) === 'LIVE').length;
  return <div className="space-y-6">
-  <header className="flex flex-wrap items-end justify-between gap-4"><div><p className="eyebrow">Match centre / calendario</p><h1 className="page-title">Partite</h1><p className="mt-2 max-w-2xl text-sm text-slate-400">Cerca gli incontri dei cinque principali campionati. Apri una partita per consultare il dossier e la copertura informativa.</p></div><div className="flex gap-2"><button className="btn-secondary" onClick={() => exportCsv(rows)} disabled={!rows.length}>Esporta CSV</button><button className="btn-secondary" onClick={() => void refresh()} disabled={loading || syncing}>{loading ? 'Lettura…' : 'Ricarica archivio'}</button><button className="btn-primary" onClick={() => void acquireLive()} disabled={loading || syncing}>{syncing ? 'Acquisizione…' : 'Acquisisci dati live'}</button></div></header>
+  <header className="flex flex-wrap items-end justify-between gap-4"><div><p className="eyebrow">Match centre / calendario</p><h1 className="page-title">Partite</h1><p className="mt-2 max-w-2xl text-sm text-slate-400">Cerca gli incontri dei cinque principali campionati. Apri una partita per consultare il dossier e la copertura informativa.</p></div><div className="flex gap-2"><button className="btn-secondary" onClick={() => exportCsv(rows)} disabled={!rows.length}>Esporta CSV</button><button className="btn-secondary" onClick={() => void refresh()} disabled={loading || syncing}>{loading ? 'Lettura…' : 'Ricarica archivio'}</button><button className="btn-primary" onClick={() => void acquireLive()} disabled={loading || syncing}>{syncing ? 'Acquisizione…' : 'Aggiorna calendario live'}</button></div></header>
   {error && <div role="alert" className="notice-warning">{error}</div>}
   {syncMessage && <div role="status" className="notice-warning">{syncMessage} · controllo soggetto ai limiti del provider e al cooldown di 15 minuti.</div>}
   {stale && <div role="status" className="notice-warning">Calendario in cache: controlla orari e stato prima dell'uso.</div>}
@@ -93,6 +89,6 @@ export default function Matches() {
   <section className="workspace-surface overflow-hidden">
    {loading && !data.items?.length ? <div className="empty-state m-4">Caricamento calendario…</div> : !groups.length ? <div className="empty-state m-4"><strong className="block text-slate-300">{data.items?.length ? 'Nessun risultato' : 'Calendario vuoto'}</strong><span className="mt-2 block">{data.items?.length ? 'Modifica i filtri per visualizzare altri incontri.' : 'Non sono disponibili partite nel periodo selezionato.'}</span></div> : groups.map(([key,items]) => <div key={key}><div className="match-day-heading"><strong>{dayLabel(items[0]?.kickoff)}</strong><span>{items.length} {items.length === 1 ? 'partita' : 'partite'}</span></div>{items.map(match => <MatchRow key={match.id} match={match} favorite={favorites.includes(match.id)} onFavorite={() => toggleFavorite(match.id)} />)}</div>)}
   </section>
-  <p className="text-xs text-slate-600">Orari in Europe/Rome. La disponibilità dipende dalla copertura del provider; i dati in cache sono segnalati e non vengono presentati come aggiornati.</p>
+  <p className="text-xs text-slate-600">Orari in Europe/Rome. Questa pagina legge l’archivio locale; l’aggiornamento riguarda solo le fixture e non consuma richieste del provider quote. La freschezza dei dati è sempre indicata.</p>
  </div>;
 }

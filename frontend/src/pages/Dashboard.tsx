@@ -29,6 +29,9 @@ const statusText = (provider?: Provider) => {
  if (provider.status === 'missing_credentials') return 'Credenziali mancanti';
  if (provider.status === 'disabled') return 'Disattivato';
  if (provider.status === 'error') return 'Errore provider';
+ if (provider.status === 'cooldown') return 'In attesa · limite 15 min';
+ if (provider.status === 'not_requested') return 'Non richiesto';
+ if (provider.status === 'not_implemented') return 'Non implementato';
  if (provider.status === 'blocked_licensing') return 'Bloccato · licenza';
  return provider.status || 'Non verificato';
 };
@@ -101,10 +104,10 @@ export default function Dashboard() {
 
  return <div className="dashboard-page">
   <section className="dashboard-heading">
-   <div><p className="eyebrow">FOOTBALL INTELLIGENCE · {dateNow}</p><h2 className="page-title">Centro operativo</h2><p className="dashboard-intro">Un flusso unico: fixture archiviate, dossier, quote osservate e verifica delle fonti. Le acquisizioni esterne partono solo quando le richiedi.</p></div>
+   <div><p className="eyebrow">FOOTBALL INTELLIGENCE · {dateNow}</p><h2 className="page-title">Centro operativo</h2><p className="dashboard-intro">Un flusso unico: partite, dossier, quote osservate e storico. Le acquisizioni live partono solo su richiesta; questo comando aggiorna fixture e quote e può consumare una richiesta del provider quote.</p></div>
    <div className="dashboard-actions">
     <button onClick={() => void refresh()} disabled={loading || probing} className="btn-secondary"><RefreshCw size={15} className={loading ? 'animate-spin' : ''}/> Ricarica archivio</button>
-    <button onClick={() => void acquire()} disabled={!canAcquire || probing || loading} className="btn-primary"><DownloadCloud size={15}/> {probing ? 'Acquisizione…' : 'Aggiorna fonti live'}</button>
+    <button onClick={() => void acquire()} disabled={!canAcquire || probing || loading} className="btn-primary"><DownloadCloud size={15}/> {probing ? 'Acquisizione…' : 'Aggiorna fonti configurate'}</button>
    </div>
   </section>
   {error && <div role="alert" className="notice-warning">{error}</div>}
@@ -114,7 +117,7 @@ export default function Dashboard() {
    <div><strong>Esito acquisizione</strong><span>{fmtDate(probeReport.checked_at)}</span></div>
    <div className="probe-report-grid">
     <div><small>Fixture · football-data.org</small><b>{fixtureReport?.status === 'reachable' ? String(fixtureReport.matches_persisted ?? 0) + ' salvate' : statusText({status:fixtureReport?.status})}</b><p>{fixtureReport?.message || fixtureReport?.coverage_note || (fixtureReport?.status === 'skipped' ? 'Non acquisito: modalità o credenziale non disponibile.' : '')}</p></div>
-    <div><small>Quote · aggregatore Sisal</small><b>{oddsReport?.status === 'reachable' ? String(oddsReport.snapshots_saved ?? 0) + ' nuovi snapshot' : statusText({status:oddsReport?.status})}</b><p>{oddsReport?.message || oddsReport?.license_notice || (oddsReport?.status === 'skipped' ? 'Non acquisito: credenziale non configurata.' : '')}</p></div>
+    <div><small>Quote etichettate Sisal · aggregatore indipendente</small><b>{oddsReport?.status === 'reachable' ? String(oddsReport.snapshots_saved ?? 0) + ' nuovi snapshot' : statusText({status:oddsReport?.status})}</b><p>{oddsReport?.message || oddsReport?.license_notice || (oddsReport?.status === 'skipped' ? 'Non acquisito: credenziale non configurata.' : '')}</p></div>
    </div>
   </section>}
 
@@ -130,7 +133,7 @@ export default function Dashboard() {
     <div className="dashboard-section-heading"><div><p className="eyebrow">CALENDARIO ARCHIVIATO</p><h3>Prossime partite</h3></div><Link to="/matches">Apri calendario <ArrowRight size={14}/></Link></div>
     <div className="dashboard-match-list">
      {loading && !calendar.items?.length && <p className="dashboard-empty">Lettura archivio…</p>}
-     {!loading && !upcoming.length && <div className="dashboard-empty"><CircleDot size={22}/><strong>Nessuna fixture archiviata</strong><span>{calendar.message || 'Acquisisci le fixture dal provider per iniziare.'}</span><button className="btn-secondary" onClick={() => void acquire()} disabled={!canAcquire || probing}>Acquisisci fixture</button></div>}
+     {!loading && !upcoming.length && <div className="dashboard-empty"><CircleDot size={22}/><strong>Nessuna fixture archiviata</strong><span>{calendar.message || 'Acquisisci le fixture dal provider per iniziare.'}</span><button className="btn-secondary" onClick={() => void acquire()} disabled={!canAcquire || probing}>Aggiorna fonti configurate</button></div>}
      {upcoming.map(match => <article key={match.id} className="dashboard-match">
       <div className="dashboard-match-clock"><strong>{timeLabel(match.kickoff)}</strong><span>{dateLabel(match.kickoff)}</span></div>
       <div className="dashboard-match-teams"><strong>{match.home_team}</strong><span>vs</span><strong>{match.away_team}</strong><small>{match.competition || match.competition_code || 'Competizione n/d'}</small></div>
