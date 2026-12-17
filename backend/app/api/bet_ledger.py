@@ -45,52 +45,96 @@ class BetSettlement(BaseModel):
     result: Literal["won", "lost", "void"]
 
 
-def _clv_for_bet(db: Session, bet: BetPlacement) -> dict:
-    if not bet.kickoff:
-        return {"available": False, "reason": "kickoff_missing", "closing_odds": None, "clv_percent": None}
-    query = db.query(OddsSnapshot).filter(
-        OddsSnapshot.event_id == bet.event_id,
-        OddsSnapshot.bookmaker == "sisal",
-        OddsSnapshot.playable_it.is_(True),
-        OddsSnapshot.is_stale.is_(False),
-        OddsSnapshot.derived_from.is_(None),
-        OddsSnapshot.bookmaker_country.in_(["IT", "ITALY"]),
-        OddsSnapshot.scope == "match",
-        OddsSnapshot.period == "full_time",
-        OddsSnapshot.market == bet.market,
-        OddsSnapshot.selection == bet.selection,
-        OddsSnapshot.fetched_at < bet.kickoff,
-        OddsSnapshot.fetched_at >= bet.kickoff - timedelta(minutes=15),
-        OddsSnapshot.fetched_at >= bet.placed_at,
-    )
-    if bet.line is None:
-        query = query.filter(OddsSnapshot.line.is_(None))
-    else:
-        query = query.filter(OddsSnapshot.line == bet.line)
-    closing = query.order_by(OddsSnapshot.fetched_at.desc()).first()
-    if closing is None:
-        return {
-            "available": False,
-            "reason": "no_matching_sisal_observation_within_15m_after_placement",
-            "closing_odds": None,
-            "closing_observed_at": None,
-            "clv_percent": None,
-        }
-    close_odds = float(closing.odds)
-    if close_odds <= 1:
-        return {"available": False, "reason": "invalid_closing_price", "closing_odds": None, "clv_percent": None}
-    clv = (float(bet.odds) / close_odds - 1.0) * 100.0
+def _clv_unavailable(reason: str) -> dict:
     return {
-        "available": True,
-        "reason": None,
-        "closing_odds": round(close_odds, 4),
-        "closing_observed_at": closing.fetched_at.isoformat() if closing.fetched_at else None,
-        "clv_percent": round(clv, 4),
-        "method": "decimal_price_ratio_vs_latest_stored_playable_sisal_snapshot_before_kickoff",
+        "available": False,
+        "reason": reason,
+        "closing_odds": None,
+        "closing_observed_at": None,
+        "clv_percent": None,
     }
 
 
-def _serialize_bet(db: Session, bet: BetPlacement) -> dict:
+def _clv_for_bets(db: Session, bets: list[BetPlacement]) -> dict[int, dict]:
+    """Compute CLV for many bets with bounded bulk queries instead of N+1 reads."""
+    results = {
+        bet.id: _clv_unavailable("kickoff_missing")
+        for bet in bets
+        if not bet.kickoff
+    }
+    eligible = [bet for bet in bets if bet.kickoff]
+    if not eligible:
+        return results
+
+    event_ids = sorted({str(bet.event_id) for bet in eligible})
+    earliest = min(bet.kickoff - timedelta(minutes=15) for bet in eligible)
+    latest = max(bet.kickoff for bet in eligible)
+    snapshots_by_event: dict[str, list[OddsSnapshot]] = {}
+
+    # Chunk IN clauses to remain below conservative SQLite parameter limits.
+    for offset in range(0, len(event_ids), 500):
+        chunk = event_ids[offset:offset + 500]
+        snapshots = (
+            db.query(OddsSnapshot)
+            .filter(
+                OddsSnapshot.event_id.in_(chunk),
+                OddsSnapshot.bookmaker == "sisal",
+                OddsSnapshot.playable_it.is_(True),
+                OddsSnapshot.is_stale.is_(False),
+                OddsSnapshot.derived_from.is_(None),
+                OddsSnapshot.bookmaker_country.in_(["IT", "ITALY"]),
+                OddsSnapshot.scope == "match",
+                OddsSnapshot.period == "full_time",
+                OddsSnapshot.fetched_at >= earliest,
+                OddsSnapshot.fetched_at < latest,
+            )
+            .order_by(OddsSnapshot.fetched_at.desc())
+            .all()
+        )
+        for snapshot in snapshots:
+            snapshots_by_event.setdefault(str(snapshot.event_id), []).append(snapshot)
+
+    for bet in eligible:
+        lower_bound = max(bet.kickoff - timedelta(minutes=15), bet.placed_at)
+        candidates = [
+            row for row in snapshots_by_event.get(str(bet.event_id), [])
+            if row.market == bet.market
+            and row.selection == bet.selection
+            and row.fetched_at is not None
+            and lower_bound <= row.fetched_at < bet.kickoff
+            and (
+                row.line is None if bet.line is None
+                else row.line is not None and abs(float(row.line) - float(bet.line)) <= 1e-9
+            )
+        ]
+        if not candidates:
+            results[bet.id] = _clv_unavailable(
+                "no_matching_sisal_observation_within_15m_after_placement"
+            )
+            continue
+
+        closing = max(candidates, key=lambda row: row.fetched_at)
+        close_odds = float(closing.odds)
+        if close_odds <= 1:
+            results[bet.id] = _clv_unavailable("invalid_closing_price")
+            continue
+        clv = (float(bet.odds) / close_odds - 1.0) * 100.0
+        results[bet.id] = {
+            "available": True,
+            "reason": None,
+            "closing_odds": round(close_odds, 4),
+            "closing_observed_at": closing.fetched_at.isoformat(),
+            "clv_percent": round(clv, 4),
+            "method": "decimal_price_ratio_vs_latest_stored_playable_sisal_snapshot_before_kickoff",
+        }
+    return results
+
+
+def _clv_for_bet(db: Session, bet: BetPlacement) -> dict:
+    return _clv_for_bets(db, [bet]).get(bet.id, _clv_unavailable("kickoff_missing"))
+
+
+def _serialize_bet(db: Session, bet: BetPlacement, clv: dict | None = None) -> dict:
     return {
         "id": bet.id,
         "event_id": bet.event_id,
@@ -109,7 +153,7 @@ def _serialize_bet(db: Session, bet: BetPlacement) -> dict:
         "profit": bet.profit,
         "settled_at": bet.settled_at.isoformat() if bet.settled_at else None,
         "notes": bet.notes,
-        "clv": _clv_for_bet(db, bet),
+        "clv": clv if clv is not None else _clv_for_bet(db, bet),
     }
 
 
