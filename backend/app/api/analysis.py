@@ -92,8 +92,17 @@ def _canonical_competition(value: str | None) -> str | None:
 
 def _quote_matches_fixture(row, fixtures: list[Match], now=None) -> bool:
     """Require the quote event to match a stored fixture by ordered teams, league and kickoff."""
-    home = _team_key(getattr(row, "home_team", None) or "")
-    away = _team_key(getattr(row, "away_team", None) or "")
+    # OddsSnapshot stores the provider event label, not separate team columns.
+    # Parse only an explicit team separator; ambiguous labels fail closed.
+    home_value = getattr(row, "home_team", None)
+    away_value = getattr(row, "away_team", None)
+    if home_value and away_value:
+        home, away = _team_key(home_value), _team_key(away_value)
+    else:
+        event_label = str(getattr(row, "event", None) or "")
+        event_parts = re.split(r"\s+(?:vs\.?|v)\s+|\s+[–—-]\s+", event_label, maxsplit=1, flags=re.IGNORECASE)
+        home = _team_key(event_parts[0]) if len(event_parts) == 2 else ""
+        away = _team_key(event_parts[1]) if len(event_parts) == 2 else ""
     competition = _canonical_competition(getattr(row, "league", None))
     kickoff = _parse_utc_timestamp(getattr(row, "commence_time", None))
     now_utc = _parse_utc_timestamp(now or datetime.now(timezone.utc))

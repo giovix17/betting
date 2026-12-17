@@ -137,6 +137,12 @@ function noVigProbability(group: Quote[], quote: Quote): number | null {
   // Duplicated outcomes are ambiguous (e.g. multiple snapshots); never choose one silently.
   if (required.some(key => (byOutcome.get(key) || []).length !== 1)) return null;
   const outcomes = required.map(key => byOutcome.get(key)![0]);
+  // No-vig is meaningful only when all outcomes were observed together.
+  // Never combine asynchronous snapshots merely because each is individually fresh.
+  const observedAt = outcomes.map(item => item.last_update && validTimestamp(item.last_update)
+    ? new Date(item.last_update).getTime() : Number.NaN);
+  if (observedAt.some(value => !Number.isFinite(value))
+    || Math.max(...observedAt) - Math.min(...observedAt) > 5 * 60 * 1000) return null;
   const total = outcomes.reduce((sum, item) => sum + 1 / (item.odds as number), 0);
   const targetSelection = normalizeSelection(quote.selection);
   const target = byOutcome.get(targetSelection);

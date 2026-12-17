@@ -21,7 +21,7 @@ from app.collectors.sisal_odds_feed import SisalOddsFeed
 from app.collectors.provider_registry import build_provider_registry
 from app.config import settings
 from app.database.db import get_db
-from app.database.models import HistoricalMatch, Match, OddsSnapshot, ProviderDailyUsage, ProviderMonthlyUsage, ProviderProbeStatus
+from app.database.models import BetPlacement, HistoricalMatch, Match, OddsSnapshot, ProviderDailyUsage, ProviderMonthlyUsage, ProviderProbeStatus
 
 router = APIRouter()
 
@@ -147,6 +147,15 @@ def _save_odds_observations(db: Session, items: list[dict], fetched_at: datetime
     pending = []
     seen = set()
     skipped = 0
+    # Keep poll observations for events with an open user-entered bet even when
+    # the price is unchanged: CLV needs to know that the closing quote was
+    # actually observed after placement, not merely that the price last moved.
+    open_bet_event_ids = {
+        event_id for (event_id,) in db.query(BetPlacement.event_id)
+        .filter(BetPlacement.status == "open")
+        .distinct()
+        .all()
+    }
     for item in items:
         event_id = item.get("event_id")
         if not event_id:
@@ -159,7 +168,7 @@ def _save_odds_observations(db: Session, items: list[dict], fetched_at: datetime
         if key in seen:
             continue
         seen.add(key)
-        if not _observation_changed(latest_by_key.get(key), item):
+        if not _observation_changed(latest_by_key.get(key), item) and str(event_id) not in open_bet_event_ids:
             skipped += 1
             continue
         raw_kickoff = item.get("commence_time")
@@ -177,7 +186,11 @@ def _save_odds_observations(db: Session, items: list[dict], fetched_at: datetime
             continue
         pending.append(OddsSnapshot(
             event_id=str(event_id),
-            event=item.get("event") or "Unknown event",
+            event=(
+                f"{str(item.get('home_team')).strip()} vs {str(item.get('away_team')).strip()}"
+                if item.get("home_team") and item.get("away_team")
+                else item.get("event") or "Unknown event"
+            ),
             league=item.get("league"),
             commence_time=kickoff,
             market=item["market"],
@@ -671,18 +684,24 @@ def probe_live_data(db: Session = Depends(get_db), scope: str = "all"):
         previous = db.query(ProviderProbeStatus).filter(
             ProviderProbeStatus.provider == provider_key
         ).first()
-        # A previous successful/error attempt enforces a provider-specific
-        # cooldown. A "skipped" result (for example, missing credentials) does
-        # not block a later attempt after the configuration is corrected.
+        # A cooldown is local to this provider: it must never prevent an
+        # independent provider in scope=all from being queried.
         if previous and previous.checked_at and previous.status in {"reachable", "error"}:
             elapsed = (now - previous.checked_at).total_seconds()
             if elapsed < _PROBE_COOLDOWN_SECONDS:
                 retry_after = int(_PROBE_COOLDOWN_SECONDS - elapsed) + 1
-                raise HTTPException(
-                    status_code=429,
-                    detail=f"Provider già controllato. Riprova tra circa {retry_after} secondi.",
-                    headers={"Retry-After": str(retry_after)},
-                )
+                if scope != "all":
+                    raise HTTPException(
+                        status_code=429,
+                        detail=f"Provider già controllato. Riprova tra circa {retry_after} secondi.",
+                        headers={"Retry-After": str(retry_after)},
+                    )
+                report[provider_key] = {
+                    "status": "cooldown",
+                    "retry_after_seconds": retry_after,
+                    "message": f"Provider già controllato. Riprova tra circa {retry_after} secondi.",
+                }
+                continue
 
         enabled = (
             settings.DATA_MODE == "LIVE" and bool(settings.FOOTBALL_DATA_API_KEY)
@@ -694,11 +713,18 @@ def probe_live_data(db: Session = Depends(get_db), scope: str = "all"):
 
         retry_after = _claim_probe_slot(provider=provider_key)
         if retry_after:
-            raise HTTPException(
-                status_code=429,
-                detail=f"Provider già controllato. Riprova tra circa {retry_after} secondi.",
-                headers={"Retry-After": str(retry_after)},
-            )
+            if scope != "all":
+                raise HTTPException(
+                    status_code=429,
+                    detail=f"Provider già controllato. Riprova tra circa {retry_after} secondi.",
+                    headers={"Retry-After": str(retry_after)},
+                )
+            report[provider_key] = {
+                "status": "cooldown",
+                "retry_after_seconds": retry_after,
+                "message": f"Provider già controllato. Riprova tra circa {retry_after} secondi.",
+            }
+            continue
         ready.add(provider_key)
 
     if "fixtures_and_results" in ready:
@@ -760,6 +786,10 @@ def probe_live_data(db: Session = Depends(get_db), scope: str = "all"):
     try:
         for provider_key in selected:
             payload = report[provider_key]
+            # A cooldown response is not a new provider check and must not
+            # extend the persisted cooldown window.
+            if payload.get("status") == "cooldown":
+                continue
             row = db.query(ProviderProbeStatus).filter(ProviderProbeStatus.provider == provider_key).first()
             if row is None:
                 row = ProviderProbeStatus(provider=provider_key)

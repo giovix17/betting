@@ -82,6 +82,10 @@ def test_archive_board_reads_latest_sisal_snapshots_without_provider_calls():
         assert home["age_seconds"] >= 0
         assert home["is_stale"] is False
         assert home["playable_it"] is True
+        assert home["home_team"] == "serie-a-board home"
+        assert home["away_team"] == "away"
+        assert result["feed_complete_for_italy"] is None
+        assert result["feed_completeness"] == "unknown"
     engine.dispose()
 
 
@@ -107,13 +111,28 @@ def test_stored_calendar_reads_local_fixtures_without_provider_calls():
             source="football-data.org",
             source_updated_at=datetime.utcnow(),
         ))
+        db.add(Match(
+            id=991235,
+            competition="Serie A",
+            season="2026",
+            date=kickoff.replace(hour=0, minute=0, second=0, microsecond=0),
+            kickoff=kickoff + timedelta(hours=2),
+            home_team="Milan",
+            away_team="Inter",
+            status="scheduled",
+            source="football-data.org",
+            source_updated_at=datetime.utcnow() - timedelta(hours=30),
+        ))
         db.commit()
 
         result = get_stored_calendar(days=7, db=db)
 
         assert result["provider_calls"] == 0
         assert result["data_mode"] == "LOCAL_ARCHIVE"
-        assert result["count"] == 1
-        assert result["items"][0]["id"] == 991234
-        assert result["items"][0]["home_team"] == "Roma"
+        assert result["count"] == 2
+        by_id = {item["id"]: item for item in result["items"]}
+        assert by_id[991234]["home_team"] == "Roma"
+        assert by_id[991234]["is_stale"] is False
+        assert by_id[991235]["is_stale"] is True
+        assert result["is_stale"] is False
     engine.dispose()
