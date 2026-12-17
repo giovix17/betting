@@ -143,3 +143,18 @@ def test_value_scanner_does_not_pool_historical_matches_across_competitions():
     assert historical["status"] == "fail"
     assert result["data"]["historical_matches_all_competitions"] == 500
     engine.dispose()
+
+def test_quote_fixture_matching_uses_persisted_event_label_when_team_columns_are_absent():
+    from datetime import datetime
+    from types import SimpleNamespace
+    from app.api.analysis import _quote_matches_fixture
+
+    quote = SimpleNamespace(
+        event="Roma vs Lazio", league="Serie A",
+        commence_time="2026-12-20T19:45:00Z",
+    )
+    fixture = SimpleNamespace(
+        home_team="Roma", away_team="Lazio", competition="SA",
+        kickoff=datetime(2026, 12, 20, 19, 50), date=None,
+    )
+    assert _quote_matches_fixture(quote, [fixture], now=datetime(2026, 12, 17, 12, 0)) is True
