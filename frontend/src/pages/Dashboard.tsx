@@ -104,7 +104,7 @@ export default function Dashboard() {
    <div><p className="eyebrow">FOOTBALL INTELLIGENCE · {dateNow}</p><h2 className="page-title">Centro operativo</h2><p className="dashboard-intro">Un flusso unico: partite, dossier, quote osservate e storico. Le acquisizioni live partono solo su richiesta; questo comando aggiorna fixture e quote e può consumare una richiesta del provider quote.</p></div>
    <div className="dashboard-actions">
     <button onClick={() => void refresh()} disabled={loading || probing} className="btn-secondary"><RefreshCw size={15} className={loading ? 'animate-spin' : ''}/> Ricarica archivio</button>
-    <button onClick={() => void acquire()} disabled={!canAcquire || probing || loading} className="btn-primary"><DownloadCloud size={15}/> {probing ? 'Acquisizione…' : 'Aggiorna fixture + quote'}</button>
+    <button onClick={() => void acquire()} disabled={!canAcquire || probing || loading} className="btn-primary"><DownloadCloud size={15}/> {probing ? 'Acquisizione…' : 'Aggiorna fonti configurate'}</button>
    </div>
   </section>
   {error && <div role="alert" className="notice-warning">{error}</div>}
@@ -130,7 +130,7 @@ export default function Dashboard() {
     <div className="dashboard-section-heading"><div><p className="eyebrow">CALENDARIO ARCHIVIATO</p><h3>Prossime partite</h3></div><Link to="/matches">Apri calendario <ArrowRight size={14}/></Link></div>
     <div className="dashboard-match-list">
      {loading && !calendar.items?.length && <p className="dashboard-empty">Lettura archivio…</p>}
-     {!loading && !upcoming.length && <div className="dashboard-empty"><CircleDot size={22}/><strong>Nessuna fixture archiviata</strong><span>{calendar.message || 'Acquisisci le fixture dal provider per iniziare.'}</span><button className="btn-secondary" onClick={() => void acquire()} disabled={!canAcquire || probing}>Aggiorna fixture + quote</button></div>}
+     {!loading && !upcoming.length && <div className="dashboard-empty"><CircleDot size={22}/><strong>Nessuna fixture archiviata</strong><span>{calendar.message || 'Acquisisci le fixture dal provider per iniziare.'}</span><button className="btn-secondary" onClick={() => void acquire()} disabled={!canAcquire || probing}>Aggiorna fonti configurate</button></div>}
      {upcoming.map(match => <article key={match.id} className="dashboard-match">
       <div className="dashboard-match-clock"><strong>{timeLabel(match.kickoff)}</strong><span>{dateLabel(match.kickoff)}</span></div>
       <div className="dashboard-match-teams"><strong>{match.home_team}</strong><span>vs</span><strong>{match.away_team}</strong><small>{match.competition || match.competition_code || 'Competizione n/d'}</small></div>
