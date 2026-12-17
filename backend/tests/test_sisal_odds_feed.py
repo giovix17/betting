@@ -595,3 +595,15 @@ def test_sisal_feed_skips_malformed_rows_and_marks_unparseable_timestamps_stale(
     monkeypatch.setattr("app.collectors.sisal_odds_feed.httpx.get", fake_get)
     result = SisalOddsFeed(api_key="test-key").get_odds(markets="1x2", limit=10)
     assert result["items"] == []
+
+def test_sisal_feed_reports_unknown_coverage_without_partial_source_manifest(monkeypatch):
+    payload = {"odds": []}
+
+    def fake_get(url, params, headers, timeout):
+        return httpx.Response(200, json=payload, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr("app.collectors.sisal_odds_feed.httpx.get", fake_get)
+    result = SisalOddsFeed(api_key="test-key").get_odds(markets="1x2", limit=10)
+
+    assert result["feed_complete_for_italy"] is None
+    assert result["partial_sources"] == []
