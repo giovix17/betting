@@ -642,7 +642,7 @@ def get_data_status(db: Session = Depends(get_db)):
             "value_scanner_enabled": False,
             "bet_builder_enabled": False,
             "model_predictions_validated": False,
-            "note": "Le verifiche provider sono persistite nel database e sopravvivono ai riavvii. Credenziali configurate non equivalgono a provider raggiungibili.",
+            "note": "La raggiungibilità è considerata verificata solo per controlli riusciti nelle ultime 24 ore. Le credenziali configurate non equivalgono a provider raggiungibili.",
         },
         "warnings": warnings,
     }
