@@ -2,7 +2,7 @@
 
 Questa roadmap distingue codice presente, codice testato e funzionalita effettivamente disponibili in produzione. Nessuna fase si considera completata per la sola presenza di componenti o schermate.
 
-## Stato al 16 dicembre 2026 — provider migrati, incertezza modello esposta
+## Stato al 17 dicembre 2026 — acquisizione provider separata, flusso dati più sicuro
 
 | Fase | Stato | Evidenza / condizione residua |
 |---|---|---|
@@ -16,6 +16,14 @@ Questa roadmap distingue codice presente, codice testato e funzionalita effettiv
 | 7. Bet Builder e Risk Intelligence | Parziale / ricerca | Primitive di validazione presenti; probabilità congiunte e correlazioni non dimostrate. Nessuna multipla va presentata come valutazione quantitativa completa. |
 | 8. Performance Center | Parziale | Registro delle giocate reali e CLV condizionato presenti; archivio immutabile delle previsioni e valutazione completa del modello ancora da realizzare. |
 | 9. UX, automazione e produzione | Parziale | Navigazione semplificata e build CI presenti; test browser, migrazioni versionate, alert, backup/restore e verifica operativa continuativa ancora necessari. |
+
+### Intervento 17 dicembre 2026 — acquisizione live per provider
+
+- Il probe operativo accetta `scope=fixtures`, `scope=odds` oppure `scope=all`.
+- L'aggiornamento del calendario dalla pagina Partite usa esclusivamente `scope=fixtures` e non consuma richieste del provider quote.
+- I cooldown di 15 minuti sono separati per provider: un controllo fixture non blocca un controllo quote e viceversa.
+- La Panoramica e Impostazioni mantengono l'azione esplicita per le fonti configurate; il riepilogo distingue gli ambiti non richiesti dai provider non configurati.
+- Test unitari dedicati verificano l'indipendenza dei cooldown e il rifiuto di scope non validi.
 
 ## Criteri di completamento
 
