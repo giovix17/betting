@@ -468,9 +468,14 @@ def get_sisal_odds_archive_board(
         elif row.age_seconds is not None and row.fetched_at is not None:
             age_seconds = float(row.age_seconds) + max(0.0, (now - row.fetched_at).total_seconds())
         stale = bool(row.is_stale) or age_seconds is None or age_seconds < -120 or age_seconds > 900
+        event_parts = __import__("re").split(r"\s+(?:vs\.?|v)\s+", str(row.event or ""), maxsplit=1, flags=__import__("re").IGNORECASE)
+        home_team = event_parts[0].strip() if len(event_parts) == 2 else None
+        away_team = event_parts[1].strip() if len(event_parts) == 2 else None
         items.append({
             "event_id": row.event_id,
             "event": row.event,
+            "home_team": home_team,
+            "away_team": away_team,
             "league": row.league,
             "commence_time": row.commence_time.isoformat() + "Z" if row.commence_time else None,
             "market": row.market,
@@ -499,7 +504,8 @@ def get_sisal_odds_archive_board(
         "source": "stored_sisal_odds_snapshots",
         "fetched_at": latest_fetch.isoformat() + "Z" if latest_fetch else None,
         "generated_at": now.isoformat() + "Z",
-        "feed_complete_for_italy": True,
+        "feed_complete_for_italy": None,
+        "feed_completeness": "unknown",
         "archive_read": True,
         "provider_calls": 0,
         "license_notice": "Osservazioni già archiviate da un aggregatore indipendente. Non sono un feed ufficiale Sisal; verifica sempre prezzo e disponibilità sul bookmaker.",
