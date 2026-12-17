@@ -214,7 +214,11 @@ def list_bets(
     if status:
         query = query.filter(BetPlacement.status == status)
     rows = query.order_by(BetPlacement.placed_at.desc()).limit(limit).all()
-    return {"items": [_serialize_bet(db, row) for row in rows], "count": len(rows)}
+    clv_by_bet = _clv_for_bets(db, rows)
+    return {
+        "items": [_serialize_bet(db, row, clv_by_bet.get(row.id)) for row in rows],
+        "count": len(rows),
+    }
 
 
 @router.post("/{bet_id}/settle")
@@ -239,7 +243,7 @@ def settle_bet(bet_id: int, payload: BetSettlement, db: Session = Depends(get_db
 
 @router.get("/analytics")
 def bet_ledger_analytics(db: Session = Depends(get_db)):
-    rows = db.query(BetPlacement).order_by(BetPlacement.placed_at.asc()).limit(5000).all()
+    rows = db.query(BetPlacement).order_by(BetPlacement.placed_at.asc()).all()
     settled = [row for row in rows if row.status in {"won", "lost", "void"} and row.profit is not None]
     settled.sort(key=lambda row: row.settled_at or row.placed_at)
     total_staked = sum(float(row.stake) for row in settled)
@@ -282,7 +286,7 @@ def bet_ledger_analytics(db: Session = Depends(get_db)):
                 "method": "2000 deterministic bootstrap resamples clustered by event_id",
                 "independent_events": len(event_clusters),
             }
-    clv_by_bet = {row.id: _clv_for_bet(db, row) for row in rows if row.kickoff}
+    clv_by_bet = _clv_for_bets(db, rows)
     available_clv = [item["clv_percent"] for item in clv_by_bet.values() if item.get("available")]
     league_groups = {}
     for row in settled:
