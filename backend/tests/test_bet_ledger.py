@@ -119,3 +119,40 @@ def test_settlement_is_idempotently_blocked():
         else:
             raise AssertionError("A settled bet must not be settled a second time.")
     engine.dispose()
+
+def test_bulk_clv_matches_each_bet_without_per_bet_query_logic():
+    from app.api.bet_ledger import _clv_for_bets
+    from app.database.models import BetPlacement
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    now = datetime.utcnow()
+    kickoff = now + timedelta(hours=2)
+    placed_at = now - timedelta(hours=1)
+    with Session(engine) as db:
+        db.add_all([
+            _snapshot("bulk-event", "HOME", 1.90, kickoff - timedelta(minutes=5), kickoff),
+            _snapshot("bulk-event", "DRAW", 3.30, kickoff - timedelta(minutes=5), kickoff),
+        ])
+        bets = [
+            BetPlacement(
+                event_id="bulk-event", event="Roma vs Lazio", league="Serie A",
+                market="1x2", selection="HOME", bookmaker="sisal", odds=2.2,
+                stake=10, placed_at=placed_at, kickoff=kickoff, status="open",
+            ),
+            BetPlacement(
+                event_id="bulk-event", event="Roma vs Lazio", league="Serie A",
+                market="1x2", selection="DRAW", bookmaker="sisal", odds=3.5,
+                stake=10, placed_at=placed_at, kickoff=kickoff, status="open",
+            ),
+        ]
+        db.add_all(bets)
+        db.commit()
+
+        results = _clv_for_bets(db, bets)
+
+        assert results[bets[0].id]["available"] is True
+        assert results[bets[0].id]["closing_odds"] == 1.9
+        assert results[bets[1].id]["available"] is True
+        assert results[bets[1].id]["closing_odds"] == 3.3
+    engine.dispose()
