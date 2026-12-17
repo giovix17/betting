@@ -72,3 +72,48 @@ def test_unchanged_quotes_are_snapshotted_for_events_with_open_bets():
         assert skipped == 0
         assert db.query(OddsSnapshot).filter(OddsSnapshot.event_id == "event-1").count() == 2
     engine.dispose()
+
+def test_all_scope_continues_odds_when_fixtures_provider_is_in_cooldown(monkeypatch):
+    from datetime import datetime, timedelta
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.database.models import Base, ProviderProbeStatus
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    monkeypatch.setattr(operations.settings, "DATA_MODE", "LIVE")
+    monkeypatch.setattr(operations.settings, "FOOTBALL_DATA_API_KEY", "test-fixtures-key")
+    monkeypatch.setattr(operations.settings, "ODDS_API_KEY", "test-odds-key")
+    monkeypatch.setattr(operations.settings, "ODDS_API_BOOKMAKERS", "sisal")
+    monkeypatch.setattr(operations.settings, "ODDS_API_BASE_URL", "https://example.invalid")
+    monkeypatch.setattr(operations, "_claim_probe_slot", lambda provider="all": 0)
+    monkeypatch.setattr(operations, "_reserve_sisal_odds_probe_budget", lambda db: {"daily_calls_reserved": 1})
+    monkeypatch.setattr(operations, "_save_odds_observations", lambda db, items, fetched_at: (0, 0))
+
+    class FakeOddsFeed:
+        def __init__(self, **kwargs):
+            pass
+
+        def get_odds(self, **kwargs):
+            return {"items": []}
+
+    monkeypatch.setattr(operations, "SisalOddsFeed", FakeOddsFeed)
+
+    with Session(engine) as db:
+        db.add(ProviderProbeStatus(
+            provider="fixtures_and_results",
+            status="reachable",
+            checked_at=datetime.utcnow() - timedelta(seconds=30),
+            payload_json='{"status":"reachable"}',
+        ))
+        db.commit()
+
+        result = operations.probe_live_data(db, scope="all")
+
+        assert result["fixtures_and_results"]["status"] == "cooldown"
+        assert result["sisal_odds"]["status"] == "reachable"
+        stored_odds = db.query(ProviderProbeStatus).filter(
+            ProviderProbeStatus.provider == "sisal_odds"
+        ).one()
+        assert stored_odds.status == "reachable"
+    engine.dispose()
