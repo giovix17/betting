@@ -166,7 +166,12 @@ class SisalOddsFeed:
             for value in raw_partial_sources
             if str(value).strip()
         ]
-        feed_complete_for_italy = not any(value != "foreign" for value in partial_sources)
+        # An empty/missing partial-source manifest is not proof of full
+        # Italian coverage. Preserve unknown as None instead of assuming True.
+        feed_complete_for_italy = (
+            not any(value != "foreign" for value in partial_sources)
+            if raw_partial_sources else None
+        )
         fetched_at_dt = datetime.now(timezone.utc)
         fetched_at = fetched_at_dt.isoformat()
         generated_at = _provider_timestamp(payload.get("generated_at"))
