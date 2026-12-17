@@ -41,9 +41,17 @@ def _provider_state(enabled: bool, credential_present: bool, *, mode_enabled: bo
 
 
 def _claim_probe_slot(now: float | None = None, provider: str = "all") -> int:
-    """Atomically enforce an independent 15-minute cooldown per provider."""
+    """Atomically enforce a 15-minute cooldown; provider scopes are independent."""
+    global _LAST_PROBE_AT
     current = monotonic() if now is None else now
     with _PROBE_LOCK:
+        if provider == "all":
+            previous = _LAST_PROBE_AT
+            remaining = _PROBE_COOLDOWN_SECONDS - (current - previous)
+            if previous and remaining > 0:
+                return int(remaining) + 1
+            _LAST_PROBE_AT = current
+            return 0
         previous = _LAST_PROBE_AT_BY_PROVIDER.get(provider, 0.0)
         remaining = _PROBE_COOLDOWN_SECONDS - (current - previous)
         if previous and remaining > 0:
