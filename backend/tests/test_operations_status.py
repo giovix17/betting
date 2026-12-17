@@ -447,7 +447,7 @@ def test_probe_cooldown_survives_backend_restart(monkeypatch):
         ))
         db.commit()
         with pytest.raises(HTTPException) as exc:
-            operations.probe_live_data(db)
+            operations.probe_live_data(db, scope="odds")
     assert exc.value.status_code == 429
     assert "Riprova tra circa" in exc.value.detail
     engine.dispose()
