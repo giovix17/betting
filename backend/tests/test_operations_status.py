@@ -404,7 +404,8 @@ def test_data_status_ignores_retired_provider_probe_from_database(monkeypatch):
     assert "api_football" not in result["last_probe"]
     assert result["last_probe"]["fixtures_and_results"]["status"] == "reachable"
     assert result["last_probe"]["checked_at"] == "2026-12-16T11:00:00Z"
-    assert "persistite nel database" in result["capabilities"]["note"]
+    assert result["capabilities"]["provider_reachability_verified"] is False
+    assert "ultime 24 ore" in result["capabilities"]["note"]
     engine.dispose()
 
 
