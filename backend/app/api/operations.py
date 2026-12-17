@@ -21,7 +21,7 @@ from app.collectors.sisal_odds_feed import SisalOddsFeed
 from app.collectors.provider_registry import build_provider_registry
 from app.config import settings
 from app.database.db import get_db
-from app.database.models import HistoricalMatch, Match, OddsSnapshot, ProviderDailyUsage, ProviderMonthlyUsage, ProviderProbeStatus
+from app.database.models import BetPlacement, HistoricalMatch, Match, OddsSnapshot, ProviderDailyUsage, ProviderMonthlyUsage, ProviderProbeStatus
 
 router = APIRouter()
 
@@ -147,6 +147,15 @@ def _save_odds_observations(db: Session, items: list[dict], fetched_at: datetime
     pending = []
     seen = set()
     skipped = 0
+    # Keep poll observations for events with an open user-entered bet even when
+    # the price is unchanged: CLV needs to know that the closing quote was
+    # actually observed after placement, not merely that the price last moved.
+    open_bet_event_ids = {
+        event_id for (event_id,) in db.query(BetPlacement.event_id)
+        .filter(BetPlacement.status == "open")
+        .distinct()
+        .all()
+    }
     for item in items:
         event_id = item.get("event_id")
         if not event_id:
@@ -159,7 +168,7 @@ def _save_odds_observations(db: Session, items: list[dict], fetched_at: datetime
         if key in seen:
             continue
         seen.add(key)
-        if not _observation_changed(latest_by_key.get(key), item):
+        if not _observation_changed(latest_by_key.get(key), item) and str(event_id) not in open_bet_event_ids:
             skipped += 1
             continue
         raw_kickoff = item.get("commence_time")
