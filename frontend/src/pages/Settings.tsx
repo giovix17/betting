@@ -170,7 +170,7 @@ const Settings = () => {
       <div><p className="eyebrow">Impostazioni</p><h1 className="page-title">Stato della piattaforma</h1><p className="mt-2 max-w-2xl text-sm text-slate-400">Una sintesi chiara delle fonti, della copertura e delle funzioni realmente disponibili.</p></div>
       <div className="flex flex-wrap gap-2">
         <button className="btn-secondary" onClick={() => void refresh()} disabled={loading || probing}>{loading ? 'Controllo…' : '↻ Aggiorna stato'}</button>
-        <button className="btn-primary" onClick={() => void runProbe()} disabled={probing || loading}>{probing ? 'Verifica provider…' : '▶ Verifica e acquisisci dati live'}</button>
+        <button className="btn-primary" onClick={() => void runProbe()} disabled={probing || loading}>{probing ? 'Verifica provider…' : '▶ Verifica e acquisisci fixture + quote'}</button>
       </div>
     </div>
 
