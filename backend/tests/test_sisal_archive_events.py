@@ -82,6 +82,10 @@ def test_archive_board_reads_latest_sisal_snapshots_without_provider_calls():
         assert home["age_seconds"] >= 0
         assert home["is_stale"] is False
         assert home["playable_it"] is True
+        assert home["home_team"] == "serie-a-board home"
+        assert home["away_team"] == "away"
+        assert result["feed_complete_for_italy"] is None
+        assert result["feed_completeness"] == "unknown"
     engine.dispose()
 
 
