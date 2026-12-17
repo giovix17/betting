@@ -29,6 +29,9 @@ const statusText = (provider?: Provider) => {
  if (provider.status === 'missing_credentials') return 'Credenziali mancanti';
  if (provider.status === 'disabled') return 'Disattivato';
  if (provider.status === 'error') return 'Errore provider';
+ if (provider.status === 'cooldown') return 'In attesa · limite 15 min';
+ if (provider.status === 'not_requested') return 'Non richiesto';
+ if (provider.status === 'not_implemented') return 'Non implementato';
  if (provider.status === 'blocked_licensing') return 'Bloccato · licenza';
  return provider.status || 'Non verificato';
 };
@@ -114,7 +117,7 @@ export default function Dashboard() {
    <div><strong>Esito acquisizione</strong><span>{fmtDate(probeReport.checked_at)}</span></div>
    <div className="probe-report-grid">
     <div><small>Fixture · football-data.org</small><b>{fixtureReport?.status === 'reachable' ? String(fixtureReport.matches_persisted ?? 0) + ' salvate' : statusText({status:fixtureReport?.status})}</b><p>{fixtureReport?.message || fixtureReport?.coverage_note || (fixtureReport?.status === 'skipped' ? 'Non acquisito: modalità o credenziale non disponibile.' : '')}</p></div>
-    <div><small>Quote · aggregatore Sisal</small><b>{oddsReport?.status === 'reachable' ? String(oddsReport.snapshots_saved ?? 0) + ' nuovi snapshot' : statusText({status:oddsReport?.status})}</b><p>{oddsReport?.message || oddsReport?.license_notice || (oddsReport?.status === 'skipped' ? 'Non acquisito: credenziale non configurata.' : '')}</p></div>
+    <div><small>Quote etichettate Sisal · aggregatore indipendente</small><b>{oddsReport?.status === 'reachable' ? String(oddsReport.snapshots_saved ?? 0) + ' nuovi snapshot' : statusText({status:oddsReport?.status})}</b><p>{oddsReport?.message || oddsReport?.license_notice || (oddsReport?.status === 'skipped' ? 'Non acquisito: credenziale non configurata.' : '')}</p></div>
    </div>
   </section>}
 
