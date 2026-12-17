@@ -559,7 +559,7 @@ def get_sisal_odds_board(
     fetched_at = datetime.utcnow()
     items = result["items"]
     result["items"] = items = _refresh_quote_freshness(result).get("items", items)
-    if result.get("feed_complete_for_italy", True):
+    if result.get("feed_complete_for_italy") is True:
         event_ids = {str(item.get("event_id")) for item in items if item.get("event_id")}
         latest_by_key = {}
         if event_ids:
