@@ -431,7 +431,9 @@ def data_quality_overview(db: Session = Depends(get_db)):
         ),
         "dimensions": dimensions,
         "counts": {"fixtures": len(matches), "historical_results": len(historical), "odds_snapshots": len(odds)},
-        "unknowns": [item["id"] for item in dimensions if item["status"] == "unavailable"],\n        "known_dimensions": known,\n        "total_dimensions": len(dimensions),
+        "unknowns": [item["id"] for item in dimensions if item["status"] == "unavailable"],
+        "known_dimensions": known,
+        "total_dimensions": len(dimensions),
         "policy": "Lo stato complessivo distingue assenza totale di dati, copertura parziale, anomalie e controlli superati. Ogni dimensione resta visibile; dati assenti non vengono trasformati in zero o in qualità positiva. La fonte dichiarata non implica che il feed sia first-party.",
     }
 
