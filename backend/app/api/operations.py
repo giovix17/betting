@@ -177,7 +177,11 @@ def _save_odds_observations(db: Session, items: list[dict], fetched_at: datetime
             continue
         pending.append(OddsSnapshot(
             event_id=str(event_id),
-            event=item.get("event") or "Unknown event",
+            event=(
+                f"{str(item.get('home_team')).strip()} vs {str(item.get('away_team')).strip()}"
+                if item.get("home_team") and item.get("away_team")
+                else item.get("event") or "Unknown event"
+            ),
             league=item.get("league"),
             commence_time=kickoff,
             market=item["market"],
