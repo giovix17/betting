@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { getStoredCalendar, getPreMatchDossier } from '../services/api';
 
-type MatchItem = { id: number; competition?: string; competition_code?: string; kickoff?: string; home_team: string; away_team: string; status?: string };
+type MatchItem = { id: number; competition?: string; competition_code?: string; kickoff?: string; home_team: string; away_team: string; status?: string; is_stale?: boolean; source_updated_at?: string | null };
 type Dossier = {
   match?: MatchItem;
   fixture?: { league?: string; season?: number; status?: string; referee?: string; venue?: string; city?: string };
@@ -236,7 +236,7 @@ const Dossier = () => {
         setSelectedId(requestedMatch?.id ?? list[0].id);
         if (validRequestedMatchId && !requestedMatch) setError('La partita richiesta non è più presente nel calendario disponibile. Selezionane un’altra.');
       }
-      if (response.data?.data_mode === 'STALE_CACHE') setError(response.data.warning ?? 'Calendario locale non aggiornato dal provider.');
+
     }).catch(error => {
       setError(error?.response?.data?.detail ?? 'Calendario non raggiungibile.');
     }).finally(() => setLoadingMatches(false));
@@ -354,6 +354,7 @@ const Dossier = () => {
       {selected && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-950/70 p-4"><div><div className="text-xs text-slate-500">{selected.competition ?? 'Competizione'} · {dateTime(selected.kickoff)}</div><div className="mt-1 text-lg font-bold text-white">{selected.home_team} <span className="text-slate-500">vs</span> {selected.away_team}</div></div><div className="text-xs text-slate-500">ID calendario: {selected.id}</div></div>}
     </section>
 
+    {selected?.is_stale && <div role="status" className="rounded-xl border border-amber-800 bg-amber-950/30 p-4 text-sm text-amber-200">Calendario non aggiornato nelle ultime 24 ore per questa partita. Ultimo aggiornamento: {selected.source_updated_at ? dateTime(selected.source_updated_at) : 'non disponibile'}. Verifica la disponibilità dei dati prima di utilizzare l’analisi.</div>}
     {error && <div role="alert" className="rounded-xl border border-amber-800 bg-amber-950/30 p-4 text-sm text-amber-200">{error}</div>}
     <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/40 p-4">
       <div><h2 className="text-sm font-semibold text-white">Quote della partita</h2><p className="mt-1 text-xs text-slate-500">Le quotazioni non vengono richieste automaticamente aprendo il dossier, per evitare chiamate duplicate al provider. Consulta il Centro Quote per aggiornare il feed.</p></div>
