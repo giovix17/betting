@@ -5,6 +5,7 @@ from app.api import operations
 
 
 def setup_function():
+    operations._LAST_PROBE_AT = 0.0
     operations._LAST_PROBE_AT_BY_PROVIDER.clear()
 
 
