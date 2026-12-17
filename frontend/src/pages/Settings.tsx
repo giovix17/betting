@@ -170,7 +170,7 @@ const Settings = () => {
       <div><p className="eyebrow">Impostazioni</p><h1 className="page-title">Stato della piattaforma</h1><p className="mt-2 max-w-2xl text-sm text-slate-400">Una sintesi chiara delle fonti, della copertura e delle funzioni realmente disponibili.</p></div>
       <div className="flex flex-wrap gap-2">
         <button className="btn-secondary" onClick={() => void refresh()} disabled={loading || probing}>{loading ? 'Controllo…' : '↻ Aggiorna stato'}</button>
-        <button className="btn-primary" onClick={() => void runProbe()} disabled={probing || loading}>{probing ? 'Verifica provider…' : '▶ Verifica e acquisisci fixture + quote'}</button>
+        <button className="btn-primary" onClick={() => void runProbe()} disabled={probing || loading}>{probing ? 'Verifica provider…' : '▶ Verifica e acquisisci fonti configurate'}</button>
       </div>
     </div>
 
@@ -250,7 +250,7 @@ const Settings = () => {
         </div>
         <div className="mt-3 border-t border-slate-800 pt-3">
           <div className="text-xs font-semibold text-slate-400">Budget e dettagli operativi</div>
-          <StatusRow label={providers.pre_match_dossier?.provider ?? "football-data.org + PitchAPI"} value={statusLabel(providers.pre_match_dossier?.status ?? (health.live_match_provider ? "configured_not_probed" : "missing_credentials"))} detail={(providers.pre_match_dossier?.coverage_note ?? "Dossier prepartita: dati disponibili solo se restituiti dal provider.") + " · Cache 6h; nessun polling automatico."} />
+          <StatusRow label={providers.pre_match_dossier?.provider ?? "football-data.org v4"} value={statusLabel(providers.pre_match_dossier?.status ?? (health.live_match_provider ? "configured_not_probed" : "missing_credentials"))} detail={(providers.pre_match_dossier?.coverage_note ?? "Dossier prepartita: dati disponibili solo se restituiti dal provider.") + " · Cache 6h; nessun polling automatico."} />
           <StatusRow label={providers.pitchapi?.provider ?? 'PitchAPI'} value={statusLabel(providers.pitchapi?.status)} detail={(providers.pitchapi?.coverage ?? 'Disattivato per uso betting finché non viene confermata la licenza.') + ' · ' + (providers.pitchapi?.licensing_note ?? 'In attesa di autorizzazione scritta per integrazione betting.')} />
           <StatusRow label={providers.sisal_odds?.provider ?? 'Quote Sisal via aggregatore'} value={statusLabel(providers.sisal_odds?.status)} detail={(providers.sisal_odds?.bookmakers_requested ?? []).join(', ') + ' · Budget condiviso: ' + (providers.sisal_odds?.quota_policy?.daily_calls_reserved ?? 0) + '/' + (providers.sisal_odds?.quota_policy?.daily_call_limit ?? 14) + ' richieste oggi, ' + (providers.sisal_odds?.quota_policy?.monthly_calls_reserved ?? 0) + '/' + (providers.sisal_odds?.quota_policy?.monthly_call_limit ?? 450) + ' questo mese. Cache e limiti condivisi tra board e verifica manuale.'} />
         </div>
