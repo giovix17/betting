@@ -235,7 +235,7 @@ def get_stored_calendar(
         .all()
     )
     latest_update = max((row.source_updated_at for row in rows if row.source_updated_at), default=None)
-    stale = latest_update is None or latest_update < datetime.utcnow() - timedelta(hours=24)
+    now_utc = datetime.utcnow()
     items = [{
         "id": row.id,
         "competition": row.competition,
@@ -247,8 +247,9 @@ def get_stored_calendar(
         "status": row.status,
         "source": row.source or "unknown",
         "source_updated_at": row.source_updated_at.isoformat() + "Z" if row.source_updated_at else None,
-        "is_stale": stale,
+        "is_stale": row.source_updated_at is None or row.source_updated_at < now_utc - timedelta(hours=24),
     } for row in rows]
+    stale = not items or all(item["is_stale"] for item in items)
     return {
         "items": items,
         "count": len(items),
