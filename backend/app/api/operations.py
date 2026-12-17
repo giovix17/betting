@@ -632,11 +632,13 @@ def get_data_status(db: Session = Depends(get_db)):
         },
         "last_probe": last_probe,
         "capabilities": {
-            "provider_reachability_verified": bool(last_probe and (
-                last_probe.get("fixtures_and_results", {}).get("status") == "reachable"
-                or last_probe.get("sisal_odds", {}).get("status") == "reachable"
-                or last_probe.get("pitchapi", {}).get("status") == "reachable"
-            )),
+            "provider_reachability_verified": any(
+                row.status == "reachable"
+                and row.checked_at is not None
+                and row.checked_at >= now - timedelta(hours=24)
+                and row.provider in {"fixtures_and_results", "sisal_odds", "pitchapi"}
+                for row in probe_rows
+            ),
             "value_scanner_enabled": False,
             "bet_builder_enabled": False,
             "model_predictions_validated": False,
