@@ -417,17 +417,24 @@ def data_quality_overview(db: Session = Depends(get_db)):
         {"id": "fixtures_source_timestamp", "label": "Timestamp fonte fixture", "observed": len(matches)-fixtures_missing_timestamp, "total": len(matches), "missing": fixtures_missing_timestamp, "status": "unavailable" if not matches else "warning" if fixtures_missing_timestamp else "pass"},
         {"id": "historical_source", "label": "Risultati storici con fonte", "observed": len(historical)-historical_missing_source, "total": len(historical), "missing": historical_missing_source, "status": "unavailable" if not historical else "warning" if historical_missing_source else "pass"},
         {"id": "odds_freshness", "label": "Quote non marcate obsolete", "observed": len(odds)-odds_stale, "total": len(odds), "missing": odds_stale, "status": "unavailable" if not odds else "warning" if odds_stale else "pass"},
-        {"id": "odds_provenance", "label": "Quote con fonte primaria", "observed": len(odds)-odds_missing_provenance, "total": len(odds), "missing": odds_missing_provenance, "status": "unavailable" if not odds else "warning" if odds_missing_provenance else "pass"},
+        {"id": "odds_provenance", "label": "Quote con fonte dichiarata e non derivata", "observed": len(odds)-odds_missing_provenance, "total": len(odds), "missing": odds_missing_provenance, "status": "unavailable" if not odds else "warning" if odds_missing_provenance else "pass"},
     ]
     total = sum(item["total"] for item in dimensions)
     known = sum(item["total"] for item in dimensions if item["status"] != "unavailable")
     return {
         "generated_at": now.isoformat() + "Z",
-        "overall_status": "NO_DATA" if not total else "WARNINGS" if any(item["status"] == "warning" for item in dimensions) else "HEALTHY",
+        "overall_status": (
+            "NO_DATA" if not total
+            else "WARNINGS" if any(item["status"] == "warning" for item in dimensions)
+            else "PARTIAL" if any(item["status"] == "unavailable" for item in dimensions)
+            else "HEALTHY"
+        ),
         "dimensions": dimensions,
         "counts": {"fixtures": len(matches), "historical_results": len(historical), "odds_snapshots": len(odds)},
         "unknowns": [item["id"] for item in dimensions if item["status"] == "unavailable"],
-        "policy": "Nessun punteggio sintetico complessivo: ogni dimensione è mostrata separatamente. Dati assenti restano unavailable, non vengono trasformati in zero o in qualità positiva.",
+        "known_dimensions": known,
+        "total_dimensions": len(dimensions),
+        "policy": "Lo stato complessivo distingue assenza totale di dati, copertura parziale, anomalie e controlli superati. Ogni dimensione resta visibile; dati assenti non vengono trasformati in zero o in qualità positiva. La fonte dichiarata non implica che il feed sia first-party.",
     }
 
 

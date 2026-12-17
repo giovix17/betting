@@ -203,3 +203,22 @@ def test_archive_from_research_evaluation_captures_model_and_fixture_provenance(
         repeated = archive_from_research_evaluation(901, db)
         assert repeated["created"] is False
     engine.dispose()
+
+def test_data_quality_is_partial_when_some_dimensions_have_no_data():
+    engine = _db()
+    with Session(engine) as db:
+        kickoff = datetime.utcnow() + timedelta(days=1)
+        db.add(Match(
+            id=9901, competition="SA", season="2026-2027",
+            date=kickoff, kickoff=kickoff, home_team="Roma", away_team="Lazio",
+            status="scheduled", source="football-data.org",
+            source_updated_at=datetime.utcnow(),
+        ))
+        db.commit()
+        result = data_quality_overview(db)
+        assert result["overall_status"] == "PARTIAL"
+        assert result["known_dimensions"] < result["total_dimensions"]
+        assert "historical_source" in result["unknowns"]
+        odds_provenance = next(item for item in result["dimensions"] if item["id"] == "odds_provenance")
+        assert odds_provenance["label"] == "Quote con fonte dichiarata e non derivata"
+    engine.dispose()
