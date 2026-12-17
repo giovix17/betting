@@ -26,7 +26,8 @@ from app.database.models import HistoricalMatch, Match, OddsSnapshot, ProviderDa
 router = APIRouter()
 
 _PROBE_COOLDOWN_SECONDS = 900
-_LAST_PROBE_AT = 0.0
+_LAST_PROBE_AT = 0.0  # legacy compatibility; scoped timestamps are tracked below
+_LAST_PROBE_AT_BY_PROVIDER: dict[str, float] = {}
 _PROBE_LOCK = Lock()
 _LAST_PROBE_SUMMARY: dict | None = None
 
@@ -39,15 +40,15 @@ def _provider_state(enabled: bool, credential_present: bool, *, mode_enabled: bo
     return "configured_not_probed" if mode_enabled else "configured_but_mode_disabled"
 
 
-def _claim_probe_slot(now: float | None = None) -> int:
-    """Atomically enforce a 15-minute per-process cooldown to protect API quotas."""
-    global _LAST_PROBE_AT
+def _claim_probe_slot(now: float | None = None, provider: str = "all") -> int:
+    """Atomically enforce an independent 15-minute cooldown per provider."""
     current = monotonic() if now is None else now
     with _PROBE_LOCK:
-        remaining = _PROBE_COOLDOWN_SECONDS - (current - _LAST_PROBE_AT)
-        if _LAST_PROBE_AT and remaining > 0:
+        previous = _LAST_PROBE_AT_BY_PROVIDER.get(provider, 0.0)
+        remaining = _PROBE_COOLDOWN_SECONDS - (current - previous)
+        if previous and remaining > 0:
             return int(remaining) + 1
-        _LAST_PROBE_AT = current
+        _LAST_PROBE_AT_BY_PROVIDER[provider] = current
         return 0
 
 
@@ -625,41 +626,73 @@ def get_data_status(db: Session = Depends(get_db)):
 
 
 @router.post("/probe")
-def probe_live_data(db: Session = Depends(get_db)):
-    """Explicitly test configured providers and persist valid live observations.
+def probe_live_data(scope: str = "all", db: Session = Depends(get_db)):
+    """Explicitly acquire live fixture data, Sisal-labelled odds, or both.
 
-    At most one probe every 15 minutes per process. One odds request (1X2,
-    capped at 1,000 records) and one fixtures request for the next seven days.
+    Scope is one of: all, fixtures, odds. Each provider has its own persistent
+    and in-process 15-minute cooldown. A fixture refresh never spends odds quota.
     """
     global _LAST_PROBE_SUMMARY
-    # Persisted cooldown survives process restarts and prevents each new Render
-    # worker from immediately repeating the same quota-consuming probe.
-    latest_persisted_probe = db.query(func.max(ProviderProbeStatus.checked_at)).scalar()
-    if latest_persisted_probe is not None:
-        elapsed = (datetime.utcnow() - latest_persisted_probe).total_seconds()
-        if elapsed < _PROBE_COOLDOWN_SECONDS:
-            retry_after = int(_PROBE_COOLDOWN_SECONDS - elapsed) + 1
-            raise HTTPException(
-                status_code=429,
-                detail=f"Controllo già eseguito di recente. Riprova tra circa {retry_after} secondi.",
-                headers={"Retry-After": str(retry_after)},
-            )
-    retry_after = _claim_probe_slot()
-    if retry_after:
-        raise HTTPException(
-            status_code=429,
-            detail=f"Controllo già eseguito di recente. Riprova tra circa {retry_after} secondi.",
-            headers={"Retry-After": str(retry_after)},
-        )
+    if scope not in {"all", "fixtures", "odds"}:
+        raise HTTPException(status_code=422, detail="scope deve essere all, fixtures oppure odds.")
 
+    selected = {
+        "all": ("fixtures_and_results", "sisal_odds"),
+        "fixtures": ("fixtures_and_results",),
+        "odds": ("sisal_odds",),
+    }[scope]
+    now = datetime.utcnow()
     report = {
-        "checked_at": datetime.utcnow().isoformat() + "Z",
+        "checked_at": now.isoformat() + "Z",
+        "scope": scope,
         "cooldown_seconds": _PROBE_COOLDOWN_SECONDS,
-        "fixtures_and_results": {"status": "skipped", "message": "Modalità LIVE o credenziale non configurata."},
-        "sisal_odds": {"status": "skipped", "message": "Credenziale non configurata."},
+        "fixtures_and_results": (
+            {"status": "not_requested", "message": "Acquisizione fixture non richiesta."}
+            if "fixtures_and_results" not in selected
+            else {"status": "skipped", "message": "Modalità LIVE o credenziale non configurata."}
+        ),
+        "sisal_odds": (
+            {"status": "not_requested", "message": "Acquisizione quote non richiesta."}
+            if "sisal_odds" not in selected
+            else {"status": "skipped", "message": "Credenziale non configurata."}
+        ),
     }
 
-    if settings.DATA_MODE == "LIVE" and settings.FOOTBALL_DATA_API_KEY:
+    ready: set[str] = set()
+    for provider_key in selected:
+        enabled = (
+            settings.DATA_MODE == "LIVE" and bool(settings.FOOTBALL_DATA_API_KEY)
+            if provider_key == "fixtures_and_results"
+            else bool(settings.ODDS_API_KEY)
+        )
+        if not enabled:
+            continue
+
+        previous = db.query(ProviderProbeStatus).filter(
+            ProviderProbeStatus.provider == provider_key
+        ).first()
+        if previous and previous.checked_at:
+            elapsed = (now - previous.checked_at).total_seconds()
+            if elapsed < _PROBE_COOLDOWN_SECONDS:
+                retry_after = int(_PROBE_COOLDOWN_SECONDS - elapsed) + 1
+                report[provider_key] = {
+                    "status": "cooldown",
+                    "message": f"Provider già controllato. Riprova tra circa {retry_after} secondi.",
+                    "retry_after_seconds": retry_after,
+                }
+                continue
+
+        retry_after = _claim_probe_slot(provider=provider_key)
+        if retry_after:
+            report[provider_key] = {
+                "status": "cooldown",
+                "message": f"Provider già controllato. Riprova tra circa {retry_after} secondi.",
+                "retry_after_seconds": retry_after,
+            }
+            continue
+        ready.add(provider_key)
+
+    if "fixtures_and_results" in ready:
         try:
             target_date = datetime.now(ZoneInfo("Europe/Rome")).date()
             date_to = target_date + timedelta(days=6)
@@ -682,7 +715,7 @@ def probe_live_data(db: Session = Depends(get_db)):
             db.rollback()
             report["fixtures_and_results"] = _safe_provider_error(exc)
 
-    if settings.ODDS_API_KEY:
+    if "sisal_odds" in ready:
         try:
             quota = _reserve_sisal_odds_probe_budget(db)
             result = SisalOddsFeed(
@@ -714,11 +747,9 @@ def probe_live_data(db: Session = Depends(get_db)):
             db.rollback()
             report["sisal_odds"] = _safe_provider_error(exc)
 
-    # Persist the latest result per provider so status survives restarts and
-    # is shared by all backend workers using the same PostgreSQL database.
     checked_at = datetime.fromisoformat(report["checked_at"].replace("Z", "+00:00")).replace(tzinfo=None)
     try:
-        for provider_key in ("fixtures_and_results", "sisal_odds"):
+        for provider_key in ready:
             payload = report[provider_key]
             row = db.query(ProviderProbeStatus).filter(ProviderProbeStatus.provider == provider_key).first()
             if row is None:
@@ -727,9 +758,11 @@ def probe_live_data(db: Session = Depends(get_db)):
             row.status = str(payload.get("status", "unknown"))
             row.checked_at = checked_at
             row.payload_json = json.dumps(payload, ensure_ascii=False)
-        db.commit()
+        if ready:
+            db.commit()
     except Exception:
         db.rollback()
         report["persistence_warning"] = "Verifica eseguita, ma lo storico persistente dello stato provider non è stato aggiornato."
+
     _LAST_PROBE_SUMMARY = report
     return report
