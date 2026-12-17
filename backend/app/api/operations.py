@@ -634,7 +634,7 @@ def get_data_status(db: Session = Depends(get_db)):
 
 
 @router.post("/probe")
-def probe_live_data(scope: str = "all", db: Session = Depends(get_db)):
+def probe_live_data(db: Session = Depends(get_db), scope: str = "all"):
     """Explicitly acquire live fixture data, Sisal-labelled odds, or both.
 
     Scope is one of: all, fixtures, odds. Each provider has its own persistent
@@ -668,6 +668,22 @@ def probe_live_data(scope: str = "all", db: Session = Depends(get_db)):
 
     ready: set[str] = set()
     for provider_key in selected:
+        previous = db.query(ProviderProbeStatus).filter(
+            ProviderProbeStatus.provider == provider_key
+        ).first()
+        # A previous successful/error attempt enforces a provider-specific
+        # cooldown. A "skipped" result (for example, missing credentials) does
+        # not block a later attempt after the configuration is corrected.
+        if previous and previous.checked_at and previous.status in {"reachable", "error"}:
+            elapsed = (now - previous.checked_at).total_seconds()
+            if elapsed < _PROBE_COOLDOWN_SECONDS:
+                retry_after = int(_PROBE_COOLDOWN_SECONDS - elapsed) + 1
+                raise HTTPException(
+                    status_code=429,
+                    detail=f"Provider già controllato. Riprova tra circa {retry_after} secondi.",
+                    headers={"Retry-After": str(retry_after)},
+                )
+
         enabled = (
             settings.DATA_MODE == "LIVE" and bool(settings.FOOTBALL_DATA_API_KEY)
             if provider_key == "fixtures_and_results"
@@ -676,28 +692,13 @@ def probe_live_data(scope: str = "all", db: Session = Depends(get_db)):
         if not enabled:
             continue
 
-        previous = db.query(ProviderProbeStatus).filter(
-            ProviderProbeStatus.provider == provider_key
-        ).first()
-        if previous and previous.checked_at:
-            elapsed = (now - previous.checked_at).total_seconds()
-            if elapsed < _PROBE_COOLDOWN_SECONDS:
-                retry_after = int(_PROBE_COOLDOWN_SECONDS - elapsed) + 1
-                report[provider_key] = {
-                    "status": "cooldown",
-                    "message": f"Provider già controllato. Riprova tra circa {retry_after} secondi.",
-                    "retry_after_seconds": retry_after,
-                }
-                continue
-
         retry_after = _claim_probe_slot(provider=provider_key)
         if retry_after:
-            report[provider_key] = {
-                "status": "cooldown",
-                "message": f"Provider già controllato. Riprova tra circa {retry_after} secondi.",
-                "retry_after_seconds": retry_after,
-            }
-            continue
+            raise HTTPException(
+                status_code=429,
+                detail=f"Provider già controllato. Riprova tra circa {retry_after} secondi.",
+                headers={"Retry-After": str(retry_after)},
+            )
         ready.add(provider_key)
 
     if "fixtures_and_results" in ready:
@@ -757,7 +758,7 @@ def probe_live_data(scope: str = "all", db: Session = Depends(get_db)):
 
     checked_at = datetime.fromisoformat(report["checked_at"].replace("Z", "+00:00")).replace(tzinfo=None)
     try:
-        for provider_key in ready:
+        for provider_key in selected:
             payload = report[provider_key]
             row = db.query(ProviderProbeStatus).filter(ProviderProbeStatus.provider == provider_key).first()
             if row is None:
@@ -766,8 +767,7 @@ def probe_live_data(scope: str = "all", db: Session = Depends(get_db)):
             row.status = str(payload.get("status", "unknown"))
             row.checked_at = checked_at
             row.payload_json = json.dumps(payload, ensure_ascii=False)
-        if ready:
-            db.commit()
+        db.commit()
     except Exception:
         db.rollback()
         report["persistence_warning"] = "Verifica eseguita, ma lo storico persistente dello stato provider non è stato aggiornato."
